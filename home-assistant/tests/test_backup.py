@@ -4,8 +4,8 @@ import asyncio
 import base64
 from types import SimpleNamespace
 
-import pytest
 from homeassistant.config_entries import ConfigFlow
+import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     MockModule,
@@ -21,11 +21,6 @@ from custom_components.espnow2mqtt.const import DOMAIN
 
 MAC = "b1:02:03:04:05:06"
 OLD_KEY = base64.b64encode(bytes(range(32))).decode()
-
-
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
 
 
 @pytest.fixture(autouse=True)

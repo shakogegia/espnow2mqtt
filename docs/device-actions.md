@@ -16,7 +16,91 @@ A device can also decide itself what happens. It asks to run an action, such as 
 
 Think twice about locks, alarms and garage doors. A stolen device could use them.
 
-[`state-display.yaml`](../examples/esphome/state-display.yaml) is a display that shows two states. How a device asks is in [Options](esphome.md#options), and in the [Arduino examples](arduino.md#try-the-examples).
+[`state-display.yaml`](../examples/esphome/state-display.yaml) is a display that shows two states. An action is [`espnow2mqtt_device.call`](esphome.md#options) in ESPHome, and the [Arduino examples](arduino.md#try-the-examples) have both.
+
+## Read a state {#read-a-state}
+
+In ESPHome, a sensor with the platform `espnow2mqtt_device` has the state of an entity in Home Assistant. It is what the platform `homeassistant` is for a device on Wi-Fi, and it takes the same options:
+
+```yaml
+sensor:
+  - platform: espnow2mqtt_device
+    id: outside
+    entity_id: sensor.outdoor_temperature
+
+binary_sensor:
+  - platform: espnow2mqtt_device
+    id: front_door
+    entity_id: binary_sensor.front_door
+
+text_sensor:
+  - platform: espnow2mqtt_device
+    id: heating
+    entity_id: climate.hall
+    attribute: hvac_action   # optional: an attribute in place of the state
+```
+
+- Use it like any other sensor: in a display, in a lambda as `id(outside).state`, or with `on_value`.
+- While Home Assistant has no value, such as for `unavailable` or before you allow it, a sensor has no number, a binary sensor has no state, and a text sensor says `unknown`.
+- A binary sensor is on for `on`, and for an attribute that is `true`.
+- A device that is always on gets a change at once. One that sleeps gets the states each time it wakes.
+- The sensor stays on the device. With a `name` and `internal: false`, it is also an entity of this device in Home Assistant.
+- The device names every state that it reads in one packet. That is enough for about 8 of them, and ESPHome says so if yours don't fit.
+
+To only start actions when a state changes, use `watch`. The automation gets the state as the text `x`:
+
+```yaml
+espnow2mqtt_device:
+  watch:
+    - entity_id: light.desk
+      attribute: brightness   # optional
+      on_value:
+        - logger.log:
+            format: "The brightness is %s"
+            args: [x.c_str()]
+```
+
+## Control an entity {#control-an-entity}
+
+A switch, a number, a select, a button or a text with the platform `espnow2mqtt_device` controls an entity in Home Assistant. A touch display or a rotary knob then uses it like one of its own:
+
+```yaml
+switch:
+  - platform: espnow2mqtt_device
+    id: desk_light
+    entity_id: light.desk
+
+number:
+  - platform: espnow2mqtt_device
+    id: wanted_temperature
+    entity_id: input_number.wanted_temperature
+
+select:
+  - platform: espnow2mqtt_device
+    id: house_mode
+    entity_id: input_select.house_mode
+    options: [Day, Night, Away]
+
+button:
+  - platform: espnow2mqtt_device
+    id: movie
+    entity_id: scene.movie
+```
+
+| | It controls | With the action |
+|---|---|---|
+| `switch` | A light, a switch, a fan, a siren, a humidifier, a remote, a group, an `input_boolean`, an automation or a script | `homeassistant.turn_on` and `homeassistant.turn_off` |
+| `number` | A `number` or an `input_number` | `set_value` |
+| `select` | A `select` or an `input_select` | `select_option` |
+| `button` | A `button`, an `input_button`, a scene or a script | `press` or `turn_on` |
+| `text` | A `text` or an `input_text`, with up to about 150 letters | `set_value` |
+
+- The first time, Home Assistant asks if the device may read the entity, and if it may run each action on it. A switch has two actions, so it asks for both.
+- The entity shows what Home Assistant says. So a switch turns on when the light is on, a moment after you ask, and it stays off if Home Assistant refuses.
+- A number takes any value unless you give it a `min_value`, a `max_value` and a `step`. Home Assistant knows the real range and refuses what is outside of it.
+- A select needs its `options` here, the same ones that it has in Home Assistant.
+- For everything else, such as a brightness or a blind, use the action [`espnow2mqtt_device.call`](esphome.md#options).
+- A device that sleeps sends the action when it wakes, and sees the new state the next time.
 
 ## Actions and states without the integration {#without-the-integration}
 

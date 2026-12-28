@@ -17,20 +17,18 @@ import subprocess
 import tty
 from types import SimpleNamespace
 
-import pytest
 from homeassistant.components import mqtt
 from homeassistant.components.mqtt import client
 from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from paho.mqtt.enums import MQTTProtocolVersion
+import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     MockModule,
@@ -39,6 +37,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.espnow2mqtt import (
     hub as hub_module,
+    model,
     update as update_module,
     usb_bridge,
     usb_broker,
@@ -50,11 +49,6 @@ ROOT = Path(__file__).parents[2]
 PROGRAM = ROOT / "build" / "usb_bridge"
 MAC = "3485180d0e0f"
 TIMEOUT = 8  # seconds
-
-
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
 
 
 MANIFEST = "https://example.com/manifest-usb.json"  # as the program says
@@ -338,10 +332,10 @@ async def test_it_suggests_a_channel(hass, entry, bridge, hass_ws_client):
 
     # What a device experiences counts more
     hub = entry.runtime_data
-    hub._devices["020000000001"] = hub_module.Device(
+    hub._devices["020000000001"] = model.Device(
         "020000000001", "bridge", "Plug", "ESP32-C3", "", "", {}
     )
-    contact = hub._contacts["020000000001"] = hub_module.Contact(rssi=-50, loss=40)
+    contact = hub._contacts["020000000001"] = model.Contact(rssi=-50, loss=40)
     assert (await ask("set_channel", channel=6))["success"]
     assert contact.loss is None  # that was on channel 1
     contact.loss = 50

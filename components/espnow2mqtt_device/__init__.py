@@ -59,6 +59,7 @@ from esphome.components.esp32 import (
     require_mbedtls_tls_extras,
 )
 from esphome.components.esp8266.const import reserve_preferences
+from esphome.components.logger import request_log_listener
 from esphome.components.wifi import NO_WIFI_VARIANTS
 import esphome.config_validation as cv
 from esphome.const import (
@@ -67,7 +68,6 @@ from esphome.const import (
     CONF_ATTRIBUTE,
     CONF_BINARY_SENSORS,
     CONF_DATA,
-    CONF_DEVICE,
     CONF_DEVICE_CLASS,
     CONF_DEVICE_ID,
     CONF_DEVICES,
@@ -77,6 +77,7 @@ from esphome.const import (
     CONF_ESPHOME,
     CONF_EVENT_TYPES,
     CONF_EXPIRE_AFTER,
+    CONF_FREQUENCY,
     CONF_HUMIDITY,
     CONF_ICON,
     CONF_ID,
@@ -97,8 +98,8 @@ from esphome.const import (
     CONF_STATE,
     CONF_STATE_CLASS,
     CONF_STOP_ACTION,
-    CONF_SWITCHES,
     CONF_SWITCH,
+    CONF_SWITCHES,
     CONF_TAG,
     CONF_TEXT_SENSORS,
     CONF_TRIGGER_ID,
@@ -156,11 +157,15 @@ CONF_PUBLIC_KEY = "public_key"
 CONF_RECEIVER = "receiver"
 CONF_RELAY = "relay"
 CONF_RELAY_SWITCH = "relay_switch"
+CONF_REMOTE_RECEIVER_ID = "remote_receiver_id"
+CONF_REMOTE_TRANSMITTER_ID = "remote_transmitter_id"
 CONF_SELECTS = "selects"
 CONF_RUNNING = "running"
 CONF_SIRENS = "sirens"
 CONF_SLEEP_SWITCH = "sleep_switch"
 CONF_SLEEP_WHEN_DELIVERED = "sleep_when_delivered"
+CONF_SEND_WARNINGS = "send_warnings"
+CONF_LIVE_LOG = "live_log"
 CONF_START_ACTION = "start_action"
 CONF_TARGET_HUMIDITY = "target_humidity"
 CONF_TEXTS = "texts"
@@ -185,6 +190,8 @@ MAX_VERSION = 31  # kMaxFirmwareVersion
 PUBLIC_KEY_SIZE = 65  # SigningKey
 MAX_STRING = 63  # kMaxString
 MAX_CALL_DATA = 200  # a call must fit into one packet, together with the names in it
+# What one packet has room for: kMaxSealedPayload less the flags, a confirm and the count of a Hello
+MAX_WATCHED = 207
 
 DOORS = ("door", "garage", "gate")  # opens_a_door()
 
@@ -196,13 +203,15 @@ TAG_SCANNER = "tag_scanner"  # the key of the entity that a device with a tag re
 
 # What the ESP8266 keeps in ESPHome's preferences, which check their own size
 FLASH_BYTES = 36  # DeviceFlash
-RTC_BYTES = 68  # DeviceRtc
+RTC_BYTES = 72  # DeviceRtc
 FOUND_BYTES = 4  # which optional entities had a value
 
 espnow2mqtt_device_ns = cg.esphome_ns.namespace("espnow2mqtt_device")
 Espnow2MqttDevice = espnow2mqtt_device_ns.class_("Espnow2MqttDevice", cg.Component)
 Humidifier = espnow2mqtt_device_ns.class_("Humidifier")
 Infrared = espnow2mqtt_device_ns.class_("Infrared", remote_base.RemoteReceiverListener)
+# ESPHome's own entity for it, by its name, because older versions of ESPHome don't have it
+EsphomeInfrared = cg.esphome_ns.namespace("infrared").class_("Infrared")
 Notifier = espnow2mqtt_device_ns.class_("Notifier")
 Presence = espnow2mqtt_device_ns.class_("Presence")
 Siren = espnow2mqtt_device_ns.class_("Siren", cg.Component)
@@ -563,30 +572,90 @@ def _full_name(entity: ConfigType, full_config: ConfigType) -> str:
     return f"{devices[entity[CONF_DEVICE_ID].id][CONF_NAME]} {name}".strip()
 
 
+def _without_prefix(key: str) -> str:
+    return re.sub(f"^({RESERVED_PREFIX})+", "", key)
+
+
 def _automatic_key(entity: ConfigType, name: str, taken: set[str]) -> str:
     # An id that ESPHome made up changes with the order in the file
     id_ = entity[CONF_ID]
     text = id_.id.lower() if id_.is_manual else slugify(name)
-    key = re.sub(r"[^a-z0-9_]", "", text).removeprefix(RESERVED_PREFIX)[:MAX_KEY]
+    key = _without_prefix(re.sub(r"[^a-z0-9_]", "", text))[:MAX_KEY]
     if name and not id_.is_manual and _loses_letters(name, key):
         # Several names could end as the same key, and its number would depend on their order
         end = f"{zlib.crc32(name.encode()):08x}"
-        key = f"{key[: MAX_KEY - len(end) - 1].strip('_')}_{end}".removeprefix("_")
+        start = _without_prefix(key[: MAX_KEY - len(end) - 1].strip("_"))
+        key = f"{start}_{end}".removeprefix("_")
     key = key or "main"
     others = (f"{key[: MAX_KEY - 3]}_{number}" for number in count(2))
     return next(free for free in chain([key], others) if free not in taken)
 
 
+def _as_infrared(entity: ConfigType) -> ConfigType | None:
+    """Return what ESPHome's own infrared entity sends or hears with, as an entry of 'infrared'.
+
+    ESPHome made the entity for its API. The one of this component uses the same transmitter or
+    receiver, and the bridge knows it.
+    """
+    if not entity[CONF_ID].type.inherits_from(EsphomeInfrared) or entity.get(CONF_FREQUENCY):
+        return None  # With a frequency, it is a radio
+    if CONF_REMOTE_TRANSMITTER_ID in entity:
+        return {CONF_TRANSMITTER: entity[CONF_REMOTE_TRANSMITTER_ID]}
+    if CONF_REMOTE_RECEIVER_ID in entity:
+        return {CONF_RECEIVER: entity[CONF_REMOTE_RECEIVER_ID]}
+    return None  # Another platform than ir_rf_proxy
+
+
 def _with_all_entities(config: ConfigType, full_config: ConfigType) -> ConfigType:
     """Fill the lists with everything that has a name, because the user made none."""
-    lists: ConfigType = {name: [] for name in ENTITY_LISTS}
+    lists: ConfigType = {name: [] for name in (*ENTITY_LISTS, CONF_INFRARED)}
     keys = {TAG_SCANNER} if _has_action(full_config, "tag_scanned") else set()
     for entity in _others(full_config):
+        name = _full_name(entity, full_config)
         if kind := _kind(entity):
-            key = _automatic_key(entity, _full_name(entity, full_config), keys)
+            key = _automatic_key(entity, name, keys)
             keys.add(key)
             lists[kind].append({CONF_ID: entity[CONF_ID], CONF_KEY: key})
+        elif remote := _as_infrared(entity):
+            key = _automatic_key(entity, name, keys)
+            keys.add(key)
+            own = ID(f"{entity[CONF_ID].id}_through_the_bridge", is_declaration=True, type=Infrared)
+            # A longer name is cut on the way, as that of every entity
+            name = (name or _title(entity)).encode()[:MAX_STRING].decode(errors="ignore")
+            icon = entity.get(CONF_ICON, "")
+            lists[CONF_INFRARED].append(
+                {CONF_ID: own, CONF_NAME: name, CONF_KEY: key, CONF_ICON: icon, **remote}
+            )
     return _check_entities({**config, **lists})
+
+
+# The entities of the platform espnow2mqtt_device that follow a state of Home Assistant
+STATE_PLATFORMS = ("sensor", "binary_sensor", "text_sensor", "switch", "number", "select", "text")
+TIME_PATH = "bridge.time"  # kTimePath
+
+
+def _watched_paths(config: ConfigType, full_config: ConfigType) -> list[str]:
+    """Return what the device asks the bridge for, each path once."""
+    watched = list(config[CONF_WATCH])
+    for domain in STATE_PLATFORMS:
+        watched += [e for e in full_config.get(domain, []) if e.get(CONF_PLATFORM) == DOMAIN]
+    paths = [
+        f"{watch[CONF_ENTITY_ID]}#{watch[CONF_ATTRIBUTE]}" if CONF_ATTRIBUTE in watch else watch[CONF_ENTITY_ID]
+        for watch in watched
+    ]
+    if any(clock.get(CONF_PLATFORM) == DOMAIN for clock in full_config.get("time", [])):
+        paths.append(TIME_PATH)
+    return list(dict.fromkeys(paths))
+
+
+def _check_watched(config: ConfigType, full_config: ConfigType) -> None:
+    paths = _watched_paths(config, full_config)
+    if (size := sum(1 + len(path) for path in paths)) > MAX_WATCHED:
+        raise cv.Invalid(
+            f"The device reads {len(paths)} states of Home Assistant, and their names take {size} "
+            f"bytes. It names all of them in one packet, which has room for {MAX_WATCHED}. Read "
+            "fewer states, or let Home Assistant put several into one template sensor"
+        )
 
 
 def _title(entity: ConfigType) -> str:
@@ -597,19 +666,33 @@ def _warn_about_the_rest(config: ConfigType, full_config: ConfigType) -> None:
     """Say which entities the user may miss in Home Assistant."""
     listed = {entity[CONF_ID].id for _, _, entity in _entities(config)}
     others = [e for e in _others(full_config) if e[CONF_ID].id not in listed]
-    if missing := [f"'{_title(e)}' to '{kind}'" for e in others if (kind := _kind(e))]:
+    missing = [f"'{_title(e)}' to '{kind}'" for e in others if (kind := _kind(e))]
+    # ESPHome's own infrared is in the list when its transmitter or receiver is
+    used = {
+        entity[part].id
+        for entity in config[CONF_INFRARED]
+        for part in (CONF_TRANSMITTER, CONF_RECEIVER)
+        if part in entity
+    }
+    for entity in others:
+        for part, id_ in (_as_infrared(entity) or {}).items():
+            if id_.id not in used:
+                missing.append(f"the {part} of '{_title(entity)}' to '{CONF_INFRARED}'")
+    if missing:
         _LOGGER.warning(
             "Home Assistant gets only the entities in the lists of espnow2mqtt_device. "
             "To show the others, add %s. If you don't need them there, give them 'internal: true'",
             ", ".join(missing),
         )
-    if unknown := [f"'{_title(e)}'" for e in others if _kind(e) is None]:
+    if unknown := [f"'{_title(e)}'" for e in others if _kind(e) is None and not _as_infrared(e)]:
         _LOGGER.warning(
             "espnow2mqtt_device can't show this kind of entity in Home Assistant: %s",
             ", ".join(unknown),
         )
-    acts = _has_action(full_config, "call", "tag_scanned")
-    does_more = config[CONF_RELAY] or config[CONF_WATCH] or acts
+    presses = any(e.get(CONF_PLATFORM) == DOMAIN for e in full_config.get("button", []))
+    acts = _has_action(full_config, "call", "tag_scanned") or presses
+    reads = any(path != TIME_PATH for path in _watched_paths(config, full_config))
+    does_more = config[CONF_RELAY] or reads or acts
     if not listed and not others and not does_more:
         _LOGGER.warning(
             "Nothing on this device has a 'name', so Home Assistant only shows how well it is connected. "
@@ -802,6 +885,8 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_WATCH, default=[]): cv.ensure_list(WATCH_SCHEMA),
             cv.OnlyWith(CONF_DEEP_SLEEP_ID, "deep_sleep"): cv.use_id(DeepSleepComponent),
             cv.Optional(CONF_SLEEP_WHEN_DELIVERED, default=False): cv.boolean,
+            cv.Optional(CONF_SEND_WARNINGS, default=True): cv.boolean,
+            cv.Optional(CONF_LIVE_LOG, default=False): cv.boolean,
             cv.Optional(CONF_SLEEP_SWITCH): cv.use_id(switch.Switch),
             cv.Optional(CONF_ON_CONNECT): CONNECTION_AUTOMATION,
             cv.Optional(CONF_ON_DISCONNECT): CONNECTION_AUTOMATION,
@@ -828,8 +913,8 @@ def _warn_about_analog_pins(config: ConfigType, full_config: ConfigType) -> None
     if config[CONF_SLEEP_WHEN_DELIVERED] or not CORE.is_esp32:
         return
     shared = ESP32_VARIANT_ADC2_PIN_TO_CHANNEL.get(get_esp32_variant(), {})
-    for sensor in full_config.get("sensor", []):
-        pin = sensor.get(CONF_PIN) if sensor.get(CONF_PLATFORM) == "adc" else None
+    for entry in full_config.get("sensor", []):
+        pin = entry.get(CONF_PIN) if entry.get(CONF_PLATFORM) == "adc" else None
         if isinstance(pin, dict) and pin.get(CONF_NUMBER) in shared:
             _LOGGER.warning(
                 "The 'adc' sensor on GPIO%s can fail, because this chip measures that pin with "
@@ -856,6 +941,7 @@ def _final_validate(config: ConfigType) -> ConfigType:
                     path=[name, index],
                 )
     _warn_about_the_rest(config, full_config)
+    _check_watched(config, full_config)
     if (size := _description_size(config, full_config)) > MAX_DESCRIPTION:
         raise cv.Invalid(
             f"The names, units and so on of {len(_entities(config))} entities take {size} bytes or "
@@ -903,6 +989,15 @@ def _final_validate(config: ConfigType) -> ConfigType:
                 presence[CONF_AWAY_AFTER],
             )
 
+    if config[CONF_LIVE_LOG]:
+        if "logger" not in full_config:
+            raise cv.Invalid("A live log needs ESPHome's 'logger'", path=[CONF_LIVE_LOG])
+        if CONF_DEEP_SLEEP_ID in config and CONF_SLEEP_SWITCH not in config:
+            raise cv.Invalid(
+                "Only a device that is always on has a live log, so with 'deep_sleep' it also "
+                "needs a 'sleep_switch'",
+                path=[CONF_LIVE_LOG],
+            )
     if config[CONF_RELAY] and CONF_DEEP_SLEEP_ID in config:
         raise cv.Invalid(
             "A relay must always be on, so it can't have 'deep_sleep'", path=[CONF_RELAY]
@@ -1092,6 +1187,12 @@ async def to_code(config: ConfigType) -> None:
     if CONF_SLEEP_SWITCH in config:
         cg.add(var.set_sleep_switch(await cg.get_variable(config[CONF_SLEEP_SWITCH])))
 
+    if (config[CONF_SEND_WARNINGS] or config[CONF_LIVE_LOG]) and "logger" in CORE.config:
+        # This line runs before any setup(), so Home Assistant also gets what goes wrong there
+        request_log_listener()
+        cg.add_define("USE_ESPNOW2MQTT_LOG")
+        cg.add(var.listen_to_log(config[CONF_SEND_WARNINGS], config[CONF_LIVE_LOG]))
+
     if config[CONF_RELAY]:
         cg.add(var.set_relay(True))
     if config[CONF_FLASH_LIGHTS]:
@@ -1102,6 +1203,8 @@ async def to_code(config: ConfigType) -> None:
     if CONF_UPDATES in config:
         _add_updates(var, config[CONF_UPDATES])
 
+    if _is_automatic(config):
+        config = _with_all_entities(config, CORE.config)
     for humidifier in config[CONF_HUMIDIFIERS]:
         await _add_humidifier(humidifier)
     for siren in config[CONF_SIRENS]:
@@ -1117,8 +1220,6 @@ async def to_code(config: ConfigType) -> None:
     for mower in config[CONF_LAWN_MOWERS]:
         await _add_robot(mower, MOWER_TASKS)
 
-    if _is_automatic(config):
-        config = _with_all_entities(config, CORE.config)
     if config[CONF_CAMERAS]:
         # Without it, the camera hands out the frame that it took right after the last picture
         cg.add_define("USE_ESP32_CAMERA_CAPTURE")

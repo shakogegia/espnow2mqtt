@@ -94,6 +94,13 @@
 
 namespace esphome::espnow2mqtt_device {
 
+/// Something that follows a state of Home Assistant, such as a sensor of the platform espnow2mqtt_device
+class StateListener {
+ public:
+  /// Nothing if Home Assistant has no such state, or doesn't share it
+  virtual void on_state(const std::optional<std::string> &state) = 0;
+};
+
 /// ESPHome has no sirens. The actions of this one say how it makes its noise.
 class Siren final : public Component {
  public:
@@ -272,6 +279,11 @@ class Espnow2MqttDevice final : public Component {
   void set_relay(bool relay) { this->relay_ = relay; }
   /// Lets Home Assistant flash the lights. Older bridges refuse the device then
   void set_flash_lights(bool flash_lights) { this->flash_lights_ = flash_lights; }
+#ifdef USE_ESPNOW2MQTT_LOG
+  /// Call it before any setup(), so that Home Assistant also gets what goes wrong there. With
+  /// live_log, the device has a switch that sends every line while it is on
+  void listen_to_log(bool send_warnings, bool live_log);
+#endif
 #ifdef USE_SWITCH
   /// The device is a relay only while it is on. A change restarts the device
   void set_relay_switch(switch_::Switch *relay_switch) { this->relay_switch_ = relay_switch; }
@@ -367,6 +379,7 @@ class Espnow2MqttDevice final : public Component {
   void add(const char *key, Robot *robot);
   void add(const char *key, Siren *siren);
   void add_watch(const char *path, Trigger<std::string> *on_value);
+  void add_watch(const char *path, StateListener *listener);
   void set_on_connect(Trigger<> *trigger) { this->on_connect_ = trigger; }
   void set_on_disconnect(Trigger<> *trigger) { this->on_disconnect_ = trigger; }
 #ifdef USE_ESPNOW2MQTT_TIME
@@ -413,7 +426,8 @@ class Espnow2MqttDevice final : public Component {
   };
   struct Watch {
     const char *path;
-    Trigger<std::string> *on_value;
+    Trigger<std::string> *on_value;  // of an automation, or
+    StateListener *listener;         // an entity
   };
 
   template<typename E> void add_stateful_(const char *key, E *entity, Entry entry);
@@ -491,6 +505,13 @@ class Espnow2MqttDevice final : public Component {
   BridgeTime *time_{nullptr};
 #endif
   std::vector<e2m::Call> early_calls_;  // from automations that ran before setup()
+#ifdef USE_ESPNOW2MQTT_LOG
+  void on_log_(uint8_t level, const char *line, size_t size);
+  std::vector<e2m::LogLine> early_lines_;  // the same, of the log
+  bool says_packets_ = false;  // a line of the library about its packets, which is no reason for a packet
+  bool send_warnings_ = false;
+  bool live_log_ = false;
+#endif
   std::optional<e2m::DeviceDriver> device_;
   HighFrequencyLoopRequester high_freq_;
   /// An event, a tag or a call waits, which must not wait for the readings

@@ -28,9 +28,9 @@ The bridge's card on the **ESP-NOW** page says what is wrong.
 
 The bridge's log is in Home Assistant's own log, if you turn on **Enable debug logging** for ESP-NOW.
 
-## A bridge on USB is online, but its devices are gone {#usb-channel}
+## A bridge on a cable is online, but its devices are gone {#usb-channel}
 
-This can happen after you change a bridge from Wi-Fi to USB, or change its channel. Give the devices a few minutes to find it. If they don't, [change the bridge's channel](bridge.md#its-wi-fi-channel) to the one that the page suggests, and wait again. Not every channel works equally well in every place. You don't have to restart or pair anything.
+This can happen after you change a bridge from Wi-Fi to USB or a network cable, or change its channel. Give the devices a few minutes to find it. If they don't, [change the bridge's channel](bridge.md#its-wi-fi-channel) to the one that the page suggests, and wait again. Not every channel works equally well in every place. You don't have to restart or pair anything.
 
 ## The bridge is offline after a change of the MQTT login or address {#mqtt-login}
 
@@ -44,9 +44,24 @@ The bridge has its own copy of the login and the address of your MQTT broker. Th
 - **Its expiry time is over.** A device that sleeps becomes unavailable if it has an expiry time and is silent for longer. Check its battery, and set the time to at least two or three times the report interval.
 - **Home Assistant restarted.** Values without an expiry time come back at once. A sensor with an expiry time can stay unavailable until its next report.
 - **The MQTT broker restarted and forgot everything.** A lamp or a door is then **Unknown** until it changes. If you run Mosquitto yourself, set `persistence true` in its `mosquitto.conf`, and keep its data folder outside the container. The Mosquitto app of Home Assistant does this already.
-- **The Wi-Fi channel changed.** Devices search for the bridge again by themselves. If the bridge is on a USB cable and they don't find it, [try another channel](#usb-channel). For a bridge on Wi-Fi, set a fixed 2.4 GHz channel in the router so that this stays rare.
+- **The Wi-Fi channel changed.** Devices search for the bridge again by themselves. If the bridge is on a USB or a network cable and they don't find it, [try another channel](#usb-channel). For a bridge on Wi-Fi, set a fixed 2.4 GHz channel in the router so that this stays rare.
 - **The signal is weak.** See **Signal strength** and **Packet loss** on the device's page. Some [small boards](boards.md#small-boards) have less range than others. A [relay](relay.md) between the device and the bridge can help.
 - **Its relay is off.** If **Connected through** on the device's page shows another device, check that one.
+
+## A device starts again by itself {#restarts}
+
+The [activity](home-assistant.md#recent-activity) on the ESP-NOW page says why a device started. A device that crashes, hangs or loses its voltage three times in a row is also listed under [what needs attention](home-assistant.md#what-needs-attention). The device has an entity **Start** for it too, among its diagnostics, so an automation can tell you.
+
+- **It crashed.** Its program made a mistake. Connect the device over USB and read its log, which says where. If the device is from this project's examples, [report it](https://github.com/shakogegia/espnow2mqtt/issues/new/choose).
+- **It hung.** Its program was stuck until the chip's watchdog restarted it. Often it waits for a sensor that doesn't answer, so check the wires of the sensors.
+- **Its voltage fell too low.** The battery is empty, or the supply can't give the current for the moments when the radio sends. A capacitor of 100 µF or more between 3.3 V and ground, close to the chip, often helps. An ESP8266 can't tell this.
+- **It restarted itself.** That is normal after an update, after pairing, and after **Restart** in Home Assistant.
+
+A device with older code says nothing. Then the list shows at most that it stopped reporting and reports again.
+
+## A sensor of a device has no value {#no-value}
+
+Look at the [activity](home-assistant.md#recent-activity) on the device's page. A device with code from version 0.34.0 or later sends the warnings and errors of its log, such as `sht4x: Communication with the sensor failed`. That usually means a loose wire, a wrong pin or a wrong address in the YAML. With older code, connect the device over USB and read its log. A device that is always on can also show [its whole log](home-assistant.md#log) on its page.
 
 ## A device paired but has no values
 

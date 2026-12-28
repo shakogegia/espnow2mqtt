@@ -134,7 +134,8 @@ def test_it_says_that_a_bridge_sends_with_low_power(page):
     expect(card(page, "ESP-NOW Bridge")).to_contain_text("Low, so its range is shorter")
 
 
-def test_it_shows_no_packet_loss_before_the_bridge_knows_it(page):
+def test_it_shows_no_packet_loss_before_the_bridge_knows_it(page, bridge):
+    bridge("report")  # or Home Assistant may not have the signals yet
     with_data(
         page,
         """(data) => {
@@ -548,6 +549,79 @@ def test_it_says_what_needs_attention(page, bridge):
     activity.get_by_role("button", name="Problems").click()
     expect(activity).to_contain_text("Bedroom climate stopped reporting")
     expect(activity).not_to_contain_text("Hall button: Button, press")
+
+
+def test_it_says_why_a_device_started(page, bridge):
+    bridge("crash")
+    activity = card(page, "Recent activity")
+    expect(activity).to_contain_text("Desk panel crashed and started again")
+    expect(activity).to_contain_text("Its log says where it crashed.")
+    # A device that crashes at every start keeps one line
+    bridge("crash")
+    expect(activity).to_contain_text("2 times since")
+    expect(activity.get_by_text("Desk panel crashed and started again")).to_have_count(1)
+
+
+def test_it_lists_the_warnings_of_the_log_of_a_device(page, bridge):
+    bridge("warn")
+    activity = card(page, "Recent activity")
+    expect(activity).to_contain_text("Bedroom climate has a warning in its log")
+    expect(activity).to_contain_text("sht4x: Communication with the sensor failed")
+    # The same line again counts on
+    bridge("warn")
+    expect(activity).to_contain_text("(2 times since")
+    expect(activity.get_by_text("Bedroom climate has a warning in its log")).to_have_count(1)
+
+
+def test_it_shows_the_live_log_of_a_device(page, bridge):
+    open_device(page, "Desk panel")
+    expect(card(page, "Log")).to_be_hidden()  # only a device with the switch has one
+    bridge("live")
+    log = card(page, "Log")
+    expect(log).to_contain_text("without a cable")
+    expect(log.get_by_role("listitem")).to_have_count(0)
+    log.get_by_role("button", name="Show the log").click()
+    expect(log.get_by_role("button", name="Stop")).to_be_visible()
+    expect(log).to_contain_text("It stops by itself after 10 minutes")
+    lines = log.get_by_role("listitem")
+    expect(lines).to_have_count(4)
+    expect(lines.first).to_contain_text("app: Running through setup()")
+    expect(lines.last).to_contain_text("component: display was marked as failed")
+    expect(lines.last).to_have_attribute("data-level", "error")
+    # The lines stay to read after it stopped
+    log.get_by_role("button", name="Stop").click()
+    expect(log.get_by_role("button", name="Show the log")).to_be_visible()
+    expect(lines).to_have_count(4)
+
+
+def test_a_device_that_keeps_crashing_needs_attention(page):
+    with_data(
+        page,
+        """(data) => {
+            const { times, minutes, message } = (window.starts ??= { times: 2, minutes: 5, message: "crash" });
+            const mac = data.devices.find((d) => d.name === "Desk panel").mac;
+            const time = new Date(Date.now() - minutes * 60000).toISOString();
+            const since = new Date(Date.now() - 90 * 60000).toISOString();
+            data.activity.push({ type: "started", mac, name: "Desk panel", time, since, message, times });
+            return data;
+        }""",
+    )
+
+    def after(times, minutes=5, message="crash"):
+        starts = {"times": times, "minutes": minutes, "message": message}
+        page.evaluate("(starts) => { window.starts = starts; }", starts)
+        page.locator("espnow2mqtt-panel").evaluate("(panel) => panel.again()")
+        return card(page, "Needs attention").get_by_role("listitem").filter(has_text="Desk panel")
+
+    expect(card(page, "Recent activity")).to_contain_text("Desk panel crashed and started again")
+    expect(after(2)).to_have_count(0)
+    problem = after(4)
+    expect(problem).to_contain_text(re.compile(r"It crashed 4 times since .*\d.*\. If it happens"))
+    expect(problem).to_contain_text("Its log says where it crashed.")
+    expect(after(3, message="brownout")).to_contain_text("Its voltage fell too low 3 times since")
+    # Not when it is over, or when it was meant
+    expect(after(4, minutes=61)).to_have_count(0)
+    expect(after(4, message="restart")).to_have_count(0)
 
 
 def test_it_says_when_home_assistant_finds_no_devices(page, home):
@@ -1012,6 +1086,16 @@ def test_a_press_sets_a_speed_a_position_and_a_color(page, bridge):
     rows.get_by_role("button", name="Change").click()
     expect(chosen_option(tint)).to_have_text("Warm or cold white")
     expect(white).to_have_value("4000")
+    # The coldest one has to pass the form again, too
+    white.fill("6550")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_contain_text("at 20%, 6550 K")
+    rows.get_by_role("button", name="Change").click()
+    expect(white).to_have_value("6550")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    rows.get_by_role("button", name="Change").click()
     tint.select_option("A color")
     expect(white).to_be_hidden()
     dialog.get_by_label("Pick the color").fill("#ff8000")
@@ -1089,6 +1173,50 @@ def test_one_button_runs_a_light_for_the_stairs_and_a_blind(page, bridge):
     expect(do.get_by_role("button")).to_have_text(["Open", "Close", "Stop", "Set position"])
     dialog.get_by_role("button", name="Cancel").click()
     bridge("fewer")
+
+
+def test_a_row_can_be_tried_and_says_what_the_bridge_did(page, bridge):
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    dialog = page.get_by_role("dialog")
+    rows = links.get_by_role("listitem")
+
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Desk panel: LED").check()
+    dialog.get_by_role("group", name="Do this").get_by_role("button", name="Turn on").click()
+    dialog.get_by_role("group", name="And then").get_by_role("button", name="Turn off again").click()
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_count(1)
+    expect(rows).not_to_contain_text("Ran")
+
+    rows.get_by_role("button", name="Try it now").click()
+    done = "The bridge did this now, and it ends as it always does."
+    expect(page.get_by_text(done).first).to_be_visible()
+    expect(rows).to_contain_text("Ran just now")
+
+    # A light that doesn't listen may get nothing
+    bridge("answer waits")
+    rows.get_by_role("button", name="Try it now").click()
+    problem = "Desk panel: LED was not listening, so this may have done nothing"
+    expect(page.get_by_text(f"{problem}.", exact=True).first).to_be_visible()
+    expect(rows).to_contain_text(f"Just now, {problem}.")
+    expect(rows).not_to_contain_text("Ran")
+    bridge("answer ran")
+
+    # Nothing to try while it is off, and with a bridge that has older firmware
+    rows.get_by_role("switch", name="On").click()
+    expect(rows.get_by_role("switch", name="On")).not_to_be_checked()
+    expect(rows.get_by_role("button", name="Try it now")).to_be_hidden()
+    rows.get_by_role("switch", name="On").click()
+    expect(rows.get_by_role("button", name="Try it now")).to_be_visible()
+    with_data(page, "(data) => { data.bridges[0].health.links_version = 3; return data; }")
+    expect(rows.get_by_role("button", name="Try it now")).to_be_hidden()
+    expect(rows.get_by_role("button", name="Change")).to_be_visible()
+    page.reload()
+    expect(rows).to_have_count(1)
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
 
 
 def test_the_first_page_lists_all_direct_control(page):

@@ -6,7 +6,11 @@ It answers "Pair new devices", "Forget" and updates as the firmware does. Type "
 "online", "pair", "report" or "press" and Enter to make that happen. "refuse BadVersion" gives
 another reason. After "quiet", the bedroom climate stops reporting, and after "talk" it goes on.
 "more" adds four lamps, with a blind, a fan and a color light among them, and "fewer" removes
-them. "renew" gives the button a new key, as if it had paired again.
+them. "renew" gives the button a new key, as if it had paired again. It answers a try of direct
+control with "ran", or with what you type after "answer", such as "answer waits".
+"crash" lets the desk panel say that it started after a crash.
+"warn" lets the bedroom climate say a warning of its log.
+"live" gives the desk panel the switch "Live log", which writes some lines when it turns on.
 Needs paho-mqtt.
 """
 
@@ -85,6 +89,13 @@ DEVICES = [
     device("a10203040505", "Bedroom climate", "ESP32-C3", -66, 1,
            [temperature("20.8"), battery("78")], 900),
 ]  # fmt: skip
+# What the desk panel writes when its live log turns on
+LIVE_LINES = [
+    ("info", "app: Running through setup()"),
+    ("debug", "sensor: 'Brightness': Sending state 60.00000 % with 0 decimals of accuracy"),
+    ("warning", "sht4x: Communication with the sensor failed"),
+    ("error", "component: display was marked as failed"),
+]
 LAMPS = [
     device(f"a1020304051{n}", f"Lamp {n}", "ESP32-C3", -60 - 8 * n, 0, [
         entity("switch", "power", "Power", "OFF"),
@@ -134,6 +145,7 @@ class Simulation:
         self.pairing = None
         self.code = ""
         self.result = ("none", "", "")
+        self.answer = "ran"  # to a try of direct control
         self.installed = self.latest = "1.2.0 (build 4)"
         self.started = time.time()
 
@@ -179,7 +191,7 @@ class Simulation:
         self.publish(f"{BRIDGE}/health", {
             "version": VERSION, "uptime": int(time.time() - self.started) + 273840, "boots": 4,
             "wifi_rssi": -57, "channel": 6, "free_heap": 148480, "devices": len(self.devices),
-            "max_devices": 32, "max_links": 64, "links_version": 3, "temperature": 42,
+            "max_devices": 32, "max_links": 64, "links_version": 4, "temperature": 42,
         }, True)  # fmt: skip
 
     def publish_update(self, percent=None, running=False, problem=""):
@@ -286,6 +298,12 @@ class Simulation:
             self.code = payload
             self.publish_state()
             return
+        if topic == f"{BRIDGE}/set/try_link":
+            target = payload.split(" ")[3:4]
+            known = bool(target) and target[0] in self.devices
+            result = self.answer if known else "UnknownDevice"
+            self.publish(f"{BRIDGE}/link_result", f"{result} {payload}")
+            return
         _, mac, _, key = topic.split("/")
         known = self.devices.get(mac)
         if not known:
@@ -302,6 +320,9 @@ class Simulation:
             if e["key"] == key and e["value"] is not None:
                 e["value"] = payload
         self.report(mac)
+        if key == "live_log" and payload == "ON":
+            for level, text in LIVE_LINES:
+                self.publish(f"espnow2mqtt/{mac}/log", {"level": level, "text": text})
 
     def find_place(self, mac):
         """Answers once instead of again and again, a little better each time."""
@@ -356,10 +377,30 @@ class Simulation:
         elif line == "fewer":
             for lamp in LAMPS:
                 self.forget(lamp["mac"])
+        elif line.startswith("answer "):
+            self.answer = line.removeprefix("answer ")
         elif line == "renew":
             self.publish("espnow2mqtt/a10203040502/owner", f"{BRIDGE_MAC} 5 a1020304050200ff", True)
         elif line == "report":
             self.report()
+        elif line == "live":
+            known = self.devices[UPDATED_MAC]
+            if not any(e["key"] == "live_log" for e in known["entities"]):
+                known["entities"].append(
+                    entity("switch", "live_log", "Live log", "OFF", entity_category="config")
+                )
+            self.describe(known)
+            self.report(UPDATED_MAC)
+        elif line == "warn":
+            self.publish(f"espnow2mqtt/{QUIET_MAC}/log", {
+                "level": "warning", "text": "sht4x: Communication with the sensor failed",
+            })  # fmt: skip
+        elif line == "crash":
+            known = self.devices[UPDATED_MAC]
+            self.publish(f"espnow2mqtt/{UPDATED_MAC}/diagnostics", {
+                "rssi": known["rssi"], "loss": known["loss"], "route": "Bridge", "awake": True,
+                "start": "crash",
+            })  # fmt: skip
         elif line == "press":
             self.publish("espnow2mqtt/a10203040502/event/button", {"event_type": "press"})
             self.publish("espnow2mqtt/a10203040502/call", {

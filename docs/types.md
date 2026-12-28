@@ -31,7 +31,7 @@ This is what a device can be, how it appears in Home Assistant, and the name of 
 | Display or speaker for messages | Notify, which the action `notify.send_message` writes to | [`messages`](#messages) |
 | Tag for keys, a bag or a car | Device tracker, home or away | [`presence`](#presence) |
 | Any text that the device reports | Sensor | `text_sensors` |
-| Display with a temperature or a door from Home Assistant | Nothing, it [only reads](device-actions.md) | `watch` |
+| Display with a temperature or a door from Home Assistant | Nothing, it [only reads](device-actions.md#read-a-state) | `platform: espnow2mqtt_device` of a sensor, or `watch` |
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 
@@ -50,7 +50,7 @@ These settings of ESPHome's entities work, too:
 | `mode: box` or `mode: slider` of a `number` | A field to type in, or a slider |
 | `assumed_state: true` of a `switch` | One button for on and one for off, because the device can't know if the switch is on |
 
-- They need a bridge with version 0.33.0 or newer. One with 0.32.0 shows the entity without them, and **an older one refuses the whole device**. So update the bridge first.
+- They need a bridge with version 0.34.0 or newer. One with 0.32.0 or 0.33.0 shows the entity without them, and **an older one refuses the whole device**. So update the bridge first.
 - `disabled_by_default` counts only when Home Assistant sees the entity for the first time.
 - `mode: password` hides the text only on the screen. Everyone who can read your MQTT broker can still read it, and so can Home Assistant's automations and its history.
 
@@ -76,7 +76,7 @@ espnow2mqtt_device:
   flash_lights: true
 ```
 
-**Update the bridge first**, because one before 0.32.0 refuses the whole device then. It needs 0.33.0 for the flash. Without the line, the light turns on and stays on.
+**Update the bridge first**, because one before 0.32.0 refuses the whole device then. It needs 0.35.0 for the flash. Without the line, the light turns on and stays on.
 
 In Arduino, add `.hints = kHintFlash` to the light. Your code gets the seconds as `Attr::Flash`, and has to go back by itself.
 
@@ -201,6 +201,7 @@ espnow2mqtt_device:
 - You need no codes. Add the integration for your brand in Home Assistant, such as **LG Infrared**, and choose this device in it. Home Assistant [lists them all](https://www.home-assistant.io/integrations/infrared/).
 - Signals go out one after the other, in the order in which Home Assistant sent them. One that can't go out within a minute is dropped.
 - The device itself can still use both, such as with `on_nec`.
+- ESPHome's own `infrared` entity, with the platform `ir_rf_proxy`, works too. Without lists it goes to Home Assistant like everything that has a name. With lists, name its transmitter or receiver here. One with a `frequency` is a radio, which Home Assistant can't get through a bridge yet.
 - `icon` and `key` work as for other entities.
 
 In Arduino, add an entity of the kind `EntityKind::InfraredEmitter`. Its handler gets what to send with `signal_of(value)`: a frequency, and times in microseconds that are negative while the light is off. For an `EntityKind::InfraredReceiver`, call `device.hear(receiver, signal)`.

@@ -50,7 +50,7 @@ test('the key of the ESP-NOW page', () => {
   assert.ok(text.includes(updates))
   assert.ok(changes.some((change) => change.startsWith('`updates` is new')))
   assert.equal(convert(text, key).text, text)
-  assert.ok(convert(file('wall-panel/before.yaml'), key).text.includes(`${updates}  watch:\n`))
+  assert.ok(convert(file('wall-panel/before.yaml'), key).text.includes(updates))
   // Its owner has to accept the risk of an ESP8266, and a part of a config is for several devices
   for (const other of ['esphome:\n  name: a\n\nesp8266:\n  board: d1_mini\n' + WIFI, WIFI]) {
     assert.equal(convert(other, key).text, convert(other).text)
@@ -102,14 +102,14 @@ test('a config that is changed already stays the same', () => {
   assert.deepEqual(convert(done).changes, [])
 })
 
-test('sections that are there already get the new lines', () => {
-  const text = `${ESP}\nespnow2mqtt_device:\n\n${WIFI}\nsensor:\n  - platform: homeassistant\n    id: x\n    entity_id: sensor.x\n`
-  const { text: after } = convert(text)
-  assert.match(after, /^espnow2mqtt_device:\n  watch:\n    - entity_id: sensor\.x\n/m)
-  assert.equal(after.match(/espnow2mqtt_device:/g)!.length, 1)
-
-  const filled = todos(text.replace('espnow2mqtt_device:\n', 'espnow2mqtt_device:\n  expire_after: 30min\n'))
-  assert.match(filled.join(), /has `espnow2mqtt_device` already/)
+test('sections that are there already stay as they are', () => {
+  const sensor = 'sensor:\n  - platform: homeassistant\n    id: x\n    entity_id: sensor.x\n'
+  const text = `${ESP}\nespnow2mqtt_device:\n  expire_after: 30min\n\n${WIFI}\n${sensor}`
+  const { text: after, todos: left } = convert(text)
+  assert.match(after, /^espnow2mqtt_device:\n  expire_after: 30min\n/m)
+  assert.equal(after.match(/^espnow2mqtt_device:/gm)!.length, 1)
+  assert.match(after, /^  - platform: espnow2mqtt_device\n    id: x\n    entity_id: sensor\.x\n/m)
+  assert.deepEqual(left, [])
 
   assert.match(todos(`${ESP}${WIFI}external_components: github://a/b\n`).join(), /to your `external_components`/)
 })
@@ -137,23 +137,63 @@ test('a file for other configs doesn’t get the component', () => {
   assert.equal(convert('- platform: wifi_signal\n  name: a\n- platform: uptime\n  name: b\n').text, '- platform: uptime\n  name: b\n')
 })
 
-test('a state that `watch` can’t read stays', () => {
+test('a state that the bridge can’t read stays', () => {
   const sensor = (more: string) => `${ESP}${WIFI}sensor:\n  - platform: homeassistant\n    id: x\n${more}`
-  assert.match(todos(sensor('    entity_id: Sensor.X\n')).join(), /still reads `Sensor.X`/)
-  assert.match(todos(sensor('    entity_id: sensor.x\n    attribute: Total kWh\n')).join(), /attribute `Total kWh`/)
-  assert.match(convert(sensor('    entity_id: ${what}\n')).text, /- entity_id: \$\{what\}\n/)
+  for (const [more, todo] of [
+    ['    entity_id: Sensor.X\n', /still reads `Sensor.X`/],
+    ['    entity_id: sensor.x\n    attribute: Total kWh\n', /attribute `Total kWh`/],
+  ] as const) {
+    const result = convert(sensor(more))
+    assert.match(result.todos.map(({ text }) => text).join(), todo)
+    assert.match(result.text, /- platform: homeassistant\n/)
+  }
+  assert.match(convert(sensor('    entity_id: ${what}\n')).text, /- platform: espnow2mqtt_device\n    id: x\n    entity_id: \$\{what\}\n/)
+})
+
+test('what controls Home Assistant does it through the bridge', () => {
+  const entity = (domain: string, more: string) => convert(`${ESP}${WIFI}${domain}:\n  - platform: homeassistant\n    id: x\n${more}`)
+  const left = (result: ReturnType<typeof convert>) => result.todos.map(({ text }) => text).join()
+
+  for (const [domain, wanted] of [
+    ['switch', 'light.desk'],
+    ['number', 'input_number.target'],
+    ['button', 'input_button.bell'],
+    ['text', 'input_text.note'],
+    ['switch', '${lamp}'],
+  ]) {
+    const result = entity(domain, `    entity_id: ${wanted}\n`)
+    assert.ok(result.text.endsWith(`${domain}:\n  - platform: espnow2mqtt_device\n    id: x\n    entity_id: ${wanted}\n`), domain)
+    assert.deepEqual(result.todos, [], domain)
+    assert.equal(result.asks, true)
+  }
+
+  // The bridge doesn't ask Home Assistant for the options
+  const select = entity('select', '    entity_id: input_select.mode\n    max_options: 4\n    options_buffer_size: 64\n')
+  assert.ok(select.text.endsWith('select:\n  - platform: espnow2mqtt_device\n    id: x\n    entity_id: input_select.mode\n'))
+  assert.match(left(select), /needs its `options`/)
+
+  // A blind is neither on nor off
+  const cover = entity('switch', '    entity_id: cover.blind\n')
+  assert.match(cover.text, /- platform: homeassistant\n/)
+  assert.match(left(cover), /still controls `cover.blind` over Wi-Fi.*a `switch` takes `automation`/)
+
+  const light = entity('light', '    entity_id: light.desk\n')
+  assert.doesNotMatch(light.text, /light/)
+  assert.match(left(light), /controlled `light.desk`.*A `switch` with the platform `espnow2mqtt_device`/)
 })
 
 test('several things that go from the start of an item', () => {
   const item = (dash: string, more: string) =>
-    convert(`${ESP}${WIFI}sensor:\n${dash}entity_id: sensor.x\n${more}`).text.split('\nsensor:\n')[1]
+    convert(`${ESP}${WIFI}sensor:\n${dash}state_topic: a/b\n${more}`).text.split('\nsensor:\n')[1]
+  assert.equal(item('  - ', '    qos: 1\n    platform: adc\n    pin: 3\n'), '  - platform: adc\n    pin: 3\n')
+  assert.equal(item('-   ', '    qos: 1\n    pin: 3\n    platform: adc\n'), '-   pin: 3\n    platform: adc\n')
+})
+
+test('a state of Home Assistant with its name in front of the platform', () => {
+  const sensor = '  - entity_id: sensor.x\n    attribute: humidity\n    platform: homeassistant\n    id: x\n'
   assert.equal(
-    item('  - ', '    attribute: humidity\n    platform: homeassistant\n    id: x\n'),
-    '  - platform: template\n    id: x\n',
-  )
-  assert.equal(
-    item('-   ', '    attribute: humidity\n    id: x\n    platform: homeassistant\n'),
-    '-   id: x\n    platform: template\n',
+    convert(`${ESP}${WIFI}sensor:\n${sensor}`).text.split('\nsensor:\n')[1],
+    sensor.replace('homeassistant', 'espnow2mqtt_device'),
   )
 })
 
@@ -161,7 +201,7 @@ test('several things that go from the end of a line in the short form', () => {
   const line = (text: string) => convert(`${ESP}${WIFI}sensor:\n  - ${text}\n`).text.trim().split('\n').at(-1)!.slice(4)
   assert.equal(
     line('{platform: homeassistant, id: rain, entity_id: weather.home, attribute: humidity}'),
-    '{platform: template, id: rain}',
+    '{platform: espnow2mqtt_device, id: rain, entity_id: weather.home, attribute: humidity}',
   )
   assert.equal(line('{platform: adc, pin: 3, qos: 1, retain: false, state_topic: a/b}'), '{platform: adc, pin: 3}')
   assert.equal(line('{platform: adc, qos: 1, pin: 3, retain: false, state_topic: a/b }'), '{platform: adc, pin: 3 }')
