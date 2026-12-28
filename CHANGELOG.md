@@ -6,6 +6,21 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-28
+
+The list of devices shows [how long the rest of a battery lasts](https://shakogegia.github.io/espnow2mqtt/battery), and the estimate counts how often a device woke over a whole week.
+
+Update the Home Assistant integration first, and then the bridge, which needs this version to count over a week. Your devices need no update.
+
+### Added
+
+- The list of devices shows how long the rest of a battery lasts, such as **10 months left**, under its level. It needs what you entered under **Estimate** on the page of the device.
+- **Estimate**, for how long a battery lasts, can fill in the usual current in deep sleep of some common boards, if you don't know that of yours.
+
+### Changed
+
+- The estimate of a battery's life counts how often the device woke over the last week, also from a button or a door. It needs the update of the bridge.
+
 ## [0.45.0] - 2026-12-28
 
 A bridge that you installed from the browser now takes only updates that this project signed. **Update the bridge while you can reach it**, on every board, because from this version on it checks its firmware at each start.
@@ -1177,7 +1192,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.45.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.46.0...HEAD
+[0.46.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.45.0...v0.46.0
 [0.45.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.44.0...v0.45.0
 [0.44.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.43.1...v0.44.0
 [0.43.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.43.0...v0.43.1
