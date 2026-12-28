@@ -1,6 +1,6 @@
 #include "channel_scan.h"
 
-#if defined(USE_ESP32) && defined(USE_ESPNOW2MQTT_USB)
+#if defined(USE_ESP32) && defined(USE_ESPNOW2MQTT_OWN_CHANNEL)
 
 #include <esp_wifi.h>
 
@@ -91,4 +91,4 @@ bool ChannelScan::come_back(uint8_t home) {
 
 }  // namespace esphome::espnow2mqtt
 
-#endif  // USE_ESP32 && USE_ESPNOW2MQTT_USB
+#endif  // USE_ESP32 && USE_ESPNOW2MQTT_OWN_CHANNEL

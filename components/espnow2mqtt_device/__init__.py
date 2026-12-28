@@ -68,7 +68,6 @@ from esphome.const import (
     CONF_ATTRIBUTE,
     CONF_BINARY_SENSORS,
     CONF_DATA,
-    CONF_DEVICE,
     CONF_DEVICE_CLASS,
     CONF_DEVICE_ID,
     CONF_DEVICES,
@@ -99,8 +98,8 @@ from esphome.const import (
     CONF_STATE,
     CONF_STATE_CLASS,
     CONF_STOP_ACTION,
-    CONF_SWITCHES,
     CONF_SWITCH,
+    CONF_SWITCHES,
     CONF_TAG,
     CONF_TEXT_SENSORS,
     CONF_TRIGGER_ID,
@@ -630,7 +629,7 @@ def _with_all_entities(config: ConfigType, full_config: ConfigType) -> ConfigTyp
 
 
 # The entities of the platform espnow2mqtt_device that follow a state of Home Assistant
-STATE_PLATFORMS = ("sensor", "binary_sensor", "text_sensor")
+STATE_PLATFORMS = ("sensor", "binary_sensor", "text_sensor", "switch", "number", "select", "text")
 TIME_PATH = "bridge.time"  # kTimePath
 
 
@@ -689,7 +688,8 @@ def _warn_about_the_rest(config: ConfigType, full_config: ConfigType) -> None:
             "espnow2mqtt_device can't show this kind of entity in Home Assistant: %s",
             ", ".join(unknown),
         )
-    acts = _has_action(full_config, "call", "tag_scanned")
+    presses = any(e.get(CONF_PLATFORM) == DOMAIN for e in full_config.get("button", []))
+    acts = _has_action(full_config, "call", "tag_scanned") or presses
     reads = any(path != TIME_PATH for path in _watched_paths(config, full_config))
     does_more = config[CONF_RELAY] or reads or acts
     if not listed and not others and not does_more:
@@ -910,8 +910,8 @@ def _warn_about_analog_pins(config: ConfigType, full_config: ConfigType) -> None
     if config[CONF_SLEEP_WHEN_DELIVERED] or not CORE.is_esp32:
         return
     shared = ESP32_VARIANT_ADC2_PIN_TO_CHANNEL.get(get_esp32_variant(), {})
-    for sensor in full_config.get("sensor", []):
-        pin = sensor.get(CONF_PIN) if sensor.get(CONF_PLATFORM) == "adc" else None
+    for entry in full_config.get("sensor", []):
+        pin = entry.get(CONF_PIN) if entry.get(CONF_PLATFORM) == "adc" else None
         if isinstance(pin, dict) and pin.get(CONF_NUMBER) in shared:
             _LOGGER.warning(
                 "The 'adc' sensor on GPIO%s can fail, because this chip measures that pin with "

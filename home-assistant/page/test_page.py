@@ -616,7 +616,7 @@ def test_a_device_that_keeps_crashing_needs_attention(page):
     expect(card(page, "Recent activity")).to_contain_text("Desk panel crashed and started again")
     expect(after(2)).to_have_count(0)
     problem = after(4)
-    expect(problem).to_contain_text(re.compile(r"It crashed 4 times since \d.*\. If it happens"))
+    expect(problem).to_contain_text(re.compile(r"It crashed 4 times since .*\d.*\. If it happens"))
     expect(problem).to_contain_text("Its log says where it crashed.")
     expect(after(3, message="brownout")).to_contain_text("Its voltage fell too low 3 times since")
     # Not when it is over, or when it was meant

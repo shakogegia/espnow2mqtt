@@ -31,7 +31,7 @@ If Home Assistant runs in a container, it has no apps. Run a broker such as [Mos
 
 For most homes, a bridge on Wi-Fi is right: **[install it from your browser](flash.md)**. You connect the board, press a button and enter your Wi-Fi. After that it needs only power, so it can go on any USB charger.
 
-Instead of Wi-Fi, it can use a USB cable to the computer that runs Home Assistant. And instead of the browser, you can install either one with ESPHome. [Set up a bridge](bridges.md) helps you choose.
+Instead of Wi-Fi, it can use a USB cable to the computer that runs Home Assistant, or [a network cable](ethernet.md). And instead of the browser, you can install either one with ESPHome. [Set up a bridge](bridges.md) helps you choose.
 
 ## 3. Add it to Home Assistant
 

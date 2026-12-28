@@ -4,6 +4,7 @@
 
 #include <nvs.h>
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <optional>
@@ -95,6 +96,17 @@ class Espnow2MqttComponent final : public Component,
   /// the user.
   bool prepare_switch();
   const std::string &switch_error() const { return this->switch_error_; }
+#ifdef USE_ESPNOW2MQTT_OWN_CHANNEL
+  /// For Home Assistant, on a bridge without Wi-Fi. If it returns false, channel_error() has a sentence for the user.
+  bool set_channel(int32_t channel);
+  const std::string &channel_error() const { return this->channel_error_; }
+  /// Listens how busy the channels are. scan_done() tells when scan_error() has the result, and channel_loads() then has
+  /// the channel, the number of networks and how busy they are, for each one.
+  void scan_channels();
+  bool scan_done() const { return !this->scans_; }
+  const std::string &scan_error() const { return this->scan_error_; }
+  std::vector<std::array<uint16_t, 3>> channel_loads() const;
+#endif
   /// For a bridge that chooses its channel itself. Between the first two of these, no frame goes in or out. The first one
   /// returns false if the bridge has to answer a device first.
   bool leave_channel();
@@ -222,6 +234,11 @@ class Espnow2MqttComponent final : public Component,
   bool peer_added_{false};
   e2m::Rate sending_rate_{};   ///< Of all of them
   Power sending_power_{};      ///< The same
+#ifdef USE_ESPNOW2MQTT_OWN_CHANNEL
+  std::string channel_error_;
+  std::string scan_error_;
+  bool scans_{false};
+#endif
   std::optional<CablePower> power_;  ///< Only on a cable
   uint32_t on_air_since_{0};  ///< In microseconds, for the first frame that has not left yet
   nvs_handle_t settings_{0};
