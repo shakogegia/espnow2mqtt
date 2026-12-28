@@ -58,6 +58,7 @@ Description every_kind() {
 }
 
 constexpr Mac kTypes = {0xa2, 0x02, 0x03, 0x04, 0x05, 0x06};
+constexpr Mac kHints = {0xa3, 0x02, 0x03, 0x04, 0x05, 0x06};
 
 // Every kind with attributes, once with all of them and once with as few as possible.
 Description types() {
@@ -286,6 +287,21 @@ int main(int argc, char** argv) {
   print_types("types_unknown", unknown);
   print_types("types_scan", Report{{{14, std::string("04-A2-\"B3\"")}}});
   print_types("types_signal", Report{{{25, Part{0, 1, *encode(Signal{0, {9000, -4500, 560}})}}}});
+  Description hints;
+  hints.name = "Hints";
+  const auto hint = [&](EntityKind kind, const char* key, uint8_t value) {
+    Entity e = entity(static_cast<uint8_t>(hints.entities.size() + 1), kind, key);
+    e.hints = value;
+    if (kind == EntityKind::Number) e.range = Range{0, 10, 1};
+    hints.entities.push_back(std::move(e));
+  };
+  hint(EntityKind::Text, "secret", kHintPassword);
+  hint(EntityKind::Sensor, "rare", kHintDisabled);
+  hint(EntityKind::Number, "box", kHintBox);
+  hint(EntityKind::Number, "slider", kHintSlider);
+  hint(EntityKind::Switch, "blind", kHintAssumed);
+  print("hints", device_discovery(kHints, kBridge, hints));
+  print("hints", kHints, Reachable::Unknown);
   Description updating = all;
   updating.product = "test";
   updating.build = 4;
