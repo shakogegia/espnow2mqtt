@@ -192,6 +192,22 @@ async def test_what_the_bridge_says(hass, entry):
     assert bridge.keys[0] not in str(file)
 
 
+async def test_a_bridge_with_its_own_yaml(hass, entry):
+    """Another project can have an action with that name, so it has to be a bridge on MQTT."""
+    bridge, other = Bridge(project=""), Bridge(project="", mac="b1:02:03:04:05:07")
+    await bridge.add(hass)
+    await other.add(hass)
+    assert bridge.keys == other.keys == []
+    async_fire_mqtt_message(
+        hass,
+        "homeassistant/device/espnow2mqtt_bridge_b10203040506/config",
+        '{"components": {"a": {"availability_topic": "espnow2mqtt/bridge/availability"}}}',
+    )
+    await settle(hass)
+    assert bridge.keys == [entry.data["backup_key"]]
+    assert other.keys == []
+
+
 async def test_only_for_administrators(hass, entry, hass_ws_client, hass_read_only_access_token):
     client = await hass_ws_client(hass, hass_read_only_access_token)
     for message in ({"type": f"{DOMAIN}/backup_key"},
