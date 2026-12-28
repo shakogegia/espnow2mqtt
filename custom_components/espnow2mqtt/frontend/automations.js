@@ -6,13 +6,16 @@ import { icon } from "./words.js";
 
 const MOVES = 3; // automations that could move to direct control, before "Show all"
 
-// What a link does something to, and after what
-export const placeOfLink = (l) => [l.source, l.trigger, l.when, l.target, l.control].join(" ");
+// What a link does something to, after what, and only if what is true
+export const placeOfLink = (l) =>
+  [l.source, l.trigger, l.when, l.target, l.control, ...(l.only_if ? ["if", l.only_if] : [])].join(" ");
 
-// Two limits of the same sensor are one here, because both start on the way up or down
+// Two limits of the same sensor are one here, because both start on the way up or down. An
+// automation doesn't look at what a link looks at first, so it acts together with that link, too.
 const actTogether = (a, b) => {
   const start = ({ when }) => (/^(above|below) /.test(when) ? when.slice(0, 5) : when);
-  return placeOfLink({ ...a, when: start(a) }) === placeOfLink({ ...b, when: start(b) });
+  const place = (link) => placeOfLink({ ...link, when: start(link), only_if: "" });
+  return place(a) === place(b);
 };
 // Also with a time after which it is off again
 const toggles = ({ command }) => /^TOGGLE\b/.test(command);
@@ -103,12 +106,14 @@ export const Automations = (Base) => class extends Base {
   }
 
   _renderSameAutomation({ automation, same, togglesTwice }, canKeep) {
+    const only = this._onlyIf(same[0].only_if);
+    const both = togglesTwice ? "Both toggle, so nothing happens" : "Both act";
     return html`<div class="same alert warn">
       ${icon("robot")}
       <span>
         The automation <b>${automation.name}</b> also acts on
         ${same.map((l) => this._entityName(l.target, l.control)).join(" and ")} then.
-        ${togglesTwice ? "Both toggle, so nothing happens." : "Both act."}
+        ${only ? `${both} if ${only.says}. Otherwise only the automation acts.` : `${both}.`}
       </span>
       <span class="answers">
         ${canKeep

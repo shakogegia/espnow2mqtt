@@ -1572,3 +1572,379 @@ TEST(bridge_without_mqtt_tries_nothing_and_says_nothing) {
   CHECK(house.said().empty());
   CHECK(house.lamp_gets() == light(true));
 }
+
+// What has to be true when something starts a link
+
+namespace {
+
+using Row = std::array<const char*, 4>;
+
+// The sensor house, whose lamp also has a light level sensor. "single" and all else is as there.
+struct DarkHouse : SensorHouse {
+  explicit DarkHouse(const std::string& only_if, Row row = {"motion", "on", "light", "ON+300"},
+                     uint32_t expire_after_s = 0)
+      : SensorHouse({}) {
+    Description d;
+    d.name = "Window";
+    d.expire_after_s = expire_after_s;
+    d.entities = {make_entity(1, EntityKind::Sensor, "lux", "Light level"),
+                  make_entity(2, EntityKind::BinarySensor, "open", "Open"),
+                  make_entity(3, EntityKind::Event, "button", "Button")};
+    d.entities[2].options = {"press"};
+    window.mac = {0x24, 0x6f, 0x28, 0xa1, 0xb2, 0xc5};
+    window.set(d);
+    bridge.restore({window.mac, {window.key, window.description}});
+    own(bridge, window);
+    use_only_if({{row, only_if}});
+  }
+
+  void use_only_if(const std::vector<std::pair<Row, std::string>>& links) {
+    std::vector<ControlLink> list;
+    for (const auto& [row, only_if] : links) {
+      const auto& [trigger, when, control, command] = row;
+      list.push_back({button.mac, key_mark(button.key), trigger, when, lamp.mac, control, command,
+                      only_if});
+    }
+    saved = links_text(list);
+    heard = bridge.on_mqtt_message(kLinksTopic, saved, now);
+  }
+
+  Effects window_says(uint8_t entity, const Value& value) {
+    return exchange(
+        bridge, window, [&] { return window.report(Report{{{entity, value}}}); }, now);
+  }
+  void lux(float level) { CHECK(!window_says(1, level).refused); }
+  void press() { say(3, EnumIndex{0}); }
+  // Somebody comes and goes.
+  void pass() {
+    motion(true);
+    motion(false);
+  }
+
+  Device window = other_device();
+  Effects heard;
+};
+
+const std::string kDark = "246f28a1b2c5 lux below 40";
+
+}  // namespace
+
+TEST(only_if_reads_what_makes_sense) {
+  CHECK(parse_only_if(kDark)->kind == OnlyIf::Kind::Below);
+  CHECK(parse_only_if("246f28a1b2c5 lux above -1.5")->limit == -1.5f);
+  CHECK(parse_only_if("246f28a1b2c5 lamp off")->kind == OnlyIf::Kind::Off);
+  CHECK(parse_only_if("time 22:00 06:30")->until == 6 * 60 + 30);
+  for (const char* wrong :
+       {"", "on", "246f28a1b2c5 lux", "246f28a1b2c5 lux below", "246f28a1b2c5 lux below x",
+        "246f28a1b2c5 lux below nan", "246f28a1b2c5 lux near 4", "246f28a1b2c5 lux below 40 30",
+        "246f28a1b2c5 lamp On", "nobody lamp on", "time", "time 22:00", "time 22:00 24:00",
+        "time 22:60 06:00", "time 2:00 06:00", "time 22:00 22:00", "time 22:00 06:00 1",
+        "time -1:00 06:00", "away"}) {
+    CHECK(!parse_only_if(wrong));
+  }
+}
+
+TEST(line_with_only_if_reads_back) {
+  House house;
+  ControlLink link = house.to("light", "ON+300");
+  link.when = "long press";
+  link.only_if = kDark;
+  const std::string line = link_line(link);
+  CHECK_EQ(line.substr(line.size() - 41), "long press | if 246f28a1b2c5 lux below 40");
+  CHECK(parse_link(line) == link);
+
+  // An unknown one is a part of what starts it, so nothing does
+  std::optional<ControlLink> newer = parse_link(line + " and more");
+  CHECK_EQ(newer->when, "long press | if " + kDark + " and more");
+  CHECK(newer->only_if.empty());
+  CHECK_EQ(link_line(*newer), line + " and more");
+}
+
+TEST(only_if_of_a_newer_version_never_runs) {
+  DarkHouse house(kDark);
+  std::vector<ControlLink> links;
+  for (const auto& [trigger, when] : {std::pair{"motion", "on"}, std::pair{"button", "press"},
+                                      std::pair{"humidity", "above 60 57"}}) {
+    links.push_back({house.button.mac, key_mark(house.button.key), trigger,
+                     std::string(when) + " | if away", house.lamp.mac, "light", "ON+300"});
+  }
+  house.bridge.on_mqtt_message(kLinksTopic, links_text(links), house.now);
+  house.pass();
+  house.motion(true);
+  house.press();
+  house.humidity(50);
+  house.humidity(70);
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(light_follows_the_motion_only_in_the_dark) {
+  DarkHouse house(kDark);
+  house.lux(500);
+  house.pass();
+  CHECK(house.lamp_gets().empty());
+  CHECK(house.said() == Words{"unmet"});
+  house.lux(40);
+  house.pass();
+  CHECK(house.lamp_gets().empty());
+  house.lux(39.5f);
+  CHECK(house.lamp_gets().empty());  // the sensor starts nothing by itself
+  house.said();
+  house.pass();
+  CHECK(house.lamp_gets() == light(true));
+  CHECK(house.said() == Words{"ran"});
+  house.wait(5 * kMinute);
+  CHECK(house.lamp_gets() == light(false));
+}
+
+TEST(light_that_makes_it_bright_stays_on_for_who_is_still_there) {
+  DarkHouse house(kDark);
+  house.lux(5);
+  house.pass();
+  CHECK(house.lamp_gets() == light(true));
+  house.lux(300);  // from the lamp
+  house.wait(4 * kMinute);
+  house.pass();
+  CHECK(house.lamp_gets() == light(true));
+  house.wait(4 * kMinute);
+  CHECK(house.lamp_gets().empty());
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+  // It is off, so the next one has to look again
+  CHECK(house.lamp_gets().empty());
+  house.wait(10 * 1000);
+  house.pass();
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(light_of_two_links_with_the_same_only_if_goes_off_after_the_last_one) {
+  DarkHouse house(kDark);
+  house.use_only_if({{{"motion", "on", "light", "ON+300"}, kDark},
+                     {{"button", "press", "light", "ON+300"}, kDark},
+                     {{"humidity", "above 60 57", "light", "ON+300"}, "time 01:00 02:00"}});
+  house.bridge.on_mqtt_message("espnow2mqtt/bridge/set/time", "1767009600 0", house.now);
+  house.humidity(50);
+  house.lux(5);
+  house.pass();
+  CHECK(house.lamp_gets() == light(true));
+  house.lux(300);
+  house.wait(4 * kMinute);
+  house.press();
+  CHECK(house.lamp_gets() == light(true));
+  house.wait(4 * kMinute);
+  CHECK(house.lamp_gets().empty());
+  // That it is on in the dark is nothing to one for the night
+  house.said();
+  house.humidity(70);
+  CHECK_EQ(house.said().size(), size_t{1});
+  house.wait(kMinute);
+  CHECK(house.lamp_gets() == light(false));
+}
+
+TEST(press_turns_a_light_off_that_made_it_bright) {
+  DarkHouse house(kDark, {"button", "press", "light", "TOGGLE+300"});
+  house.lux(5);
+  house.press();
+  CHECK(house.lamp_gets() == light(true));
+  house.lux(300);
+  house.press();
+  CHECK(house.lamp_gets() == light(false));
+  CHECK(house.lamp_gets().empty());
+  house.wait(10 * 1000);
+  house.press();
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(link_looks_if_something_is_on) {
+  DarkHouse house("246f28ffffff relay on", {"button", "press", "light", "ON"});
+  auto relay_is = [&](bool on) {
+    exchange(house.bridge, house.lamp, [&] { return house.lamp.report(Report{{{2, on}}}); },
+             house.now);
+  };
+  relay_is(false);
+  house.press();
+  CHECK(house.lamp_gets().empty());
+  relay_is(true);
+  house.press();
+  CHECK(house.lamp_gets() == light(true));
+
+  house.use_only_if({{{"button", "press", "light", "ON"}, "246f28a1b2c5 open off"}});
+  house.window_says(2, true);
+  house.press();
+  CHECK(house.lamp_gets().empty());
+  house.window_says(2, false);
+  house.press();
+  CHECK(house.lamp_gets() == light(true));
+}
+
+TEST(links_of_one_press_look_before_any_of_them_runs) {
+  DarkHouse house(kDark);
+  const std::string lamp = "246f28ffffff light ";
+  house.use_only_if({{{"button", "press", "light", "ON"}, lamp + "off"},
+                     {{"button", "press", "light", "OFF"}, lamp + "on"}});
+  house.light_is(false, house.now);
+  house.press();
+  CHECK(house.lamp_gets() == light(true));
+  house.press();
+  CHECK(house.lamp_gets() == light(false));
+}
+
+TEST(link_runs_if_nobody_knows) {
+  DarkHouse house(kDark, {"button", "press", "light", "ON"}, 600);
+  house.press();
+  CHECK(house.lamp_gets() == light(true));
+  house.lux(500);
+  house.press();
+  CHECK(house.lamp_gets().empty());
+  // Its sensor is broken
+  house.window_says(1, Unknown{});
+  house.press();
+  CHECK(house.lamp_gets() == light(true));
+  house.window_says(1, NAN);
+  house.press();
+  CHECK(house.lamp_gets() == light(true));
+  // The battery of the sensor is empty
+  house.lux(500);
+  house.press();
+  CHECK(house.lamp_gets().empty());
+  house.wait(30 * kMinute);
+  house.press();
+  CHECK(house.lamp_gets() == light(true));
+}
+
+TEST(link_does_nothing_without_the_device_that_it_looks_at) {
+  DarkHouse house(kDark, {"button", "press", "light", "ON"});
+  house.use_only_if({{{"button", "press", "light", "ON"}, "246f28a1b2c5 lux on"}});
+  house.press();
+  CHECK(house.said() == Words{"unchecked"});
+  house.use_only_if({{{"button", "press", "light", "ON"}, kDark}});
+  house.bridge.on_mqtt_message("espnow2mqtt/246f28a1b2c5/set/e2m_forget", "PRESS", house.now);
+  house.press();
+  CHECK(house.said() == Words{"unchecked"});
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(new_link_knows_the_last_value) {
+  DarkHouse house("time 22:00 06:00", {"button", "press", "light", "ON"});
+  house.lux(500);
+  house.use_only_if({{{"button", "press", "light", "ON"}, kDark}});
+  CHECK(house.heard.subscribe.empty());
+  house.press();
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(link_knows_from_the_broker_after_a_restart) {
+  DarkHouse house(kDark, {"button", "press", "light", "ON"});
+  const std::string kLux = "espnow2mqtt/246f28a1b2c5/state/lux";
+  auto restart = [&] {
+    Bridge fresh(kBridge, house.bridge_epoch += kEpochBlock, house.now);
+    for (const Device* d : {&house.button, &house.lamp, &house.window}) {
+      fresh.restore({d->mac, {d->key, d->description}});
+    }
+    fresh.restore_links(house.saved);
+    house.bridge = std::move(fresh);
+    house.now += 5000;
+    const Effects connected = connect(house.bridge, house.now + 5000);
+    house.now += 5000;
+    CHECK_EQ(std::count(connected.subscribe.begin(), connected.subscribe.end(), kLux), 1);
+    for (const Device* d : {&house.button, &house.lamp, &house.window}) own(house.bridge, *d);
+    house.applied.reset();
+    house.lamp_says_hello();
+  };
+  restart();
+  Effects heard = house.bridge.on_mqtt_message(kLux, "500", house.now);
+  CHECK(heard.unsubscribe == std::vector<std::string>{kLux});
+  house.press();
+  CHECK(house.lamp_gets().empty());
+  // What the sensor says itself is newer
+  restart();
+  house.lux(500);
+  house.bridge.on_mqtt_message(kLux, "3", house.now);
+  house.press();
+  CHECK(house.lamp_gets().empty());
+  restart();
+  house.bridge.on_mqtt_message(kLux, "unknown", house.now);
+  house.press();
+  CHECK(house.lamp_gets() == light(true));
+}
+
+TEST(link_looks_at_the_clock_on_the_wall) {
+  DarkHouse house("time 22:00 06:00", {"button", "press", "light", "ON"});
+  auto runs_at = [&](const std::string& time) {
+    CHECK(!house.bridge.on_mqtt_message("espnow2mqtt/bridge/set/time", time, house.now).refused);
+    house.press();
+    return !house.lamp_gets().empty();
+  };
+  // Without a clock, or if nobody has said how it differs from UTC
+  house.press();
+  CHECK(house.lamp_gets() == light(true));
+  CHECK(runs_at("1767009600"));  // 12:00 in UTC
+  CHECK(!runs_at("1767009600 3600"));
+  CHECK(!runs_at("1767009600"));  // the difference stays
+  CHECK(!runs_at("1767041999 3600"));
+  CHECK(runs_at("1767042000 3600"));
+  CHECK(runs_at("1767070799 3600"));
+  CHECK(!runs_at("1767070800 3600"));
+  CHECK(runs_at("1767009600 -25200"));  // 05:00
+  CHECK(!runs_at("1767009600 -21600"));
+  // 05:30, or 06:30 after the clocks went forward
+  CHECK(runs_at("1774758600 3600"));
+  CHECK(!runs_at("1774758600 3600 1774746000 7200"));
+  CHECK(runs_at("1774758600 3600 1774758601 7200"));
+
+  for (const char* wrong : {"1767009600 x", "1767009600 86400", "1767009600 3600 5",
+                            "1767009600 3600 1774746000 x", "1767009600 3600 1774746000 7200 1"}) {
+    CHECK(house.bridge.on_mqtt_message("espnow2mqtt/bridge/set/time", wrong, house.now).refused ==
+          Error::BadValue);
+  }
+}
+
+TEST(clock_goes_on_while_home_assistant_is_off) {
+  DarkHouse house("time 09:00 12:00", {"button", "press", "light", "ON"});
+  house.bridge.on_mqtt_message("espnow2mqtt/bridge/set/time", "1767009540 0", house.now);
+  house.press();
+  CHECK(house.lamp_gets() == light(true));
+  house.bridge.on_mqtt_disconnected();
+  house.wait(kMinute);
+  house.press();
+  CHECK(house.lamp_gets().empty());
+}
+
+TEST(light_level_counts_while_mqtt_is_away) {
+  DarkHouse house(kDark, {"button", "press", "light", "ON"}, 3600);
+  house.lux(500);
+  house.bridge.on_mqtt_disconnected();
+  house.press();
+  CHECK(house.lamp_gets().empty());
+  house.lux(5);
+  house.press();
+  CHECK(house.lamp_gets() == light(true));
+}
+
+TEST(old_light_level_does_not_count) {
+  DarkHouse house(kDark, {"button", "press", "light", "ON"});
+  house.lux(500);
+  const Bytes held_back = house.window.report(Report{{{1, 5.0f}}});
+  const Bytes same_side = house.window.report(Report{{{1, 400.0f}}});
+  house.now += kMinute;
+  auto receive_window = [&](const Bytes& frame) {
+    return house.bridge.receive(frame, {house.window.mac, -50}, house.now).refused;
+  };
+  CHECK(receive_window(held_back) == Error::OtherEpoch);
+  house.press();
+  CHECK(house.lamp_gets().empty());
+  CHECK(!receive_window(same_side));
+}
+
+TEST(tried_link_looks_too) {
+  DarkHouse house(kDark);
+  house.lux(500);
+  house.try_link();
+  CHECK(house.said() == Words{"unmet"});
+  CHECK(house.lamp_gets().empty());
+  house.lux(5);
+  house.try_link();
+  CHECK(house.said() == Words{"ran"});
+  CHECK(house.lamp_gets() == light(true));
+  house.wait(5 * kMinute);
+  CHECK(house.lamp_gets() == light(false));
+}

@@ -25,6 +25,7 @@ struct ControlLink {
   std::string control;  // the key of the entity
   // As in MQTT, or one of the words below. ON+300 is OFF again 300 seconds after the end of what started it.
   std::string command;
+  std::string only_if{};  // see OnlyIf. Empty if the link always runs
 };
 
 bool operator==(const ControlLink& a, const ControlLink& b);
@@ -32,7 +33,8 @@ bool operator==(const ControlLink& a, const ControlLink& b);
 constexpr size_t kMaxLinks = 64;
 // Version 1 starts only with events, and never sets anything back. Version 2 has no NEXT, and
 // no TOGGLE that sets something back. Version 3 doesn't say what a link did, and can't try one.
-constexpr int kLinksVersion = 4;
+// Version 4 has no OnlyIf, and never starts a link with one.
+constexpr int kLinksVersion = 5;
 inline constexpr char kToggle[] = "TOGGLE";
 // Of a cover: open, stop, close and stop, one after the other
 inline constexpr char kNext[] = "NEXT";
@@ -52,6 +54,43 @@ std::optional<ControlLink> parse_link(std::string_view line);
 // Whether this value is what the link waits for. nullopt if it doesn't say, because it is
 // no value or between the two limits: "above 60 57" begins above 60 and ends below 57.
 std::optional<bool> is_met(const Entity& entity, std::string_view when, const Value& value);
+
+// What has to be true when something starts a link: "246f28a1b2c5 lux below 40",
+// "246f28ffffff light on" or "time 22:00 06:00".
+struct OnlyIf {
+  enum class Kind : uint8_t { On, Off, Above, Below, Time };
+  Kind kind = Kind::On;
+  Mac device{};  // this and the key are empty for a time
+  std::string_view key;
+  float limit = 0;
+  // Minutes since midnight. It begins with the first one, and is over with the second
+  uint16_t from = 0;
+  uint16_t until = 0;
+};
+// It refers to the text. nullopt if that makes no sense.
+std::optional<OnlyIf> parse_only_if(std::string_view text);
+// Whether a value of the entity can say if it is true.
+bool can_check(const OnlyIf& only_if, const Entity& entity);
+// The value is 0 or 1 for what is off or on.
+bool is_true(const OnlyIf& only_if, float value);
+// The time is in minutes since midnight. It can be past midnight when it is over.
+bool is_between(const OnlyIf& only_if, uint16_t time);
+// The value of a sensor, or 0 and 1 for what is off or on. nullopt if it is none.
+std::optional<float> number_of(const Value& value);
+// The same from the message on its state topic.
+std::optional<float> parse_number(std::string_view payload);
+
+// What has to be added to the time in UTC for the clock on the wall. Home Assistant knows when
+// that changes next, because the bridge has no list of time zones.
+struct LocalTime {
+  int32_t offset_s = 0;
+  std::optional<int64_t> changes_at{};  // in seconds since 1970
+  int32_t next_offset_s = 0;
+  // In minutes since midnight
+  uint16_t at(int64_t seconds) const;
+};
+// "3600", or "3600 1774746000 7200" with the next change and what to add from then on.
+std::optional<LocalTime> parse_local_time(std::string_view text);
 
 struct LinkAction {
   std::string_view command;

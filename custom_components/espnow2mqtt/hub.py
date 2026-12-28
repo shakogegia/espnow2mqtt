@@ -56,8 +56,11 @@ from .handover import (
 from .installs import Installs
 from .leftovers import TOPIC as LEFTOVERS_TOPIC, Leftovers
 from .links import (
+    ONLY_IF_VERSION,
+    check_kind,
     commands_for,
     event_types,
+    local_time,
     parse_links,
     parse_result,
     trigger_kind,
@@ -576,6 +579,7 @@ class Hub:
                     "platform": _text(component.get("platform")),
                     "device_class": component.get("device_class"),
                     "trigger": trigger_kind(component),
+                    "check": check_kind(component),
                     "event_types": event_types(component),
                     "unit": component.get("unit_of_measurement"),
                     "commands": commands_for(component),
@@ -1275,10 +1279,14 @@ class Hub:
 
     def _send_time(self, name: str) -> None:
         """Set the bridge's clock, for devices that show the time or start something at one."""
+        now = round(dt_util.utcnow().timestamp())
+        text = str(now)
+        # An older one takes only the time in UTC
+        version = self._bridge(name).health.get("links_version")
+        if isinstance(version, int) and version >= ONLY_IF_VERSION:
+            text += f" {local_time(now, dt_util.get_default_time_zone())}"
         self._hass.async_create_task(
-            mqtt.async_publish(
-                self._hass, f"{DOMAIN}/{name}/set/time", str(round(dt_util.utcnow().timestamp()))
-            )
+            mqtt.async_publish(self._hass, f"{DOMAIN}/{name}/set/time", text)
         )
 
     def _bridge(self, name: str) -> Bridge:

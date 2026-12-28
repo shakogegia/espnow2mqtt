@@ -5,8 +5,8 @@ import { placeOfLink } from "./automations.js";
 import { html, nothing } from "./lit.js";
 import {
   DOCS, LINK_ROWS, icon, number, duration, ago, capital, count, macWithColons, COMMANDS, ONE_BUTTON_VERSION,
-  RESULTS_VERSION, linkFailure, resultRank, isLinkFailure, plainLink, DIMMING, LINK_DELAYS, MAX_LINK_DELAY, LINK_UNITS,
-  PRESENCE, speed, linkDelay, withUnit, ownDelay, toKelvin, splitCommand, joinCommand, splitLimits, usualEnd,
+  RESULTS_VERSION, ONLY_IF_VERSION, linkFailure, resultRank, isLinkFailure, plainLink, samePlace, DIMMING, LINK_DELAYS, MAX_LINK_DELAY, LINK_UNITS,
+  PRESENCE, speed, linkDelay, withUnit, splitOnlyIf, ownDelay, toKelvin, splitCommand, joinCommand, splitLimits, usualEnd,
 } from "./words.js";
 
 export const DirectControl = (Base) => class extends Base {
@@ -130,6 +130,7 @@ export const DirectControl = (Base) => class extends Base {
     if (isLinkFailure(result)) {
       return `${linkFailure(result, this._entityName(link.target, link.control))}.`;
     }
+    if (result === "unmet") return `Nothing happened, because ${this._onlyIf(link.only_if)?.wasNot}.`;
     if (result === "nothing") return "There was nothing to do, because the light is off.";
     return splitCommand(link.command).seconds === null
       ? "The bridge did this now."
@@ -181,25 +182,28 @@ export const DirectControl = (Base) => class extends Base {
   _linkRows(device, bridge) {
     const rows = new Map();
     for (const link of bridge?.links ?? []) {
-      const { source, trigger, when, command, works, new_key: newKey, paused } = link;
-      const id = JSON.stringify([source, trigger, when, command, works, newKey, paused]);
+      const { source, trigger, when, command, only_if: onlyIf, works, new_key: newKey, paused } = link;
+      const id = JSON.stringify([source, trigger, when, command, onlyIf, works, newKey, paused]);
       rows.set(id, [...(rows.get(id) ?? []), link]);
     }
     // By device and by what happens, so that a row stays where it is when it is turned off
-    const place = ([{ source, trigger, when, command }]) => {
+    const place = ([{ source, trigger, when, command, only_if: onlyIf }]) => {
       const from = this._data.devices.find((d) => d.mac === source);
-      return [from ? this._name(from) : source, trigger, when, command];
+      return [from ? this._name(from) : source, trigger, when, command, onlyIf ?? ""];
     };
     const inOrder = (a, b) => {
       const [x, y] = [place(a), place(b)];
       const at = x.findIndex((part, i) => part !== y[i]);
       return at < 0 ? 0 : x[at].localeCompare(y[at], undefined, { numeric: true });
     };
-    // On the page of a device, only what it starts and what it does
+    // On the page of a device, only what it starts, what it does and what looks at it
     return [...rows.values()]
       .filter(
         (links) =>
-          !device || links.some(({ source, target }) => [source, target].includes(device.mac)),
+          !device ||
+          links.some(({ source, target, only_if: onlyIf }) =>
+            [source, target, splitOnlyIf(onlyIf)?.mac].includes(device.mac),
+          ),
       )
       .sort(inOrder);
   }
@@ -311,7 +315,10 @@ export const DirectControl = (Base) => class extends Base {
     const failed = links
       .filter((l) => l.last && isLinkFailure(l.last.result))
       .sort((a, b) => resultRank(a.last.result) - resultRank(b.last.result))[0];
-    const ran = { ran: "Ran", back: "Ended", nothing: "Had nothing to do" }[last?.result];
+    const only = this._onlyIf(link.only_if, device);
+    const ran = { ran: "Ran", back: "Ended", nothing: "Had nothing to do", unmet: "Did nothing" }[last?.result];
+    const why = last?.result === "unmet" && only ? `, because ${only.wasNot}` : "";
+    const onlyNow = link.works && !link.paused && only?.entity ? this._stateNow(only.entity) : "";
     // A button says when it was pressed, which is the same once the bridge says that it ran
     const now = link.works && !(ran && entity?.trigger === "event") ? this._stateNow(entity, link.when) : "";
     const canTry = link.works && !link.paused && (bridge.health.links_version ?? 1) >= RESULTS_VERSION;
@@ -325,8 +332,16 @@ export const DirectControl = (Base) => class extends Base {
         source && target && source.bridge !== target.bridge
           ? "This waits until both devices have the same bridge."
           : "This doesn't work any more. One of the devices has changed.";
+      if (source && target && only?.mac && source.bridge === target.bridge) {
+        if (!only.entity) problem = "What this looks at is gone, so it does nothing. Remove it, and add it again.";
+        else if (only.device.bridge !== source.bridge) {
+          problem = `This waits until ${this._name(only.device)} has the same bridge as the others.`;
+        }
+      }
     } else if (link.paused) {
       problem = "Turned off for now";
+    } else if (only && (bridge.health.links_version ?? 1) < ONLY_IF_VERSION) {
+      problem = "The firmware of the bridge is too old for this, so it does nothing. Update the bridge.";
     } else {
       // Then nothing starts it, or the light doesn't hear of it
       const silent = [link.source, ...links.map((l) => l.target)]
@@ -337,6 +352,8 @@ export const DirectControl = (Base) => class extends Base {
       } else if (failed) {
         const name = this._entityName(failed.target, failed.control, device);
         problem = `${ago(failed.last.at, this._now)}, ${linkFailure(failed.last.result, name)}.`;
+      } else if (only?.device && this._isQuiet(only.device)) {
+        problem = `${this._name(only.device)} is silent, so this happens in any case until it is back.`;
       }
     }
     const between = (i) => (i === 0 ? "" : i === links.length - 1 ? " and " : ", ");
@@ -354,6 +371,7 @@ export const DirectControl = (Base) => class extends Base {
           <span>
             <b>${this._entityName(link.source, link.trigger, device)}</b> ${when}
             ${now ? html`<small>${now}</small>` : nothing}
+            ${only ? html`<small>Only if ${only.says}${onlyNow ? `. ${onlyNow}` : ""}</small>` : nothing}
           </span>
         </span>
         ${icon("arrow-right")}
@@ -378,7 +396,7 @@ export const DirectControl = (Base) => class extends Base {
             ${seconds === null ? nothing : html`<small>${again} ${end}</small>`}
             ${command === "NEXT" ? html`<small>The next one with each press</small>` : nothing}
             ${ran && !link.paused && !failed
-              ? html`<small class="last">${ran} ${ago(last.at, this._now).toLowerCase()}</small>`
+              ? html`<small class="last">${ran} ${ago(last.at, this._now).toLowerCase()}${why}</small>`
               : nothing}
           </span>
         </span>
@@ -439,6 +457,12 @@ export const DirectControl = (Base) => class extends Base {
       to: links.map((l) => `${l.target} ${l.control}`),
     };
     if (seconds && !LINK_DELAYS.includes(seconds)) Object.assign(dialog, ownDelay(seconds));
+    const only = this._onlyIf(link.only_if);
+    if (only) {
+      const { kind, mac, key, is, side, limit, start, stop } = only;
+      const isDark = side === "below" && only.entity?.device_class === "illuminance";
+      Object.assign(dialog, { check: isDark ? "dark" : kind, checkOf: `${mac} ${key}`, is, side, limit, start, stop });
+    }
     if (source?.entities.find((e) => e.key === link.trigger)?.trigger !== "value") return dialog;
     const { side, begin, end } = splitLimits(link.when);
     return { ...dialog, from: `${link.source} ${link.trigger} ${side}`, begin, end };
@@ -622,13 +646,15 @@ export const DirectControl = (Base) => class extends Base {
     } else if (trigger.kind === "value" && end !== undefined) {
       endHint = `It happens again only after the value was ${otherSide} ${withUnit(end, trigger.unit)} in between.`;
     }
+    const onlyIf = this._onlyIfChoice(dialog, all, trigger, version);
     // The bridge keeps one answer to the same thing for each control
+    const edited = (dialog.links ?? []).map(placeOfLink);
+    const others = (bridge.links ?? []).filter((l) => !edited.includes(placeOfLink(l)));
     const linkTo = (c) => ({
       source: trigger.device.mac, trigger: trigger.key, when, target: c.device.mac, control: c.key,
+      only_if: onlyIf.text,
     });
-    const edited = (dialog.links ?? []).map(placeOfLink);
-    const taken = (bridge.links ?? []).map(placeOfLink).filter((place) => !edited.includes(place));
-    const replaced = chosen.filter((c) => taken.includes(placeOfLink(linkTo(c))));
+    const replaced = chosen.filter((c) => others.some((l) => samePlace(l, linkTo(c))));
     const alike = this._automationsLike(
       bridge,
       chosen.map((c) => ({ ...linkTo(c), command })),
@@ -644,6 +670,7 @@ export const DirectControl = (Base) => class extends Base {
     const save = (submit) => {
       submit.preventDefault();
       this._run(async () => {
+        if (onlyIf.kind === "time" && onlyIf.start === onlyIf.stop) throw new Error("Choose two different times.");
         const links = chosen.map((control) => ({
           ...linkTo(control),
           command: joinCommand({
@@ -761,6 +788,9 @@ export const DirectControl = (Base) => class extends Base {
               ? "Each press does the next of open, stop, close and stop."
               : "Each press opens it or closes it, in turn."}
           </p>`
+        : nothing}
+      ${chosen.length
+        ? this._renderOnlyIf(onlyIf, { choose, ask, chips, change, named, busy: dialog.busy })
         : nothing}
       ${canEnd
         ? chips("And then", "link-end", [null, again], ends ? again : null, (o) => o ?? "Nothing", (o) =>

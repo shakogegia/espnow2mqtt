@@ -6,7 +6,6 @@ them for the page, and remembers the links that are turned off, which the bridge
 
 import asyncio
 from collections.abc import Callable, Coroutine
-from dataclasses import replace
 from datetime import datetime
 from functools import wraps
 from typing import Any, Concatenate
@@ -24,6 +23,7 @@ from .links import (
     RAN,
     RESULTS_VERSION,
     Link,
+    can_check,
     can_do,
     can_start,
     link_line,
@@ -34,6 +34,7 @@ from .links import (
 from .model import Bridge, Device
 
 MAX_PAUSED_LINKS = 64  # of a bridge, before those of forgotten devices go
+MAX_LIST = 8000  # characters, because a bridge on a USB cable takes no message over 8 KB
 TRY_TIMEOUT = 5  # seconds for a bridge to say what a link did
 
 
@@ -157,6 +158,8 @@ class DirectControl:
         if bridge is None:
             raise error("unknown_bridge")
 
+        unwanted = [{"only_if": "", **fields} for fields in remove]
+
         def link_of(fields: dict[str, str]) -> Link:
             mark = self._approvals.key_mark(fields["source"])
             if not mark or not bridge.health.get("max_links"):
@@ -167,7 +170,7 @@ class DirectControl:
             return [
                 link
                 for link in links
-                if {k: v for k, v in vars(link).items() if k != "key_mark"} not in remove
+                if {k: v for k, v in vars(link).items() if k != "key_mark"} not in unwanted
             ]
 
         links, waiting = kept(bridge.links), kept(self._paused_now(bridge))
@@ -184,6 +187,8 @@ class DirectControl:
             links = [link for link in links if self._has_devices(link)]
         if add and len(links) > bridge.health["max_links"]:
             raise error("too_many_links", max=str(bridge.health["max_links"]))
+        if add and len(links_text(links)) > MAX_LIST:
+            raise error("too_many_links", max=str(len(bridge.links)))
         # What is turned off is in the file before the bridge loses it, and what is turned on
         # leaves the file after the bridge has it. So nothing is lost if the broker fails.
         turned_on = [
@@ -255,11 +260,7 @@ class DirectControl:
         def moved_to_new(old: list[Link]) -> list[Link]:
             links: list[Link] = []
             for link in old:
-                moved = link
-                if mark and link.source == mac:
-                    moved = replace(moved, source=by, key_mark=mark)
-                if link.target == mac:
-                    moved = replace(moved, target=by)
+                moved = link.replace_device(mac, by, mark)
                 if moved is not link and not self._works(moved, name):
                     continue
                 if not any(other.same_place(moved) for other in links):
@@ -282,7 +283,7 @@ class DirectControl:
     async def async_follow(self, mac: str) -> None:
         """Take the links of a device to the bridge that it has now.
 
-        A link whose other device is on the old bridge stays there and waits, for that one to
+        A link with another device on the old bridge stays there and waits, for that one to
         follow or for this one to come back.
         """
         device = self._devices.get(mac)
@@ -291,7 +292,9 @@ class DirectControl:
             return
 
         def follows(link: Link) -> bool:
-            if mac not in (link.source, link.target) or not self._works(link, new.name):
+            if mac not in (link.source, link.target, link.looks_at) or not self._works(
+                link, new.name
+            ):
                 return False
             trigger = self._devices[link.source].components[link.trigger]
             return (
@@ -364,10 +367,17 @@ class DirectControl:
         return link.source in self._devices and link.target in self._devices
 
     def _works(self, link: Link, bridge: str) -> bool:
-        """Return if both devices have this bridge and what the link needs."""
+        """Return if all of its devices have this bridge and what the link needs."""
         source, target = self._devices.get(link.source), self._devices.get(link.target)
         if not source or not target or source.bridge != bridge or target.bridge != bridge:
             return False
+        if link.only_if:
+            other = self._devices.get(link.looks_at) if link.looks_at else None
+            if link.looks_at and (other is None or other.bridge != bridge):
+                return False
+            key = link.only_if.split(" ")[1]
+            if not can_check(link.only_if, other.components.get(key, {}) if other else {}):
+                return False
         return can_start(source.components.get(link.trigger, {}), link.when) and can_do(
             target.components.get(link.control, {}), link.command
         )
