@@ -44,7 +44,7 @@ No. A bridge on Wi-Fi needs only power, so it can go on any USB charger. A [brid
 
 ### How many devices can a bridge have?
 
-32, and a relay counts as one of them. For more, add [another bridge](another-bridge.md).
+32, and a relay counts as one of them. Devices with a lot of sensors can [fill its memory](boards.md#limits-of-one-bridge) before that. For more, add [another bridge](another-bridge.md).
 
 ### What if the bridge breaks?
 

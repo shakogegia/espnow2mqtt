@@ -58,6 +58,7 @@ enum class Error : uint8_t {
   HasNoCode,
   TooOldForCode,
   TooManyTries,
+  NoMemory,
 };
 
 inline const char* error_name(Error error) {
@@ -74,8 +75,9 @@ inline const char* error_name(Error error) {
       "TooManyDevices", "NotPaired",     "QueueFull",    "NoSavedState",
       "NotStarted",     "BadAttribute", "AlreadyPaired",
       "NeedsCode",      "HasNoCode",     "TooOldForCode", "TooManyTries",
+      "NoMemory",
   };
-  static_assert(std::size(kNames) == static_cast<size_t>(Error::TooManyTries) + 1);
+  static_assert(std::size(kNames) == static_cast<size_t>(Error::NoMemory) + 1);
   return kNames[static_cast<size_t>(error)];
 }
 
@@ -143,6 +145,8 @@ inline const char* error_text(Error error) {
       return "too far away, hold it within a meter of the bridge";
     case Error::TooManyDevices:
       return "the bridge is full, forget another device first";
+    case Error::NoMemory:
+      return "the bridge has too little free memory left for it, use another bridge";
     case Error::NotPaired:
       return "the device is not paired yet";
     case Error::QueueFull:
