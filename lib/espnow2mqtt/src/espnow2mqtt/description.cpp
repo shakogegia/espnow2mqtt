@@ -198,6 +198,25 @@ Result<Entity> read_entity(Reader& r) {
   return entity;
 }
 
+Bytes hints_of(const std::vector<Entity>& entities) {
+  Bytes hints;
+  for (const Entity& entity : entities) {
+    if (entity.hints != 0) hints.insert(hints.end(), {entity.id, entity.hints});
+  }
+  return hints;
+}
+
+void take_hints(std::vector<Entity>& entities, ByteView hints) {
+  Reader r(hints);
+  while (r.left() >= 2) {
+    const uint8_t id = r.u8();
+    const uint8_t of_entity = r.u8();
+    for (Entity& entity : entities) {
+      if (entity.id == id) entity.hints = of_entity;
+    }
+  }
+}
+
 }  // namespace
 
 bool operator==(const Range& a, const Range& b) {
@@ -210,10 +229,11 @@ bool operator==(const AttrSpec& a, const AttrSpec& b) {
 
 bool operator==(const Entity& a, const Entity& b) {
   return std::tie(a.id, a.kind, a.key, a.name, a.unit, a.device_class, a.state_class,
-                  a.entity_category, a.icon, a.decimals, a.options, a.range, a.attributes) ==
+                  a.entity_category, a.icon, a.decimals, a.options, a.range, a.attributes,
+                  a.hints) ==
          std::tie(b.id, b.kind, b.key, b.name, b.unit, b.device_class, b.state_class,
                   b.entity_category, b.icon, b.decimals, b.options, b.range,
-                  b.attributes);
+                  b.attributes, b.hints);
 }
 
 bool operator==(const Description& a, const Description& b) {
@@ -245,9 +265,15 @@ Result<Bytes> encode(const Description& description) {
   w.u16(description.expire_after_s);
   w.u8(static_cast<uint8_t>(description.entities.size()));
   for (const Entity& entity : description.entities) write_entity(w, entity);
-  if (!description.product.empty()) {
+  const Bytes hints = hints_of(description.entities);
+  if (!description.product.empty() || !hints.empty()) {
     w.str(description.product);
-    w.u32(description.build);
+    w.u32(description.product.empty() ? 0 : description.build);
+  }
+  if (!hints.empty()) {
+    w.u8(kHintsExtra);
+    w.u16(static_cast<uint16_t>(hints.size()));
+    w.bytes(hints);
   }
   return std::move(w).finish();
 }
@@ -277,11 +303,13 @@ Result<Description> decode_description(ByteView encoded) {
       return Error::TrailingBytes;
     }
   }
-  // What a later version adds. None has a meaning yet, so all of them are from a newer device.
   while (!r.failed() && !r.at_end()) {
     const uint8_t type = r.u8();
-    r.bytes(r.u16());
-    if (!r.failed() && type >= kFirstNeededExtra) return Error::Unsupported;
+    const ByteView extra = r.bytes(r.u16());
+    if (r.failed()) break;
+    if (type == kHintsExtra) take_hints(description.entities, extra);
+    // The others are from a newer device
+    if (type >= kFirstNeededExtra) return Error::Unsupported;
   }
   if (Result<void> status = r.finish(); !status) return status.error();
   if (Result<void> rules = check_rules(description); !rules) return rules.error();

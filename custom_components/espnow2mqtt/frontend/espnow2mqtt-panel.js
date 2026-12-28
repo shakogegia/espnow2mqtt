@@ -268,7 +268,7 @@ const ONE_BUTTON_VERSION = 3;
 const RESULTS_VERSION = 4;
 
 // What the bridge says when it could not do it, with the name of what it controls. "waits" is
-// for a device that sleeps or is gone: it gets the command only if it is back within a minute.
+// for a device that sleeps or is gone: most commands wait for it for a minute only.
 const LINK_FAILURES = {
   waits: (name) => `${name} was not listening, so this may have done nothing`,
   UnknownDevice: (name) => `The bridge no longer has ${name}, so this did nothing`,
@@ -488,7 +488,7 @@ const ACTIVITY = {
   link_failed: [
     "lightbulb-alert-outline",
     (a) => linkFailure(a.message, `${a.name}: ${a.detail}`).replace(", so this", ", so direct control"),
-    (a) => a.message === "waits" && "It gets a command only if it is back within a minute.",
+    (a) => a.message === "waits" && "Most commands wait for it for a minute only.",
   ],
   call: [
     "play-circle-outline",
@@ -3354,7 +3354,9 @@ class Espnow2MqttPanel extends LitElement {
     let text = "Disabled";
     if (state) {
       const isTime = /^\d{4}-\d\d-\d\dT/.test(state.state);
+      const isKnown = !["unknown", "unavailable"].includes(state.state);
       if (state.entity_id.startsWith("button.")) text = "Button";
+      else if (state.attributes.mode === "password" && isKnown) text = "••••••••";
       else if (isTime) text = ago(state.state, this._now);
       else if (state.entity_id.startsWith("event.") && state.state === "unknown") {
         const isPressed = ["button", "doorbell"].includes(state.attributes.device_class);

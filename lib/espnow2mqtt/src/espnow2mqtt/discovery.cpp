@@ -438,6 +438,21 @@ void add_alarm(JsonObject& c, const Entity& entity) {
       .string("command_template", "{{ action }}{% if code %} {{ code }}{% endif %}");
 }
 
+void add_hints(JsonObject& c, const Entity& entity) {
+  const auto has = [&](EntityKind kind, uint8_t hint) {
+    return entity.kind == kind && (entity.hints & hint);
+  };
+  if (entity.hints & kHintDisabled) c.raw("enabled_by_default", "false");
+  if (has(EntityKind::Text, kHintPassword)) c.string("mode", "password");
+  if (has(EntityKind::Number, kHintBox)) {
+    c.string("mode", "box");
+  } else if (has(EntityKind::Number, kHintSlider)) {
+    c.string("mode", "slider");
+  }
+  // Home Assistant then has a button for on and one for off. It still takes what the device says
+  if (has(EntityKind::Switch, kHintAssumed)) c.raw("optimistic", "true");
+}
+
 std::string bridge_availability(const BridgeId& bridge) {
   return JsonObject().string("topic", bridge.topic(kAvailabilityPart)).str();
 }
@@ -515,6 +530,7 @@ std::string component(const Mac& device, const BridgeId& bridge, const Descripti
   if (entity.decimals) {
     c.raw("suggested_display_precision", std::to_string(*entity.decimals));
   }
+  add_hints(c, entity);
   if (expires(description, entity)) {
     c.raw("expire_after", std::to_string(description.expire_after_s));
   }

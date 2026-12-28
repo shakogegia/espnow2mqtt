@@ -40,6 +40,23 @@ Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, hu
 
 A light, a blind, a lock, a siren, a robot, an alarm panel or an infrared remote should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
 
+## How Home Assistant shows them {#hints}
+
+These settings of ESPHome's entities work, too:
+
+| Setting | In Home Assistant |
+|---|---|
+| `disabled_by_default: true` of any entity | The entity is off until you enable it |
+| `mode: password` of a `text` | Dots instead of the text |
+| `mode: box` or `mode: slider` of a `number` | A field to type in, or a slider |
+| `assumed_state: true` of a `switch` | One button for on and one for off, because the device can't know if the switch is on |
+
+- They need a bridge with version 0.34.0 or newer. One with 0.32.0 or 0.33.0 shows the entity without them, and **an older one refuses the whole device**. So update the bridge first.
+- `disabled_by_default` counts only when Home Assistant sees the entity for the first time.
+- `mode: password` hides the text only on the screen. Everyone who can read your MQTT broker can still read it, and so can Home Assistant's automations and its history.
+
+In Arduino, add `.hints` to the entity, such as `.hints = kHintPassword`. The others are `kHintDisabled`, `kHintBox`, `kHintSlider` and `kHintAssumed`.
+
 ## Alarm panels
 
 An alarm panel is an `alarm_control_panel` in ESPHome, such as the one of the platform `template`:

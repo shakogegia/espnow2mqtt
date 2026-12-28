@@ -11,7 +11,7 @@ MBEDCRYPTO := $(MBEDTLS_DIR)/library/libmbedcrypto.a
 LIB_SRC := lib/espnow2mqtt/src
 LIB_OUT := $(BUILD)/obj/lib
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(LIB_OUT)/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
-BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o antenna.o board_pins.o cable_power.o channel_scan.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o own_channel.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
+BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o flash.o antenna.o board_pins.o cable_power.o channel_scan.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o own_channel.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
 BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o test_random.o usb_bridge.o)
 DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o test_device.o check.o)
 ENTITIES := $(BUILD)/entities
@@ -60,6 +60,9 @@ CHIP := esp32
 
 HA_VENV := $(BUILD)/ha-venv
 PAGE_VENV := $(BUILD)/page-venv
+# The tests of Home Assistant and of the page run in this many processes. Each one has its own
+# Home Assistant, broker and browser. To run them one after another: make test-page TEST_PROCESSES=0
+TEST_PROCESSES := 4
 # Home Assistant needs Python 3.14 or later.
 HA_PYTHON = $(shell command -v python3.14 || echo python3)
 
@@ -142,6 +145,10 @@ test-entities: $(BUILD)/test_entities
 test-versions: $(OLD_RELEASES:%=$(BUILD)/versions/%/test_versions)
 	@for test in $^; do echo "$$test"; $$test || exit 1; done
 
+# PlatformIO keeps what it compiled here. The examples of a board have the Arduino core in
+# common, so only the first one compiles it.
+examples examples-esp8266: export PLATFORMIO_BUILD_CACHE_DIR := $(CURDIR)/$(BUILD)/platformio
+
 # Arduino devices, for every chip in their platformio.ini.
 BOARDS := esp32 esp32-s2 esp32-s3 esp32-c3 esp32-c5 esp32-c6
 examples:
@@ -182,14 +189,14 @@ test-yaml: $(ESPHOME_INSTALLED)
 # The blueprint and the bridge's messages in Home Assistant itself.
 test-ha: $(HA_VENV)/.installed $(BUILD)/dump_messages $(BUILD)/usb_bridge
 	DUMP_MESSAGES=$(CURDIR)/$(BUILD)/dump_messages $(HA_VENV)/bin/python -m pytest -q \
-		-p no:cacheprovider -o asyncio_mode=auto home-assistant/tests
+		-p no:cacheprovider -o asyncio_mode=auto -n $(TEST_PROCESSES) home-assistant/tests
 
 # The ESP-NOW page in a browser, with Home Assistant, a broker and simulate_bridge.py.
 # Needs mosquitto, and Chrome or another Chromium: make test-page E2M_BROWSER=/path/to/chromium
 export E2M_BROWSER
 test-page: $(PAGE_VENV)/.installed
 	PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 $(PAGE_VENV)/bin/python -m pytest -q \
-		-p no:cacheprovider home-assistant/page
+		-p no:cacheprovider -p xdist -n $(TEST_PROCESSES) home-assistant/page
 
 # The pictures of the page in the docs. Run it after a change that shows in them.
 pictures: $(PAGE_VENV)/.installed
@@ -392,6 +399,7 @@ $(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS): private CXXFLAGS := $(filter-out -std=c+
 	-Wno-unused-parameter
 
 $(BUILD)/obj/bridge_sim/component.o: components/espnow2mqtt/espnow2mqtt.cpp
+$(BUILD)/obj/bridge_sim/flash.o: components/espnow2mqtt/flash.cpp
 $(BUILD)/obj/bridge_sim/antenna.o: components/espnow2mqtt/antenna.cpp
 $(BUILD)/obj/bridge_sim/board_pins.o: components/espnow2mqtt/board_pins.cpp
 $(BUILD)/obj/bridge_sim/cable_power.o: components/espnow2mqtt/cable_power.cpp
