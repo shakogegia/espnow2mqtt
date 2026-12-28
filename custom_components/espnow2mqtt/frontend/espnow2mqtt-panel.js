@@ -1368,7 +1368,7 @@ class Espnow2MqttPanel extends LitElement {
       successor
         ? nothing
         : html`<button
-            @click=${() => (this._dialog = { kind: "replace", bridge: bridge.name, mac: bridge.mac })}
+            @click=${() => this._openReplaceBridge(bridge)}
           >
             Replace
           </button>`,
@@ -4225,6 +4225,7 @@ class Espnow2MqttPanel extends LitElement {
       ${this._renderCableSetting(this._bridge(dialog.bridge))}
       ${this._renderWifiSetting(this._bridge(dialog.bridge))}
       ${dialog.bridge && this._data.has_backup_key ? this._renderBackupSetting() : nothing}
+      ${this._renderReplaceSetting(this._bridge(dialog.bridge))}
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>
@@ -4489,16 +4490,18 @@ class Espnow2MqttPanel extends LitElement {
   _renderReplace(dialog) {
     const bridge = this._bridge(dialog.bridge);
     if (!bridge) return this._renderGone();
-    if (bridge.online && this._showsReturn(bridge)) return this._renderReturned(bridge.restore);
+    // One that still works is on until the user unplugs it
+    const waits = dialog.works && bridge.online && bridge.mac === dialog.mac;
+    if (bridge.online && !waits && this._showsReturn(bridge)) return this._renderReturned(bridge.restore);
     const close = html`<div class="buttons">
       <button class="primary" @click=${() => this._close()}>Done</button>
     </div>`;
-    if (bridge.online && bridge.mac === dialog.mac) {
+    if (bridge.online && !waits && bridge.mac === dialog.mac) {
       return html`<h2 id="dialog-title">The bridge is back</h2>
         <p>It is online again, so you don't have to replace it.</p>
         ${close}`;
     }
-    if (bridge.online) {
+    if (bridge.online && !waits) {
       return html`<h2 id="dialog-title">The new bridge is connected</h2>
         <p role="status">
           ${this._hasBackup(bridge) || bridge.backup_state === "none"
@@ -4514,7 +4517,14 @@ class Espnow2MqttPanel extends LitElement {
     return html`
       <h2 id="dialog-title">Replace ${this._bridgeName(bridge)}</h2>
       <ol class="steps">
-        <li>Unplug the old bridge, and don't use it as a bridge again.</li>
+        <li>
+          Unplug the old bridge, and don't use it as a bridge again.
+          ${dialog.works
+            ? html`<span role="status">
+                ${bridge.online ? "It is still on. This window shows when it is off." : "It is off now."}
+              </span>`
+            : nothing}
+        </li>
         <li>
           <a href="${DOCS}/flash" target="_blank" rel="noreferrer">Install the bridge</a> on another
           ESP32. If you made the old one with your own YAML, use the same file.
@@ -4896,6 +4906,22 @@ class Espnow2MqttPanel extends LitElement {
         <button class="primary" @click=${() => this._go(SETTINGS)}>Open the settings</button>
       </div>
     `;
+  }
+
+  _openReplaceBridge({ name, mac, online }) {
+    this._dialog = { kind: "replace", bridge: name, mac, works: online };
+  }
+
+  // The card has a button for it only while the bridge is offline
+  _renderReplaceSetting(bridge) {
+    if (!bridge || !this._deviceCount(bridge)) return nothing;
+    return html`<p class="setting">
+      <span>
+        Another board
+        <span class="secondary">A new bridge takes over the devices, such as on a better board</span>
+      </span>
+      <button type="button" class="text" @click=${() => this._openReplaceBridge(bridge)}>Replace</button>
+    </p>`;
   }
 
   // Also for a bridge that is offline, because a broken one is a reason to want the key

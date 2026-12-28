@@ -1732,6 +1732,39 @@ def test_a_dead_bridge_is_replaced_step_by_step(page, bridge):
         bridge("online")
 
 
+def test_a_bridge_that_still_works_is_replaced(page, bridge):
+    panel = with_data(
+        page,
+        """(data) => {
+            // It has replaced another one itself, some days ago
+            const at = new Date(Date.now() - 86400e3).toISOString();
+            Object.assign(data.bridges[0], { backup_state: "on", restore: { at, done_at: null, missing: [] } });
+            return Object.assign(data, panel.more?.(data));
+        }""",
+    )
+    bridge_card = card(page, "ESP-NOW Bridge")
+    bridge_card.get_by_role("button", name="Edit").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Replace").click()
+    expect(dialog.get_by_role("heading")).to_have_text("Replace ESP-NOW Bridge")
+    expect(dialog).to_contain_text("It is still on. This window shows when it is off.")
+    expect(dialog).to_contain_text("Its devices come back by themselves")
+    try:
+        bridge("offline")
+        expect(dialog).to_contain_text("It is off now.")
+        panel.evaluate(
+            """(panel) => {
+                panel.more = (data) => {
+                    Object.assign(data.bridges[0], { mac: "3485180d0e0f", restore: null, backup_state: "none" });
+                };
+            }"""
+        )
+        bridge("online")
+        expect(dialog).to_contain_text("The new bridge is connected")
+    finally:
+        bridge("online")
+
+
 def test_a_bridge_that_comes_back_needs_no_replacement(page, bridge):
     bridge("offline")
     try:
