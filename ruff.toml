@@ -45,7 +45,5 @@ combine-as-imports = true
 known-first-party = ["custom_components"]
 
 [lint.per-file-ignores]
-# Its unused import goes when the open pull request that also has this file is merged
-"components/espnow2mqtt_device/sensor/__init__.py" = ["F401"]
-# These tests import their fixtures from each other, until they have a conftest.py
+# These tests import their fixtures from each other, until conftest.py has them all
 "home-assistant/tests/*" = ["F811"]
