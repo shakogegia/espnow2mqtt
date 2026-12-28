@@ -689,7 +689,6 @@ function canMove(actions: Node | null): boolean {
 
 const isCall = (pair: MapPair) => /^homeassistant\.(action|service)$/.test(keyOf(pair))
 
-/** Says why an action in Home Assistant can't run through the bridge as it is. */
 /** Stands for one of the entities of an action, until the action is written once for each */
 const ONE_ENTITY = '\u0000entity\u0000'
 
@@ -703,6 +702,7 @@ function entitiesOfCall(node: Node | null | undefined): string[] | undefined {
   return names.length > 1 && names.every((name) => ENTITY_ID.test(name)) ? names : undefined
 }
 
+/** Says why an action in Home Assistant can't run through the bridge as it is. */
 function whyNoCall(call: Node | null, canRepeat = false): string | undefined {
   const by = `Use \`${DEVICE}.call\`.`
   if (!isMap(call)) return by
