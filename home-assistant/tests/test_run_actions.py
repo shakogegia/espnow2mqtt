@@ -4,7 +4,7 @@ import json
 import os
 import subprocess
 
-from homeassistant.exceptions import ServiceNotFound
+from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.service import async_get_cached_service_description
 import pytest
@@ -19,6 +19,7 @@ from custom_components.espnow2mqtt.const import DOMAIN
 MAC = "a20203040506"
 ACTIONS = f"espnow2mqtt/{MAC}/actions"
 SET = f"espnow2mqtt/{MAC}/set"
+ONLINE = "espnow2mqtt/bridge/availability"
 
 
 @pytest.fixture(autouse=True)
@@ -51,6 +52,7 @@ async def types(hass, entry):
     for name, topic, payload in dumped():
         if name in ("bridge", "types"):
             await say(hass, topic, payload)
+    await say(hass, ONLINE, "online")
 
 
 def sent(mqtt_mock):
@@ -93,6 +95,7 @@ async def test_values_have_their_types(hass, mqtt_mock, types):
         {"count": 2**31},
         {"count": True},
         {"level": "high"},
+        {"level": "nan"},
         {"on": "perhaps"},
         {"more": 1},
     ):
@@ -100,6 +103,37 @@ async def test_values_have_their_types(hass, mqtt_mock, types):
             await call(DOMAIN, "types_set", {**good, **wrong}, blocking=True)
     with pytest.raises(vol.Invalid):
         await call(DOMAIN, "types_set", {"on": True}, blocking=True)
+    assert sent(mqtt_mock) == []
+
+
+async def test_a_text_takes_no_more_room_than_it_has_to(hass, mqtt_mock, types):
+    await say(hass, ACTIONS, {"show": {"line": "string"}})
+
+    async def show(line):
+        await hass.services.async_call(DOMAIN, "types_show", {"line": line}, blocking=True)
+
+    line = "გამარჯობა 😀"
+    await show(line)
+    calls = [c.args[1] for c in mqtt_mock.async_publish.call_args_list if c.args[0] == f"{SET}/show"]
+    assert calls == [f'{{"line":"{line}"}}']
+    # The bridge would only write it to its log
+    room = 1980 - len('{"line":""}')
+    await show("x" * room)
+    mqtt_mock.async_publish.reset_mock()
+    for long in ("x" * (room + 1), "გ" * 700):
+        with pytest.raises(HomeAssistantError) as err:
+            await show(long)
+        assert err.value.translation_key == "values_too_long"
+    assert sent(mqtt_mock) == []
+
+
+async def test_an_action_says_that_the_bridge_is_offline(hass, mqtt_mock, types):
+    await say(hass, ONLINE, "offline")
+    with pytest.raises(HomeAssistantError) as err:
+        await hass.services.async_call(
+            DOMAIN, "types_show", {"line": "Hello", "seconds": 5}, blocking=True
+        )
+    assert err.value.translation_key == "bridge_offline"
     assert sent(mqtt_mock) == []
 
 

@@ -372,7 +372,7 @@ class Hub:
                 for topic in TOPICS
             ],
             await Pictures(hass).async_subscribe(),
-            await RunActions(hass).async_subscribe(),
+            await RunActions(hass, self._online_bridge_of).async_subscribe(),
             await mqtt.async_subscribe(
                 hass, LEFTOVERS_TOPIC, self._leftovers.async_on_message, qos=1
             ),
@@ -1204,7 +1204,7 @@ class Hub:
         The bridge asks a device that is always on about once a second. One that sleeps sends a
         packet when it wakes.
         """
-        self._online_bridge(self._device(mac).bridge)
+        self._online_bridge_of(mac)
         ask = f"{DOMAIN}/{mac}/set/{LIBRARY_KEY_PREFIX}place"
 
         @callback
@@ -1387,6 +1387,9 @@ class Hub:
         if not bridge.online:
             raise self._error("bridge_offline")
         return bridge
+
+    def _online_bridge_of(self, mac: str) -> Bridge:
+        return self._online_bridge(self._device(mac).bridge)
 
     def _need_mqtt(self) -> None:
         if not mqtt.is_connected(self._hass):

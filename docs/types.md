@@ -250,7 +250,7 @@ data:
 - The action runs only when every variable has a value of its type, and nothing else is in the payload. The bridge refuses anything else and writes that to its log. The action of the integration says what is wrong right away.
 - If you rename the device in Home Assistant, the action of the integration gets the new name, so change the automations that use it.
 - Each one runs, in the order in which they came. A battery device gets them when it next wakes, unless they waited for longer than an hour or its expiry time.
-- All values together can have 1980 bytes.
+- All values together can have 1980 bytes. A letter outside of English can take 2 to 4 of them.
 - The name has small letters, digits and `_`, and no entity can have it as its key. Home Assistant shows no entity for an action, and it counts as one of the 64 that a device can have.
 - The bridge needs version 0.35.0 or newer.
 
