@@ -77,7 +77,8 @@ class Release(unittest.TestCase):
         changelog.release(
             (ROOT / "CHANGELOG.md").read_text(),
             changelog.read_files() or {"none": "### Fixed\n\n- None\n"},
-            "999.0.0", "2026-02-02",
+            "999.0.0",
+            "2026-02-02",
         )
 
     def test_this_repo_has_the_text_of_every_release(self):

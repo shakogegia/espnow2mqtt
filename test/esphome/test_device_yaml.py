@@ -19,7 +19,9 @@ GITHUB = "github://shakogegia/espnow2mqtt@stable"
 
 NETWORK = ("HTTPS_PROXY", "NO_PROXY", "REQUESTS_CA_BUNDLE", "SSL_CERT_FILE")
 
-PUBLIC_KEY = "BCbvzr0O6eNKZpGH4Ys6kSKy9zOUW2Scyfn5Ien52tgSkCOL3pzHuzMNFQxncE3SWucFUgV0S28xv0BwdFhy0OY="
+PUBLIC_KEY = (
+    "BCbvzr0O6eNKZpGH4Ys6kSKy9zOUW2Scyfn5Ien52tgSkCOL3pzHuzMNFQxncE3SWucFUgV0S28xv0BwdFhy0OY="
+)
 
 BASE = f"""
 esphome: {{name: test}}
@@ -81,16 +83,40 @@ class SameLimits(unittest.TestCase):
     """The YAML refuses what the library would refuse on the device, so its limits are written twice."""
 
     PLACES = {
-        "MAX_ENTITIES": ("lib/espnow2mqtt/src/espnow2mqtt/description.h", r"kMaxStoredEntities = (\d+)"),
+        "MAX_ENTITIES": (
+            "lib/espnow2mqtt/src/espnow2mqtt/description.h",
+            r"kMaxStoredEntities = (\d+)",
+        ),
         "MAX_KEY": ("lib/espnow2mqtt/src/espnow2mqtt/description.cpp", r"kMaxKey = (\d+)"),
         "MAX_STRING": ("lib/espnow2mqtt/src/espnow2mqtt/bytes.h", r"kMaxString = (\d+)"),
-        "MAX_VERSION": ("lib/espnow2mqtt/src/espnow2mqtt/firmware.h", r"kMaxFirmwareVersion = (\d+)"),
-        "MAX_PAIRING_CODE": ("lib/espnow2mqtt/src/espnow2mqtt/pairing.h", r"kMaxPairingCode = (\d+)"),
-        "PUBLIC_KEY_SIZE": ("lib/espnow2mqtt/src/espnow2mqtt/crypto.h", r"SigningKey = std::array<uint8_t, (\d+)>"),
-        "FLASH_BYTES": ("lib/espnow2mqtt/src/espnow2mqtt/device.h", r"sizeof\(DeviceFlash\) == (\d+)"),
-        "RTC_BYTES": ("components/espnow2mqtt_device/espnow2mqtt_device.cpp", r"sizeof\(e2m::DeviceRtc\) == (\d+)"),
-        "MAX_OPTIONAL": ("components/espnow2mqtt_device/espnow2mqtt_device.cpp", r"MAX_OPTIONAL = (\d+)"),
-        "MAX_ACTION_VALUES": ("lib/espnow2mqtt/src/espnow2mqtt/action.h", r"kMaxActionValues = (\d+)"),
+        "MAX_VERSION": (
+            "lib/espnow2mqtt/src/espnow2mqtt/firmware.h",
+            r"kMaxFirmwareVersion = (\d+)",
+        ),
+        "MAX_PAIRING_CODE": (
+            "lib/espnow2mqtt/src/espnow2mqtt/pairing.h",
+            r"kMaxPairingCode = (\d+)",
+        ),
+        "PUBLIC_KEY_SIZE": (
+            "lib/espnow2mqtt/src/espnow2mqtt/crypto.h",
+            r"SigningKey = std::array<uint8_t, (\d+)>",
+        ),
+        "FLASH_BYTES": (
+            "lib/espnow2mqtt/src/espnow2mqtt/device.h",
+            r"sizeof\(DeviceFlash\) == (\d+)",
+        ),
+        "RTC_BYTES": (
+            "components/espnow2mqtt_device/espnow2mqtt_device.cpp",
+            r"sizeof\(e2m::DeviceRtc\) == (\d+)",
+        ),
+        "MAX_OPTIONAL": (
+            "components/espnow2mqtt_device/espnow2mqtt_device.cpp",
+            r"MAX_OPTIONAL = (\d+)",
+        ),
+        "MAX_ACTION_VALUES": (
+            "lib/espnow2mqtt/src/espnow2mqtt/action.h",
+            r"kMaxActionValues = (\d+)",
+        ),
     }
 
     def test_the_component_has_the_limits_of_the_code(self):
@@ -134,7 +160,10 @@ class PastedFiles(unittest.TestCase):
             "import runpy, esphome.const; esphome.const.__version__ = '2026.11.3'; "
             "runpy.run_module('esphome', run_name='__main__')"
         )
-        for name, path in (("device", "examples/esphome/light.yaml"), ("bridge", "firmware/bridge.yaml")):
+        for name, path in (
+            ("device", "examples/esphome/light.yaml"),
+            ("bridge", "firmware/bridge.yaml"),
+        ):
             with self.subTest(name), tempfile.TemporaryDirectory() as folder:
                 text = (ROOT / path).read_text().replace(GITHUB, str(ROOT / "components"))
                 (Path(folder) / "test.yaml").write_text(text)
@@ -198,9 +227,20 @@ class ReadySensor(unittest.TestCase):
     def config(self, name: str, *options: str) -> tuple[int, str]:
         with tempfile.TemporaryDirectory() as folder:
             run = subprocess.run(
-                [sys.executable, "-m", "esphome", "-s", "source", str(ROOT / "components"),
-                 *options, "config", str(ROOT / "firmware" / name)],
-                capture_output=True, text=True, timeout=120,
+                [
+                    sys.executable,
+                    "-m",
+                    "esphome",
+                    "-s",
+                    "source",
+                    str(ROOT / "components"),
+                    *options,
+                    "config",
+                    str(ROOT / "firmware" / name),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
                 env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()), "ESPHOME_DATA_DIR": folder},
             )
         return run.returncode, run.stdout + run.stderr
@@ -232,7 +272,8 @@ class ReadySensor(unittest.TestCase):
                 pins = re.search(r"^  pins:\n((?:    \w+: \d+\n)+)", output, re.M)[1]
                 used = {key: int(pin) for key, pin in re.findall(r"(\w+): (\d+)", pins)}
                 self.assertEqual(
-                    [used[key] for key in ("sda", "scl", "dht", "probe", "contact")], documented[chip]
+                    [used[key] for key in ("sda", "scl", "dht", "probe", "contact")],
+                    documented[chip],
                 )
 
 
@@ -287,7 +328,9 @@ espnow2mqtt_device:
 
     def test_what_is_left_of_a_config_for_wifi(self):
         # ESPHome itself only says that "api" requires "network", if it comes first
-        self.refuse("api:\nespnow2mqtt_device:", "so remove 'api'. The device reaches Home Assistant")
+        self.refuse(
+            "api:\nespnow2mqtt_device:", "so remove 'api'. The device reaches Home Assistant"
+        )
 
     def test_a_cable_can_have_what_needs_a_network(self):
         network = "ethernet: {type: W5500, clk_pin: 4, mosi_pin: 5, miso_pin: 6, cs_pin: 7}\napi:\n"
@@ -306,7 +349,9 @@ espnow2mqtt_device:
         )
 
     def test_a_light_in_the_wrong_list(self):
-        self.refuse("espnow2mqtt_device: {lights: [relay]}", "doesn't inherit from light::LightState")
+        self.refuse(
+            "espnow2mqtt_device: {lights: [relay]}", "doesn't inherit from light::LightState"
+        )
 
     def test_an_unknown_id(self):
         self.refuse("espnow2mqtt_device: {sensors: [nothing]}", "Couldn't find ID 'nothing'")
@@ -329,9 +374,7 @@ espnow2mqtt_device:
         )
 
     def test_a_long_pairing_code(self):
-        self.refuse(
-            f"espnow2mqtt_device: {{pairing_code: {'x' * 33}}}", "must have 1 to 32 bytes"
-        )
+        self.refuse(f"espnow2mqtt_device: {{pairing_code: {'x' * 33}}}", "must have 1 to 32 bytes")
 
     def test_a_door_without_a_pairing_code_warns(self):
         doors = """
@@ -390,7 +433,9 @@ alarm_control_panel:
             (4, always_on, False),
             (5, sleep + "espnow2mqtt_device: {sleep_when_delivered: true}", False),
         ):
-            text = BASE.replace("sensor:\n", f"sensor:\n  - {{platform: adc, pin: {pin}, id: a}}\n", 1)
+            text = BASE.replace(
+                "sensor:\n", f"sensor:\n  - {{platform: adc, pin: {pin}, id: a}}\n", 1
+            )
             code, output, _ = esphome(["config"], text + more)
             self.assertEqual(code, 0, output)
             self.assertEqual("on GPIO5 can fail" in output, warns, output)
@@ -416,9 +461,13 @@ alarm_control_panel:
         self.assertIn("This needs the 'deep_sleep' component", output)
 
     def test_a_switch_for_the_relay(self):
-        self.refuse("espnow2mqtt_device: {relay: true, relay_switch: relay}", "Remove one of the two")
+        self.refuse(
+            "espnow2mqtt_device: {relay: true, relay_switch: relay}", "Remove one of the two"
+        )
         sleeps = "deep_sleep: {run_duration: 10s, sleep_duration: 1min}\n"
-        self.refuse(sleeps + "espnow2mqtt_device: {relay_switch: relay}", "also needs a 'sleep_switch'")
+        self.refuse(
+            sleeps + "espnow2mqtt_device: {relay_switch: relay}", "also needs a 'sleep_switch'"
+        )
 
     def test_only_a_reading_can_be_optional(self):
         code, output, _ = esphome(
@@ -463,7 +512,7 @@ espnow2mqtt_device:
 interval:
   - interval: 1min
     then:
-      - espnow2mqtt_device.call: {{action: a.b, data: {{text: {'x' * 200}}}}}
+      - espnow2mqtt_device.call: {{action: a.b, data: {{text: {"x" * 200}}}}}
 """,
             "but only 200 fit",
         )
@@ -512,7 +561,8 @@ class Esp8266(unittest.TestCase):
         for more in ("", ", accept_risk: false"):
             with self.subTest(more):
                 code, output, _ = esphome(
-                    ["config"], ESP8266 + f"espnow2mqtt_device: {{updates: {{{self.UPDATES}{more}}}}}"
+                    ["config"],
+                    ESP8266 + f"espnow2mqtt_device: {{updates: {{{self.UPDATES}{more}}}}}",
                 )
                 self.assertNotEqual(code, 0)
                 output = " ".join(output.split())
@@ -528,7 +578,9 @@ class Esp8266(unittest.TestCase):
         self.assertNotIn("weak battery", output)
         self.assertIn("->set_updates(&espnow2mqtt_updates);", main)
         self.assertNotIn("USE_OTA_ROLLBACK", main)
-        _, output, _ = esphome(["config"], ESP8266 + "deep_sleep: {sleep_duration: 1min}\n" + config)
+        _, output, _ = esphome(
+            ["config"], ESP8266 + "deep_sleep: {sleep_duration: 1min}\n" + config
+        )
         self.assertIn("don't update with a weak battery", output)
 
 
@@ -552,7 +604,9 @@ class Warnings(unittest.TestCase):
         self.assertIn("#define USE_ESPNOW2MQTT_LOG", main)
         self.assertIn("#define USE_LOG_LISTENERS", main)
         # Before the setup() of any component, so that it also hears what goes wrong there
-        self.assertLess(main.index("bridge->listen_to_log(true, false);"), main.index("App.setup();"))
+        self.assertLess(
+            main.index("bridge->listen_to_log(true, false);"), main.index("App.setup();")
+        )
 
     def test_can_be_turned_off(self):
         main = self.generated("espnow2mqtt_device: {id: bridge, send_warnings: false}")
@@ -560,7 +614,9 @@ class Warnings(unittest.TestCase):
         self.assertNotIn("listen_to_log(", main)
 
     def test_a_live_log(self):
-        main = self.generated("espnow2mqtt_device: {id: bridge, live_log: true, send_warnings: false}")
+        main = self.generated(
+            "espnow2mqtt_device: {id: bridge, live_log: true, send_warnings: false}"
+        )
         self.assertIn("bridge->listen_to_log(false, true);", main)
         self.assertIn("#define USE_ESPNOW2MQTT_LOG", main)
 
@@ -667,7 +723,9 @@ class AllEntities(unittest.TestCase):
     """Without a list, everything that has a name goes to Home Assistant."""
 
     CONFIG = BASE.replace("{name: test}", "{name: test, friendly_name: Panel}")
-    CONFIG = CONFIG.replace("long_" * 7, "rain") + """
+    CONFIG = (
+        CONFIG.replace("long_" * 7, "rain")
+        + """
 i2c: {sda: 4, scl: 5}
 light: {platform: binary, name: Lamp, output: out}
 output: {platform: gpio, pin: 7, id: out}
@@ -682,6 +740,7 @@ text_sensor:
 binary_sensor:
   - {platform: template, name: "Tür (Küche)"}
 """
+    )
     CONFIG = CONFIG.replace(
         "sensor:\n",
         "sensor:\n  - {platform: sht3xd, temperature: {name: Bath}, humidity: {name: Air, id: wet}}\n",
@@ -705,7 +764,9 @@ binary_sensor:
         self.assertNotIn("Home Assistant gets only", output)
         self.assertNotIn("can't show this kind of entity", output)
         # ESPHome's own infrared entity is for its API, so the one of this component takes its LED
-        made = r'Infrared\("Remote control", ""\);\n\s*\w+_through_the_bridge->set_transmitter\(led\);'
+        made = (
+            r'Infrared\("Remote control", ""\);\n\s*\w+_through_the_bridge->set_transmitter\(led\);'
+        )
         self.assertRegex(main, made)
 
     def test_infrared_of_esphome(self):
@@ -736,7 +797,9 @@ infrared:
                 more = "remote_receiver: {id: eye, pin: 8}\n" + own % part
                 code, output, _ = esphome(["config"], self.CONFIG + more)
                 self.assertEqual(code, 0, output)
-                self.assertEqual("the transmitter of 'Remote control' to 'infrared'" in output, warned)
+                self.assertEqual(
+                    "the transmitter of 'Remote control' to 'infrared'" in output, warned
+                )
                 self.assertNotIn("can't show this kind of entity", output)
 
     def test_a_device_with_nothing_to_show_says_so(self):
@@ -794,7 +857,9 @@ espnow2mqtt_device:
         # As encode() counts it, without the version
         meter = "{platform: template, name: Phase %02d power, unit_of_measurement: W, %s}"
         kind = "device_class: power, state_class: measurement"
-        chip = BASE.split("sensor:")[0].replace("{name: test}", "{name: test, friendly_name: Panel}")
+        chip = BASE.split("sensor:")[0].replace(
+            "{name: test}", "{name: test, friendly_name: Panel}"
+        )
         for more, internal, size, warns in (
             ("", "", None, True),
             (" of the heat pump", "", 4266, None),
@@ -807,7 +872,9 @@ espnow2mqtt_device:
                 text = f"{chip}sensor: [{', '.join(sensors)}]\nespnow2mqtt_device:\n"
                 code, output, _ = esphome(["config"], text)
                 self.assertEqual(code != 0, size is not None, output)
-                self.assertEqual(f"of 47 entities take {size} bytes" in output, size is not None, output)
+                self.assertEqual(
+                    f"of 47 entities take {size} bytes" in output, size is not None, output
+                )
                 if warns is not None:
                     self.assertEqual("needs a bridge with version 0.33.0 or later" in output, warns)
 
@@ -908,7 +975,9 @@ espnow2mqtt_device:
 """
 
     def check(self, actions: str) -> tuple[int, str]:
-        code, output, _ = esphome(["config"], f"{BASE}espnow2mqtt_device: {{actions: [{actions}]}}\n")
+        code, output, _ = esphome(
+            ["config"], f"{BASE}espnow2mqtt_device: {{actions: [{actions}]}}\n"
+        )
         return code, output
 
     def test_actions_with_and_without_values(self):
@@ -919,7 +988,9 @@ espnow2mqtt_device:
         self.assertIn("ActionTrigger<>({});", main)
         # The entities with a name still go to Home Assistant by themselves, in front of the actions
         keys = re.findall(r"->add\(\"(\w+)\", \w+\);", main)
-        self.assertEqual(keys, ["temperature", "humidity", "long_" * 6 + "lo", "relay", "show", "beep"])
+        self.assertEqual(
+            keys, ["temperature", "humidity", "long_" * 6 + "lo", "relay", "show", "beep"]
+        )
 
     def test_actions_are_enough_for_a_device(self):
         chip = BASE.split("\nsensor:")[0]
@@ -931,10 +1002,19 @@ espnow2mqtt_device:
         then = "then: [logger.log: x]"
         for actions, said in (
             (f"{{action: Show, {then}}}", "can't be a key"),
-            (f"{{action: show, variables: {{lines: 'string[]'}}, {then}}}", "Unknown value 'string[]'"),
-            (f"{{action: show, variables: {{class: int}}, {then}}}", "[class] is an invalid option"),
+            (
+                f"{{action: show, variables: {{lines: 'string[]'}}, {then}}}",
+                "Unknown value 'string[]'",
+            ),
+            (
+                f"{{action: show, variables: {{class: int}}, {then}}}",
+                "[class] is an invalid option",
+            ),
             (f"{{action: show, variables: {{{'long_' * 12}: bool}}, {then}}}", "is too long"),
-            (f"{{action: show, {then}}}, {{action: show, {then}}}", "the name of another action already"),
+            (
+                f"{{action: show, {then}}}, {{action: show, {then}}}",
+                "the name of another action already",
+            ),
             (f"{{action: relay, {then}}}", "'relay' is the key of an entity"),
             ("{action: show}", "'then' is a required option"),
             (
@@ -964,7 +1044,8 @@ espnow2mqtt_device:
         actions = ", ".join(f"{{action: a{i}, then: [logger.log: x]}}" for i in range(5))
         chip = BASE.split("\nsensor:")[0]
         code, output, _ = esphome(
-            ["config"], f"{chip}\nsensor: [{sensors}]\nespnow2mqtt_device: {{actions: [{actions}]}}\n"
+            ["config"],
+            f"{chip}\nsensor: [{sensors}]\nespnow2mqtt_device: {{actions: [{actions}]}}\n",
         )
         self.assertNotEqual(code, 0)
         self.assertIn("A device can have 64 entities and actions, not 65", output)
@@ -980,10 +1061,14 @@ espnow2mqtt_device:
     def test_an_action_can_not_have_the_key_of_what_the_device_adds(self):
         code, output, _ = esphome(
             ["config"],
-            BASE + "espnow2mqtt_device: {live_log: true, actions: [{action: live_log, then: [logger.log: x]}]}\n",
+            BASE
+            + "espnow2mqtt_device: {live_log: true, actions: [{action: live_log, then: [logger.log: x]}]}\n",
         )
         self.assertNotEqual(code, 0)
-        self.assertIn("an entity 'Live log' with the key 'live_log' already. Give this action another name", output)
+        self.assertIn(
+            "an entity 'Live log' with the key 'live_log' already. Give this action another name",
+            output,
+        )
 
 
 class Cameras(unittest.TestCase):
@@ -1042,7 +1127,8 @@ class Robots(unittest.TestCase):
 
     def test_a_lawn_mower_does_not_clean(self):
         self.refuse(
-            "lawn_mowers: {id: m, name: M, clean_spot_action: [logger.log: go]}", "clean_spot_action"
+            "lawn_mowers: {id: m, name: M, clean_spot_action: [logger.log: go]}",
+            "clean_spot_action",
         )
         self.refuse(
             "lawn_mowers: {id: m, name: M, start_action: "
@@ -1072,8 +1158,16 @@ text_sensor:
 """
 
     # After the sensors of BASE
-    CONFIG = BASE.replace("switch:", STATES.strip("\n") + "\nswitch:") + "espnow2mqtt_device: {id: bridge}"
-    ALONE = BASE.split("sensor:")[0] + "sensor:" + STATES.split("binary_sensor:")[0] + "espnow2mqtt_device:"
+    CONFIG = (
+        BASE.replace("switch:", STATES.strip("\n") + "\nswitch:")
+        + "espnow2mqtt_device: {id: bridge}"
+    )
+    ALONE = (
+        BASE.split("sensor:")[0]
+        + "sensor:"
+        + STATES.split("binary_sensor:")[0]
+        + "espnow2mqtt_device:"
+    )
 
     def test_they_ask_the_bridge(self):
         config = self.CONFIG
@@ -1105,7 +1199,9 @@ text_sensor:
         ):
             with self.subTest(state):
                 sensor = f"sensor: [{{platform: espnow2mqtt_device, id: it, {state}}}]\n"
-                code, output, _ = esphome(["config"], BASE.split("sensor:")[0] + sensor + "espnow2mqtt_device:")
+                code, output, _ = esphome(
+                    ["config"], BASE.split("sensor:")[0] + sensor + "espnow2mqtt_device:"
+                )
                 self.assertNotEqual(code, 0, "it was accepted")
                 self.assertIn(reason, output)
 
@@ -1117,7 +1213,12 @@ text_sensor:
                 for n in range(count)
             )
             watch = "{entity_id: sensor.living_room_000, on_value: []}"  # counts once
-            return BASE.split("sensor:")[0] + "sensor:\n" + sensors + f"espnow2mqtt_device: {{watch: [{watch}]}}"
+            return (
+                BASE.split("sensor:")[0]
+                + "sensor:\n"
+                + sensors
+                + f"espnow2mqtt_device: {{watch: [{watch}]}}"
+            )
 
         code, output, _ = esphome(["config"], config(9))
         self.assertEqual(code, 0, output)
@@ -1127,7 +1228,9 @@ text_sensor:
 
     def test_the_clock_of_the_bridge_counts_too(self):
         text = BASE.split("sensor:")[0] + "time: [{platform: espnow2mqtt_device}]\n"
-        watches = ", ".join(f"{{entity_id: sensor.living_room_{n:03}, on_value: []}}" for n in range(9))
+        watches = ", ".join(
+            f"{{entity_id: sensor.living_room_{n:03}, on_value: []}}" for n in range(9)
+        )
         code, output, _ = esphome(["config"], text + f"espnow2mqtt_device: {{watch: [{watches}]}}")
         self.assertNotEqual(code, 0, "it was accepted")
         self.assertIn("reads 10 states", output)
@@ -1198,7 +1301,9 @@ text:
         self.assertEqual(ranges, ["NAN, NAN, NAN", "0.0f, 10.0f, 0.5f"])
 
     def test_a_button_alone_is_something_to_do(self):
-        button = "button: [{platform: espnow2mqtt_device, id: bell, entity_id: input_button.bell}]\n"
+        button = (
+            "button: [{platform: espnow2mqtt_device, id: bell, entity_id: input_button.bell}]\n"
+        )
         code, output, _ = esphome(["config"], self.START + button + "espnow2mqtt_device:")
         self.assertEqual(code, 0, output)
         self.assertNotIn("Nothing on this device has a 'name'", output)
@@ -1213,7 +1318,9 @@ text:
             ("switch", "Light.Desk", "must look like light.desk"),
         ):
             with self.subTest(domain=domain, entity=entity):
-                control = f"{domain}: [{{platform: espnow2mqtt_device, id: it, entity_id: {entity}}}]\n"
+                control = (
+                    f"{domain}: [{{platform: espnow2mqtt_device, id: it, entity_id: {entity}}}]\n"
+                )
                 code, output, _ = esphome(["config"], self.START + control + "espnow2mqtt_device:")
                 self.assertNotEqual(code, 0, "it was accepted")
                 self.assertIn(takes, output)
@@ -1224,7 +1331,9 @@ text:
             config = self.START + f"number: [{number % more}]\n" + "espnow2mqtt_device:"
             code, output, _ = esphome(["config"], config)
             self.assertEqual(code == 0, accepted, output)
-            self.assertEqual("needs its 'min_value', 'max_value' and 'step'" in output, not accepted)
+            self.assertEqual(
+                "needs its 'min_value', 'max_value' and 'step'" in output, not accepted
+            )
 
     def test_a_select_needs_its_options(self):
         select = "select: [{platform: espnow2mqtt_device, id: it, entity_id: select.mode}]\n"
@@ -1240,14 +1349,18 @@ text:
             )
             code, output, _ = esphome(["config"], self.START + select + "espnow2mqtt_device:")
             self.assertEqual(code == 0, accepted, output)
-            self.assertEqual("'It' has 256 options, but a device can send only 255" in output, not accepted)
+            self.assertEqual(
+                "'It' has 256 options, but a device can send only 255" in output, not accepted
+            )
 
     def test_their_states_take_room_in_the_packet(self):
         switches = "".join(
             f"  - {{platform: espnow2mqtt_device, id: s{n}, entity_id: switch.living_room_{n:03}}}\n"
             for n in range(10)
         )
-        code, output, _ = esphome(["config"], self.START + "switch:\n" + switches + "espnow2mqtt_device:")
+        code, output, _ = esphome(
+            ["config"], self.START + "switch:\n" + switches + "espnow2mqtt_device:"
+        )
         self.assertNotEqual(code, 0, "it was accepted")
         self.assertIn("reads 10 states of Home Assistant", output)
 
@@ -1341,14 +1454,19 @@ interval:
 
     def test_an_optional_entity(self):
         self.assertEqual(
-            re.findall(r'add\("(\w+)", \w+\);\s*bridge->make_optional\(\);', self.main), ["old_name"]
+            re.findall(r'add\("(\w+)", \w+\);\s*bridge->make_optional\(\);', self.main),
+            ["old_name"],
         )
 
     def test_paths(self):
         self.has('bridge->add_watch("sun.sun", ', 'bridge->add_watch("light.desk#brightness", ')
 
     def test_automations_for_the_connection(self):
-        self.has("bridge->set_on_connect(trigger", "bridge->set_on_disconnect(trigger", "ConnectedCondition<>")
+        self.has(
+            "bridge->set_on_connect(trigger",
+            "bridge->set_on_disconnect(trigger",
+            "ConnectedCondition<>",
+        )
 
     def test_a_scanned_tag_makes_a_scanner(self):
         self.has("bridge->set_scans_tags(true);", "->set_tag(")

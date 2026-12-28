@@ -112,9 +112,7 @@ class BackupKey:
                 )
                 if not task.done():
                     self._tasks[place] = task
-                    task.add_done_callback(
-                        lambda done, place=place: self._forget_task(place, done)
-                    )
+                    task.add_done_callback(lambda done, place=place: self._forget_task(place, done))
 
     @callback
     def _on_service(self, event: Event[Any]) -> None:

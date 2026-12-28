@@ -68,9 +68,7 @@ CALL_SCHEMA = cv.Schema(
 )
 
 
-@automation.register_action(
-    "espnow2mqtt_device.call", CallAction, CALL_SCHEMA, synchronous=True
-)
+@automation.register_action("espnow2mqtt_device.call", CallAction, CALL_SCHEMA, synchronous=True)
 async def call_to_code(
     config: ConfigType, action_id: ID, template_arg: cg.TemplateArguments, args: TemplateArgsType
 ) -> MockObj:

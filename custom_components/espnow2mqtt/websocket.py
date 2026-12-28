@@ -535,9 +535,7 @@ async def ws_check_for_update(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Look for new firmware of a bridge, and return what there is."""
-    connection.send_result(
-        msg["id"], await get_hub(hass).async_check_for_update(msg["bridge"])
-    )
+    connection.send_result(msg["id"], await get_hub(hass).async_check_for_update(msg["bridge"]))
 
 
 @websocket_api.require_admin

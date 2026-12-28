@@ -99,7 +99,9 @@ def _is_shown(entity: ConfigType) -> bool:
 
 def _kind(entity: ConfigType) -> str | None:
     """Return the list that an entity belongs in, if there is one."""
-    kinds = (name for name, kind in ENTITY_LISTS.items() if entity[CONF_ID].type.inherits_from(kind))
+    kinds = (
+        name for name, kind in ENTITY_LISTS.items() if entity[CONF_ID].type.inherits_from(kind)
+    )
     return next(kinds, None)
 
 
@@ -219,7 +221,9 @@ def _watched_paths(config: ConfigType, full_config: ConfigType) -> list[str]:
     for domain in STATE_PLATFORMS:
         watched += [e for e in full_config.get(domain, []) if e.get(CONF_PLATFORM) == DOMAIN]
     paths = [
-        f"{watch[CONF_ENTITY_ID]}#{watch[CONF_ATTRIBUTE]}" if CONF_ATTRIBUTE in watch else watch[CONF_ENTITY_ID]
+        f"{watch[CONF_ENTITY_ID]}#{watch[CONF_ATTRIBUTE]}"
+        if CONF_ATTRIBUTE in watch
+        else watch[CONF_ENTITY_ID]
         for watch in watched
     ]
     if any(clock.get(CONF_PLATFORM) == DOMAIN for clock in full_config.get("time", [])):

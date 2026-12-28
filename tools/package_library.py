@@ -50,9 +50,7 @@ def package(out: Path) -> Path:
         text = re.sub(r'#include "espnow2mqtt/esp\d*_device\.h"', "#include <e2m.h>", code)
         (folder / f"{name}.ino").write_text(text)
 
-    return Path(
-        shutil.make_archive(str(out / f"espnow2mqtt-{version}"), "zip", out, "espnow2mqtt")
-    )
+    return Path(shutil.make_archive(str(out / f"espnow2mqtt-{version}"), "zip", out, "espnow2mqtt"))
 
 
 if __name__ == "__main__":

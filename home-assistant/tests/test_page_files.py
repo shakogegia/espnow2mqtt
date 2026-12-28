@@ -26,7 +26,9 @@ def imports(file: Path) -> dict[str, set[str]]:
 def exports(file: Path) -> set[str]:
     text = file.read_text()
     # The bundle of Lit has one list at its end, as "x as LitElement"
-    listed = {name.split(" as ")[-1] for names in EXPORT_LIST.findall(text) for name in names.split(",")}
+    listed = {
+        name.split(" as ")[-1] for names in EXPORT_LIST.findall(text) for name in names.split(",")
+    }
     return set(EXPORT.findall(text)) | listed
 
 
@@ -39,7 +41,9 @@ def test_every_import_is_there():
     for file in FILES.glob("*.js"):
         text = file.read_text()
         # Every import has this form, so none is missed
-        assert len(IMPORT.findall(text)) == len(re.findall(r"^import\b", text, re.MULTILINE)), file.name
+        assert len(IMPORT.findall(text)) == len(re.findall(r"^import\b", text, re.MULTILINE)), (
+            file.name
+        )
         for other, names in imports(file).items():
             assert (FILES / other).is_file(), f"{file.name} imports {other}"
             assert names <= exports(FILES / other), f"{file.name} from {other}"
@@ -50,7 +54,9 @@ def test_every_import_is_there():
 def test_each_file_imports_the_words_that_it_uses():
     words = exports(FILES / "words.js")
     # Not the CSS, where a class can have the name of a word
-    files = [file for file in FILES.glob("*.js") if file.name not in ("words.js", "lit.js", "styles.js")]
+    files = [
+        file for file in FILES.glob("*.js") if file.name not in ("words.js", "lit.js", "styles.js")
+    ]
     assert len(files) >= 3
     for file in files:
         code = IMPORT.sub("", file.read_text())
@@ -68,7 +74,11 @@ def test_the_page_has_every_part():
     parts = {
         found[1]: file.name
         for file in FILES.glob("*.js")
-        if (found := re.search(r"^export const (\w+) = \(Base\) => class extends Base \{$", file.read_text(), re.M))
+        if (
+            found := re.search(
+                r"^export const (\w+) = \(Base\) => class extends Base \{$", file.read_text(), re.M
+            )
+        )
     }
     assert names == set(parts)
     assert len(names) >= 10

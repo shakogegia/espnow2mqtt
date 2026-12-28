@@ -30,7 +30,8 @@ class Job:
     tools: str  # the compilers that it needs, which ci.yml keeps in a cache
     paths: tuple[str, ...]  # * also matches slashes
     only_main: bool = False
-    together: str = ""  # jobs with the same word here run as one job, which compiles the library once
+    # Jobs with the same word here run as one job, which compiles the library once
+    together: str = ""
     venv: str = ""  # the Python packages that it installs under build/, which ci.yml keeps too
     apt: str = ""
     pip: str = ""
@@ -42,30 +43,105 @@ BRIDGE = (LIBRARY, "components/espnow2mqtt/*", "firmware/*.yaml")
 
 TESTS = [
     # Without cryptography, make test skips the check of the protocol's test vectors.
-    Job("test", "", (LIBRARY, "test/host/*", "tools/*.cpp", "tools/check_vectors.py", "tools/ota.py",
-                    "custom_components/espnow2mqtt/firmware.py", "test/tools/*"),
-        together="host", pip="cryptography"),
+    Job(
+        "test",
+        "",
+        (
+            LIBRARY,
+            "test/host/*",
+            "tools/*.cpp",
+            "tools/check_vectors.py",
+            "tools/ota.py",
+            "custom_components/espnow2mqtt/firmware.py",
+            "test/tools/*",
+        ),
+        together="host",
+        pip="cryptography",
+    ),
     Job("bridge-sim", "", (LIBRARY, "components/espnow2mqtt/*", "test/*"), together="host"),
-    Job("device-sim", "", (LIBRARY, "components/espnow2mqtt_device/*", "test/device_component/*",
-                          "test/host/check.*"), together="host"),
-    Job("test-entities", "", (LIBRARY, "components/espnow2mqtt_device/*", "test/entities/*",
-                             "test/device_component/world.h", "test/host/check.*"),
-        together="host", venv="esphome"),
+    Job(
+        "device-sim",
+        "",
+        (
+            LIBRARY,
+            "components/espnow2mqtt_device/*",
+            "test/device_component/*",
+            "test/host/check.*",
+        ),
+        together="host",
+    ),
+    Job(
+        "test-entities",
+        "",
+        (
+            LIBRARY,
+            "components/espnow2mqtt_device/*",
+            "test/entities/*",
+            "test/device_component/world.h",
+            "test/host/check.*",
+        ),
+        together="host",
+        venv="esphome",
+    ),
     Job("test-versions", "", (LIBRARY, "test/versions/*", "test/host/check.*"), together="host"),
     # It compiles ESPHome's own preferences for the ESP8266.
-    Job("test-esp8266-flash", "", (LIBRARY, "components/espnow2mqtt_device/preferences_port.h",
-                                  "test/esp8266_flash/*", "test/host/check.*"),
-        together="host", venv="esphome"),
+    Job(
+        "test-esp8266-flash",
+        "",
+        (
+            LIBRARY,
+            "components/espnow2mqtt_device/preferences_port.h",
+            "test/esp8266_flash/*",
+            "test/host/check.*",
+        ),
+        together="host",
+        venv="esphome",
+    ),
     # It also tries the config of each guide.
-    Job("test-yaml", "", ("components/*", "firmware/*.yaml", "examples/esphome/*", "test/esphome/*",
-                         "docs/esphome.md", "docs/sensor.md", "docs/test/configs/*",
-                         "docs/.vitepress/theme/networkParts.json"), venv="esphome"),
+    Job(
+        "test-yaml",
+        "",
+        (
+            "components/*",
+            "firmware/*.yaml",
+            "examples/esphome/*",
+            "test/esphome/*",
+            "docs/esphome.md",
+            "docs/sensor.md",
+            "docs/test/configs/*",
+            "docs/.vitepress/theme/networkParts.json",
+        ),
+        venv="esphome",
+    ),
     # One of its bridges is the real component, on a USB cable.
-    Job("test-ha", "", (LIBRARY, "home-assistant/*", "custom_components/*", "tools/*", "components/espnow2mqtt/*",
-                       "test/bridge_component/*", "test/host/*"), venv="ha", apt="mosquitto"),
+    Job(
+        "test-ha",
+        "",
+        (
+            LIBRARY,
+            "home-assistant/*",
+            "custom_components/*",
+            "tools/*",
+            "components/espnow2mqtt/*",
+            "test/bridge_component/*",
+            "test/host/*",
+        ),
+        venv="ha",
+        apt="mosquitto",
+    ),
     # The runner has Chrome already.
-    Job("test-page", "", ("home-assistant/page/*", "custom_components/*", "tools/simulate_bridge.py",
-                         "tools/ota.py"), venv="page", apt="mosquitto"),
+    Job(
+        "test-page",
+        "",
+        (
+            "home-assistant/page/*",
+            "custom_components/*",
+            "tools/simulate_bridge.py",
+            "tools/ota.py",
+        ),
+        venv="page",
+        apt="mosquitto",
+    ),
     Job("test-enclosure", "", ("enclosure/*", "test/enclosure/*"), apt="openscad"),
 ]
 
@@ -78,27 +154,43 @@ VENVS = {
 
 FIRMWARE = [
     # The slowest one, so it starts first.
-    Job("esphome-examples", "esphome",
-        (LIBRARY, "components/espnow2mqtt_device/*", "examples/esphome/*",
-         "test/esphome/*.yaml")),
+    Job(
+        "esphome-examples",
+        "esphome",
+        (LIBRARY, "components/espnow2mqtt_device/*", "examples/esphome/*", "test/esphome/*.yaml"),
+    ),
     Job("bridge", "esphome", BRIDGE),
     # The original ESP32 has a serial port, the S2 emulates one, and the C3 has a chip for it.
     Job("bridge-usb CHIP=esp32c3", "esphome", BRIDGE),
-    *(Job(f"bridge-usb CHIP={chip}", "esphome", BRIDGE, only_main=True) for chip in ("esp32", "esp32s2")),
+    *(
+        Job(f"bridge-usb CHIP={chip}", "esphome", BRIDGE, only_main=True)
+        for chip in ("esp32", "esp32s2")
+    ),
     Job("bridge-ethernet", "esphome", BRIDGE, only_main=True),
-    *(Job(f"bridge CHIP={chip}", "esphome", BRIDGE, only_main=True)
-      for chip in ("esp32s3", "esp32c3", "esp32c6", "esp32s31")),
+    *(
+        Job(f"bridge CHIP={chip}", "esphome", BRIDGE, only_main=True)
+        for chip in ("esp32s3", "esp32c3", "esp32c6", "esp32s31")
+    ),
     # One job for each board, because all of them in one job take 8 minutes.
     Job("examples BOARDS=esp32-c3", "platformio", EXAMPLES),
-    *(Job(f"examples BOARDS={board}", "platformio", EXAMPLES, only_main=True)
-      for board in ("esp32", "esp32-s2", "esp32-s3", "esp32-c5", "esp32-c6")),
+    *(
+        Job(f"examples BOARDS={board}", "platformio", EXAMPLES, only_main=True)
+        for board in ("esp32", "esp32-s2", "esp32-s3", "esp32-c5", "esp32-c6")
+    ),
     Job("target", "platformio", (LIBRARY, "test/target/*")),
     # QEMU emulates the ESP8266's processor.
-    Job("test-esp8266", "platformio-esp8266", (LIBRARY, "test/esp8266/*", "test/host/*"),
-        apt="qemu-system-misc"),
+    Job(
+        "test-esp8266",
+        "platformio-esp8266",
+        (LIBRARY, "test/esp8266/*", "test/host/*"),
+        apt="qemu-system-misc",
+    ),
     Job("examples-esp8266", "platformio-esp8266", EXAMPLES),
-    Job("esphome-esp8266", "esphome-esp8266",
-        (LIBRARY, "components/espnow2mqtt_device/*", "examples/esphome/*", "test/esphome/*.yaml")),
+    Job(
+        "esphome-esp8266",
+        "esphome-esp8266",
+        (LIBRARY, "components/espnow2mqtt_device/*", "examples/esphome/*", "test/esphome/*.yaml"),
+    ),
 ]
 
 # The firmware of the browser installer. A release publishes these files, so the commit
@@ -117,27 +209,52 @@ class Installer:
 INSTALLERS = [
     # The bridge for each chip. On a branch, the C3 stands for all of them.
     *(
-        Installer(name, BRIDGE + FIRMWARE_TOOL, BRIDGE + FIRMWARE_TOOL if build.chip == "esp32c3" else ())
+        Installer(
+            name, BRIDGE + FIRMWARE_TOOL, BRIDGE + FIRMWARE_TOOL if build.chip == "esp32c3" else ()
+        )
         for name, build in BUILDS.items()
         if build.product == "bridge" and build.serial != "uart"
     ),
     # One build of each other config. On a branch, make bridge-usb and the installer of the C3
     # compile the same code, so these wait for a change to their own config.
-    Installer("bridge-esp32c3-uart", BRIDGE + FIRMWARE_TOOL, ("firmware/bridge-installer*", *FIRMWARE_TOOL)),
-    Installer("bridge-usb-esp32c3-uart", BRIDGE + FIRMWARE_TOOL, ("firmware/bridge-usb*", *FIRMWARE_TOOL)),
+    Installer(
+        "bridge-esp32c3-uart",
+        BRIDGE + FIRMWARE_TOOL,
+        ("firmware/bridge-installer*", *FIRMWARE_TOOL),
+    ),
+    Installer(
+        "bridge-usb-esp32c3-uart", BRIDGE + FIRMWARE_TOOL, ("firmware/bridge-usb*", *FIRMWARE_TOOL)
+    ),
     # The sensor has code of its own, in firmware/sensor_parts.h, that uses the component.
     *(
-        Installer(f"sensor-{chip}", (*DEVICE, "firmware/sensor*", *FIRMWARE_TOOL),
-                  ("components/espnow2mqtt_device/*", "firmware/sensor*", *FIRMWARE_TOOL))
+        Installer(
+            f"sensor-{chip}",
+            (*DEVICE, "firmware/sensor*", *FIRMWARE_TOOL),
+            ("components/espnow2mqtt_device/*", "firmware/sensor*", *FIRMWARE_TOOL),
+        )
         for chip in ("esp32c3", "esp8266")
     ),
     # The test device is an example, which make esphome-examples and make esphome-esp8266 compile.
-    Installer("test-device-esp32c3",
-              (*DEVICE, "firmware/test-device-esp32.yaml", "examples/esphome/test-device.yaml", *FIRMWARE_TOOL),
-              ("firmware/test-device-esp32.yaml", *FIRMWARE_TOOL)),
-    Installer("test-device-esp8266",
-              (*DEVICE, "firmware/test-device-esp8266.yaml", "examples/esphome/esp8266.yaml", *FIRMWARE_TOOL),
-              ("firmware/test-device-esp8266.yaml", *FIRMWARE_TOOL)),
+    Installer(
+        "test-device-esp32c3",
+        (
+            *DEVICE,
+            "firmware/test-device-esp32.yaml",
+            "examples/esphome/test-device.yaml",
+            *FIRMWARE_TOOL,
+        ),
+        ("firmware/test-device-esp32.yaml", *FIRMWARE_TOOL),
+    ),
+    Installer(
+        "test-device-esp8266",
+        (
+            *DEVICE,
+            "firmware/test-device-esp8266.yaml",
+            "examples/esphome/esp8266.yaml",
+            *FIRMWARE_TOOL,
+        ),
+        ("firmware/test-device-esp8266.yaml", *FIRMWARE_TOOL),
+    ),
 ]
 
 # A change to these can break any job.
@@ -181,7 +298,8 @@ def objects_key() -> str:
 def pick(jobs: list[Job], files: list[str] | None, main: bool) -> list[dict[str, str]]:
     if files is not None and not matches(files, EVERY_CHIP):
         jobs = [
-            job for job in jobs
+            job
+            for job in jobs
             if (main or not job.only_main) and matches(files, job.paths + EVERY_JOB)
         ]
     rows: dict[str, list[Job]] = {}
@@ -194,15 +312,19 @@ def pick(jobs: list[Job], files: list[str] | None, main: bool) -> list[dict[str,
     picked = []
     for row in rows.values():
         tools = words([job.tools for job in row])
-        venv = words([job.venv for job in row]) or ("esphome" if tools.startswith("esphome") else "")
-        picked.append({
-            "target": words([job.target for job in row]),
-            "tools": tools,
-            "venv": venv,
-            "venv_key": venv_key(venv) if venv else "",
-            "apt": words([job.apt for job in row]),
-            "pip": words([job.pip for job in row]),
-        })
+        venv = words([job.venv for job in row]) or (
+            "esphome" if tools.startswith("esphome") else ""
+        )
+        picked.append(
+            {
+                "target": words([job.target for job in row]),
+                "tools": tools,
+                "venv": venv,
+                "venv_key": venv_key(venv) if venv else "",
+                "apt": words([job.apt for job in row]),
+                "pip": words([job.pip for job in row]),
+            }
+        )
     return picked
 
 
@@ -214,7 +336,8 @@ def pick_installer(files: list[str] | None, main: bool, release: bool) -> list[d
         builds = [installer.build for installer in INSTALLERS]
     else:
         builds = [
-            installer.build for installer in INSTALLERS
+            installer.build
+            for installer in INSTALLERS
             if matches(files, (installer.main if main else installer.branch) + EVERY_JOB)
             and (main or installer.branch)
         ]
@@ -235,7 +358,9 @@ def pick_installer(files: list[str] | None, main: bool, release: bool) -> list[d
 def changed_since(ref: str) -> list[str]:
     return subprocess.run(
         ["git", "diff", "--name-only", "--no-renames", f"{ref}...HEAD"],
-        check=True, capture_output=True, text=True,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout.splitlines()
 
 

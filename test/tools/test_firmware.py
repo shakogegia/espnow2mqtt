@@ -38,13 +38,19 @@ class SiteTest(unittest.TestCase):
         """What a bridge remembers of a manifest: the file and its checksum."""
         manifest = json.loads((site / "bridge" / name).read_text())
         return [
-            (urljoin(f"bridge/{name}", b["ota"]["path"]), b["ota"]["md5"]) for b in manifest["builds"]
+            (urljoin(f"bridge/{name}", b["ota"]["path"]), b["ota"]["md5"])
+            for b in manifest["builds"]
         ]
 
     def test_an_update_stays_available_after_the_next_release(self):
         old, new = self.release("v1.0.0"), self.release("v1.1.0")
         before, after = self.site(old), self.site(new, old)
-        for name in ("manifest.json", "manifest-uart.json", "manifest-usb.json", "manifest-usb-uart.json"):
+        for name in (
+            "manifest.json",
+            "manifest-uart.json",
+            "manifest-usb.json",
+            "manifest-usb-uart.json",
+        ):
             known, now = self.updates(before, name), self.updates(after, name)
             self.assertTrue(set(known).isdisjoint(now))
             for path, md5 in known + now:

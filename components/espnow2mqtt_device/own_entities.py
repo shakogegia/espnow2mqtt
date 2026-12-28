@@ -133,7 +133,9 @@ VACUUM_SCHEMA = cv.All(
             cv.Inclusive(CONF_FAN_SPEEDS, "fan_speeds and fan_speed_action"): cv.All(
                 cv.ensure_list(_fan_speed), cv.Length(min=1)
             ),
-            cv.Inclusive(CONF_FAN_SPEED_ACTION, "fan_speeds and fan_speed_action"): _trigger(StateTrigger),
+            cv.Inclusive(CONF_FAN_SPEED_ACTION, "fan_speeds and fan_speed_action"): _trigger(
+                StateTrigger
+            ),
         },
     ),
     cv.has_at_least_one_key(*VACUUM_TASKS),

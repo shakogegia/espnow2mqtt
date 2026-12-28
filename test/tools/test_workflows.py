@@ -1,6 +1,6 @@
 """What may run where in the workflows, because their tokens can replace a release.
 
-  python3 test/tools/test_workflows.py
+python3 test/tools/test_workflows.py
 """
 
 from pathlib import Path
@@ -70,14 +70,17 @@ class Workflows(unittest.TestCase):
         self.assertTrue(ci.startswith("name: CI\n"))
         self.assertIn(
             "  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && "
-            + release + " && github.sha || github.ref }}\n",
+            + release
+            + " && github.sha || github.ref }}\n",
             ci,
         )
         self.assertIn("  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}\n", ci)
         # Only a release joins that group, and it cancels what is there
         self.assertIn("\non:\n  push:\n    branches: [main]\n", room)
         self.assertIn(
-            "  group: ${{ " + release + " && 'CI-push-refs/heads/main' || format('room-{0}', github.sha) }}\n"
+            "  group: ${{ "
+            + release
+            + " && 'CI-push-refs/heads/main' || format('room-{0}', github.sha) }}\n"
             "  cancel-in-progress: true\n",
             room,
         )
@@ -88,12 +91,22 @@ class Workflows(unittest.TestCase):
         resume = jobs(WORKFLOWS / "release.yml")["resume"]
         # Both go by the title of the commit, so that nothing stops without a start
         stops = "        if: startsWith(github.event.head_commit.message, 'Release ')\n"
-        self.assertIn(stops + "        env:\n          GH_TOKEN: ${{ github.token }}\n"
-                      "        run: tools/ci_runs.py pause | tee paused-runs.txt\n", room)
-        self.assertIn(stops + "        with:\n          name: paused-runs\n          path: paused-runs.txt\n", room)
-        self.assertIn("      startsWith(github.event.workflow_run.head_commit.message, 'Release ')\n", resume)
+        self.assertIn(
+            stops + "        env:\n          GH_TOKEN: ${{ github.token }}\n"
+            "        run: tools/ci_runs.py pause | tee paused-runs.txt\n",
+            room,
+        )
+        self.assertIn(
+            stops + "        with:\n          name: paused-runs\n          path: paused-runs.txt\n",
+            room,
+        )
+        self.assertIn(
+            "      startsWith(github.event.workflow_run.head_commit.message, 'Release ')\n", resume
+        )
         # Also after a failure, and the release never fails because of it
-        self.assertIn("    needs: [check, package, release]\n    if: >-\n      always() &&\n", resume)
+        self.assertIn(
+            "    needs: [check, package, release]\n    if: >-\n      always() &&\n", resume
+        )
         self.assertIn("    continue-on-error: true\n", re.sub(r" +#.*", "", resume))
         self.assertIn("          run-id: ${{ github.event.workflow_run.id }}\n", resume)
         self.assertIn("          name: paused-runs\n          path: paused\n", resume)

@@ -237,9 +237,7 @@ class UsbBridgeFlow(ConfigSubentryFlow):
         """Ask for another port."""
         return await self._async_step("port", user_input)
 
-    async def _async_step(
-        self, step: str, user_input: dict[str, Any] | None
-    ) -> SubentryFlowResult:
+    async def _async_step(self, step: str, user_input: dict[str, Any] | None) -> SubentryFlowResult:
         entry = self._get_entry()
         moved = self._get_reconfigure_subentry() if step == "port" else None
         if not await async_prepare_ports(self.hass):

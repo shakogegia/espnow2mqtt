@@ -74,7 +74,10 @@ class ESPHome:
         }
 
     def check(self, request):
-        if self.password and request.headers.get("Authorization") != f"Bearer {self.password}-token":
+        if (
+            self.password
+            and request.headers.get("Authorization") != f"Bearer {self.password}-token"
+        ):
             raise web.HTTPUnauthorized
 
     def app(self):
@@ -568,7 +571,9 @@ async def test_a_new_device_from_an_example(
     assert text.startswith("# A device on a battery.")
     for part in ("  name: hall-door\n", '  friendly_name: "Hall door"\n', "  variant: esp32c3\n"):
         assert part in text
-    updates = f'  updates:  # installs new versions without a cable\n    public_key: "{public_key}"\n'
+    updates = (
+        f'  updates:  # installs new versions without a cable\n    public_key: "{public_key}"\n'
+    )
     assert f"espnow2mqtt_device:\n{updates}" in text
     # The one that fits this version
     assert asked == [f"/v{entry.runtime_data.snapshot()['version']}/examples/esphome/battery.yaml"]
@@ -584,7 +589,9 @@ async def test_a_new_device_from_an_example(
     for example in ("button", "leak"):  # it is gone, or something else
         answer = await ws("create_in_esphome", name="Attic", chip="esp32", example=example)
         assert answer["error"]["translation_key"] == "no_example"
-    assert not (await ws("create_in_esphome", name="Attic", chip="esp32", example="../x"))["success"]
+    assert not (await ws("create_in_esphome", name="Attic", chip="esp32", example="../x"))[
+        "success"
+    ]
     assert "attic.yaml" not in esphome.created
 
 

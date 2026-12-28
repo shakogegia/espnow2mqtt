@@ -33,7 +33,9 @@ def dumped():
 
 
 async def say(hass, topic, payload):
-    async_fire_mqtt_message(hass, topic, payload if isinstance(payload, str) else json.dumps(payload))
+    async_fire_mqtt_message(
+        hass, topic, payload if isinstance(payload, str) else json.dumps(payload)
+    )
     await hass.async_block_till_done()
 
 
@@ -74,16 +76,26 @@ async def test_the_bridge_names_the_actions_of_a_device(hass, mqtt_mock, types):
 
     described = async_get_cached_service_description(hass, DOMAIN, "types_show")
     assert described["name"] == "Types: show"
-    assert described["fields"]["line"] == {"name": "line", "required": True, "selector": {"text": {}}}
+    assert described["fields"]["line"] == {
+        "name": "line",
+        "required": True,
+        "selector": {"text": {}},
+    }
     assert described["fields"]["seconds"]["selector"] == {"number": {"mode": "box", "step": 1}}
 
 
 async def test_values_have_their_types(hass, mqtt_mock, types):
-    await say(hass, ACTIONS, {"set": {"on": "bool", "level": "float", "count": "int", "note": "string"}})
+    await say(
+        hass, ACTIONS, {"set": {"on": "bool", "level": "float", "count": "int", "note": "string"}}
+    )
     call = hass.services.async_call
     # What a template gives is a text
-    await call(DOMAIN, "types_set", {"on": "true", "level": "0.5", "count": "-3", "note": 7}, blocking=True)
-    await call(DOMAIN, "types_set", {"on": False, "level": 2, "count": 4.0, "note": ""}, blocking=True)
+    await call(
+        DOMAIN, "types_set", {"on": "true", "level": "0.5", "count": "-3", "note": 7}, blocking=True
+    )
+    await call(
+        DOMAIN, "types_set", {"on": False, "level": 2, "count": 4.0, "note": ""}, blocking=True
+    )
     assert sent(mqtt_mock) == [
         (f"{SET}/set", {"on": True, "level": 0.5, "count": -3, "note": "7"}),
         (f"{SET}/set", {"on": False, "level": 2.0, "count": 4, "note": ""}),
@@ -114,7 +126,9 @@ async def test_a_text_takes_no_more_room_than_it_has_to(hass, mqtt_mock, types):
 
     line = "გამარჯობა 😀"
     await show(line)
-    calls = [c.args[1] for c in mqtt_mock.async_publish.call_args_list if c.args[0] == f"{SET}/show"]
+    calls = [
+        c.args[1] for c in mqtt_mock.async_publish.call_args_list if c.args[0] == f"{SET}/show"
+    ]
     assert calls == [f'{{"line":"{line}"}}']
     # The bridge would only write it to its log
     room = 1980 - len('{"line":""}')
@@ -182,7 +196,13 @@ async def test_what_a_bridge_can_not_have_said_is_left_out(hass, mqtt_mock, type
     await say(
         hass,
         ACTIONS,
-        {"Show": {}, "list": {"lines": "string[]"}, "odd": {"a b": "int"}, "plain": "x", "fine": {}},
+        {
+            "Show": {},
+            "list": {"lines": "string[]"},
+            "odd": {"a b": "int"},
+            "plain": "x",
+            "fine": {},
+        },
     )
     assert set(hass.services.async_services_for_domain(DOMAIN)) == {"types_fine"}
 

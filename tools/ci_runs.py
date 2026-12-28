@@ -38,7 +38,9 @@ def active_runs(repo: str) -> list[dict]:
     """Return the runs of CI for a push to a branch of this repository, but not to main."""
     found = {}
     for status in ACTIVE:
-        runs = api(f"repos/{repo}/actions/workflows/ci.yml/runs?status={status}&event=push&per_page=100")
+        runs = api(
+            f"repos/{repo}/actions/workflows/ci.yml/runs?status={status}&event=push&per_page=100"
+        )
         for run in (runs or {}).get("workflow_runs", []):
             ours = (run.get("head_repository") or {}).get("full_name") == repo
             if ours and run["head_branch"] != "main":
@@ -64,21 +66,34 @@ def resume(repo: str, ids: list[str], dry_run: bool) -> list[str]:
             continue
         branch = run["head_branch"]
         if run.get("conclusion") != "cancelled":
-            print(f"Leaves run {run_id} of {branch}: it runs again or has finished", file=sys.stderr)
+            print(
+                f"Leaves run {run_id} of {branch}: it runs again or has finished", file=sys.stderr
+            )
             continue
         if branch.startswith(MERGED):
-            print(f"Leaves run {run_id} of {branch}: the release has what this branch has", file=sys.stderr)
+            print(
+                f"Leaves run {run_id} of {branch}: the release has what this branch has",
+                file=sys.stderr,
+            )
             continue
-        head = (api(f"repos/{repo}/git/ref/heads/{quote(branch)}") or {}).get("object", {}).get("sha")
+        head = (
+            (api(f"repos/{repo}/git/ref/heads/{quote(branch)}") or {}).get("object", {}).get("sha")
+        )
         if head != run["head_sha"]:
-            print(f"Leaves run {run_id} of {branch}: the branch has a newer commit or is gone", file=sys.stderr)
+            print(
+                f"Leaves run {run_id} of {branch}: the branch has a newer commit or is gone",
+                file=sys.stderr,
+            )
             continue
         print(f"Starts run {run_id} of {branch} again", file=sys.stderr)
         if not dry_run:
             # Only the jobs that didn't finish. GitHub may refuse that for a run that never
             # got a job, and then the whole run starts again.
             again = f"repos/{repo}/actions/runs/{run_id}"
-            if api(f"{again}/rerun-failed-jobs", post=True) is None and api(f"{again}/rerun", post=True) is None:
+            if (
+                api(f"{again}/rerun-failed-jobs", post=True) is None
+                and api(f"{again}/rerun", post=True) is None
+            ):
                 continue
         started.append(run_id)
     return started

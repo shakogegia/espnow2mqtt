@@ -1,4 +1,4 @@
-# The rules that the Python code follows. Run: ruff check
+# The rules and the format that the Python code follows. Run: ruff format, then ruff check
 line-length = 100
 # The oldest Python that tools/ and the tests of the library run with
 target-version = "py310"
@@ -30,7 +30,7 @@ select = [
     "UP",   # older ways to write what Python has a newer way for
 ]
 ignore = [
-    "E501",    # long lines, until every file has the same format
+    "E501",    # long lines: ruff format wraps what it can, and long strings and comments stay
     "B905",    # zip() without strict=
     "B911",    # batched() without strict=
     "RUF012",  # a list or dict as a constant of a class
