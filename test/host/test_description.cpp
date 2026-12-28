@@ -248,6 +248,54 @@ TEST(hints_are_an_extra) {
   CHECK(decoded->entities[0].hints == 0 && decoded->entities[1].hints == 0);
 }
 
+TEST(the_area_is_an_extra) {
+  Description description;
+  description.entities.resize(1);
+  description.entities[0].id = 1;
+  description.entities[0].key = "a";
+  const std::string plain = "00 00 00 0000 01  01 01 01 61 00 00";
+  // A device without an area stays readable for every older bridge
+  Result<Bytes> encoded = encode(description);
+  REQUIRE_OK(encoded);
+  CHECK_EQ(*encoded, check::hex(plain.c_str()));
+
+  description.area = "Hall";
+  encoded = encode(description);
+  REQUIRE_OK(encoded);
+  CHECK_EQ(*encoded, check::hex((plain + "00 00000000  02 0400 48616c6c").c_str()));
+  Result<Description> decoded = decode_description(*encoded);
+  REQUIRE_OK(decoded);
+  CHECK(*decoded == description);
+  CHECK(decoded->area == "Hall");
+
+  // Behind the firmware and the hints
+  description.product = "a";
+  description.build = 9;
+  description.entities[0].hints = kHintDisabled;
+  encoded = encode(description);
+  REQUIRE_OK(encoded);
+  CHECK_EQ(*encoded,
+           check::hex((plain + "01 61 09000000  01 0200 01 02  02 0400 48616c6c").c_str()));
+  decoded = decode_description(*encoded);
+  REQUIRE_OK(decoded);
+  CHECK(*decoded == description);
+
+  // A device can't send one that is too long, and a bridge that gets one leaves it out
+  description.area = std::string(kMaxString + 1, 'a');
+  CHECK_ERROR(encode(description), Error::BadString);
+  std::string long_area = plain + "00 00000000  02 4000";
+  for (size_t i = 0; i < kMaxString + 1; ++i) long_area += " 61";
+  decoded = decode_description(check::hex(long_area.c_str()));
+  REQUIRE_OK(decoded);
+  CHECK(decoded->area.empty());
+  description.area = std::string(kMaxString, 'a');
+  encoded = encode(description);
+  REQUIRE_OK(encoded);
+  decoded = decode_description(*encoded);
+  REQUIRE_OK(decoded);
+  CHECK(decoded->area == description.area);
+}
+
 TEST(decode_skips_the_extras_of_a_newer_device) {
   const Bytes plain = description_with({entity(1, 1, "a")});
   const auto with = [&](const char* tail) {

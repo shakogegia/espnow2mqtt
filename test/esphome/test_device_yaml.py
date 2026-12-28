@@ -1141,6 +1141,26 @@ class Events(unittest.TestCase):
                 self.assertIn(said, output)
 
 
+class Areas(unittest.TestCase):
+    """The `area` of `esphome:`, which Home Assistant suggests for a new device."""
+
+    def main(self, esphome_section: str) -> str:
+        config = BASE.replace("{name: test}", esphome_section) + "espnow2mqtt_device:\n"
+        self.assertNotEqual(config, BASE + "espnow2mqtt_device:\n")
+        code, output, main = esphome(["compile", "--only-generate"], config)
+        self.assertEqual(code, 0, output)
+        return main
+
+    def test_the_area_of_the_device_reaches_the_code(self):
+        self.assertIn('->set_area("Living room");', self.main("{name: test, area: Living room}"))
+        # With an id, as for the areas of sub devices
+        named = "{name: test, area: {id: hall, name: Hall}}"
+        self.assertIn('->set_area("Hall");', self.main(named))
+
+    def test_a_device_without_an_area_says_nothing(self):
+        self.assertNotIn("set_area", self.main("{name: test, friendly_name: Panel}"))
+
+
 class Templates(unittest.TestCase):
     """Templates that Home Assistant fills in, as `data_template` and `variables` on Wi-Fi."""
 

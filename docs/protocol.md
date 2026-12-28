@@ -390,6 +390,7 @@ A bridge before 0.32.0 refuses every extra with `TrailingBytes`. So a device sen
 | Type | Name | Bytes |
 |---|---|---|
 | 1 | `hints` | For each entity with hints, its `id` as a `u8` and its hints as a `u8` |
+| 2 | `area` | The name of the area where the device is, such as `Kitchen`, as UTF-8 with up to 63 bytes and without a length in front. The bridge leaves out one that is longer. Bridges since 0.37.0 know it |
 
 A hint says how Home Assistant shows an entity. The [discovery message](#discovery-payload) passes it on. The bridge ignores a hint that doesn't fit the kind of the entity, or that it doesn't know.
 
@@ -1179,7 +1180,7 @@ The discovery payload uses Home Assistant's device-based discovery, available fr
 
 | Key | Value |
 |---|---|
-| `device` | `identifiers` (a list with the device id), `name`, `model`, `sw_version`, and `via_device` (the bridge id) |
+| `device` | `identifiers` (a list with the device id), `name`, `model`, `sw_version`, and `via_device` (the bridge id). Also `suggested_area`, if the description has an [area](#description-extras). Home Assistant uses it for a device that it sees for the first time |
 | `origin` | `name` is `espnow2mqtt`, `sw_version` is the library version |
 | `availability` | A list with the topics `espnow2mqtt/<name>/availability` and `espnow2mqtt/<mac>/reachable`. The second has a `value_template` that makes everything but `offline` to `online` |
 | `availability_mode` | `all` |
