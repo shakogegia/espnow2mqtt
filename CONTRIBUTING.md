@@ -31,6 +31,7 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 | `examples/` | `make examples` | PlatformIO |
 | `enclosure/` | `make -j4 enclosure` and `make test-enclosure` | OpenSCAD |
 | `docs/` | `npm ci && npm test && npm run build` in `docs` | Node.js 22 |
+| Any Python file | `ruff check` | [Ruff](https://docs.astral.sh/ruff/) |
 
 ## All checks
 
@@ -71,6 +72,8 @@ If there is new firmware since the last release, first run the CI workflow by ha
 3. Merge that to `main`.
 
 When CI has passed on `main`, the release workflow creates the tag and the GitHub release, and updates the website and the PlatformIO registry. The registry needs the secret `PLATFORMIO_AUTH_TOKEN`, which is what `pio account token` prints. The device library also goes to the repository `espnow2mqtt-arduino`, for the Arduino Library Manager. That needs a deploy key with write access there, and its private part as the secret `ARDUINO_DEPLOY_KEY` here. Without a secret, its step does nothing. Only the commit that sets the version is released, and only if the changelog has a dated section for it. If CI fails on that commit and running it again doesn't help, fix the problem and release the next version.
+
+The title of that commit starts with `Release`. CI on `main` goes by it: it stops its older run on `main` and the CI runs of branches, so that the release gets the runners. When the release is out, or has failed, the release workflow starts the runs of branches again. It leaves a run alone if its branch got a newer commit in between, because that commit has a run of its own. It also leaves the run of a branch `release/...` alone, because the release checked the same.
 
 A release also moves the branch `stable` to its commit, with the workflow **Stable**. What people build in ESPHome comes from that branch, so that they get a release and not the newest commit of `main`. If the workflow fails, run it again by hand under **Actions**. If it still fails, move the branch yourself, with the version that was released:
 

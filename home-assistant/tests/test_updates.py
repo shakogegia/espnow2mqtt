@@ -1,12 +1,13 @@
 """Firmware that somebody drops on the page of a device."""
 
 import asyncio
+import json
+import struct
+
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
-import json
 import pytest
-import struct
 from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
 
 from custom_components.espnow2mqtt import firmware, installs, updates as updates_module

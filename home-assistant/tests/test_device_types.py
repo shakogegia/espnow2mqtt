@@ -2,17 +2,17 @@
 
 import logging
 import os
+from pathlib import Path
 import re
 import subprocess
-from pathlib import Path
 
-import pytest
 from homeassistant.components import infrared
 from homeassistant.components.sensor import DEVICE_CLASS_UNITS
 from homeassistant.exceptions import ServiceNotSupported, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 from infrared_protocols.commands.nec import NECCommand
+import pytest
 from pytest_homeassistant_custom_component.common import (
     async_capture_events,
     async_fire_mqtt_message,

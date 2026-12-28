@@ -4,13 +4,13 @@ import asyncio
 import json
 from types import SimpleNamespace
 
-import pytest
 from homeassistant.components import persistent_notification
 from homeassistant.components.automation import DATA_COMPONENT
 from homeassistant.components.mqtt.const import MQTT_CONNECTION_STATE
 from homeassistant.components.persistent_notification import DOMAIN as NOTIFICATIONS
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.setup import async_setup_component
+import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_mqtt_message,

@@ -21,8 +21,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_DISCOVERY
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity_component import async_update_entity
 from homeassistant.helpers.event import async_track_time_interval
@@ -33,7 +32,7 @@ from homeassistant.util.json import json_loads_object
 
 from .approvals import Approvals, Request
 from .backup import BackupKey
-from .channels import Experience, experience, suggest
+from .channels import Experience, experience, loads_from, suggest
 from .const import (
     CONF_REPORT_PROBLEMS,
     DEVICE_VERSION,
@@ -489,7 +488,7 @@ class Hub:
             "can_take_over": self._has_action(mac, NAME_ACTION),
             # Wi-Fi gives a bridge the channel of the router
             "port": usb.port if usb else None,
-            "can_set_channel": usb is not None,
+            "can_set_channel": self._has_action(mac, CHANNEL_ACTION),
             # Over Wi-Fi, if it can install the other firmware by itself
             "can_use_cable": bridge_with_action(self._hass, mac, CABLE_ACTION) is not None,
             "pairing": {
@@ -843,10 +842,9 @@ class Hub:
     async def async_set_channel(self, bridge_name: str, channel: int) -> None:
         """Move a bridge without Wi-Fi to another channel. Its devices look for it and follow."""
         bridge = self._online_bridge(bridge_name)
-        usb = self._usb(bridge)
-        old = usb.info["channel"] if usb else None
-        if usb and old != channel:
-            self._judge_channel(usb.mac, old, bridge)
+        mac, old = self._channel_of(bridge)
+        if old and old != channel:
+            self._judge_channel(mac, old, bridge)
         await self._async_ask_bridge(bridge, CHANNEL_ACTION, {"channel": channel})
         if old != channel:
             for contact in self._contacts_of(bridge):
@@ -856,23 +854,31 @@ class Hub:
     async def async_suggest_channel(self, bridge_name: str) -> dict[str, Any]:
         """Let a bridge without Wi-Fi listen for some seconds, and return which channel is good."""
         bridge = self._online_bridge(bridge_name)
-        await self._async_ask_bridge(bridge, SCAN_ACTION, {})
-        if (usb := self._usb(bridge)) is None:
-            raise self._error("usb_unreachable")
-        current = usb.info["channel"]
+        answer = await self._async_ask_bridge(bridge, SCAN_ACTION, {}, has_answer=True)
+        mac, current = self._channel_of(bridge)
+        if current is None:
+            raise self._error("bridge_unreachable")
+        usb = self._usb(bridge)
+        loads = usb.channels if usb else loads_from(_json_object(answer))
         suggestion = suggest(
             current,
-            usb.channels,
-            self._judge_channel(usb.mac, current, bridge),
+            loads,
+            self._judge_channel(mac, current, bridge),
             has_devices=bool(self._contacts_of(bridge)),
-            failed=self._failed_channels.get(usb.mac, ()),
+            failed=self._failed_channels.get(mac, ()),
         )
         return {
             "channel": suggestion and suggestion.channel,
             "reason": suggestion and suggestion.reason,
             "current": current,
-            "networks": {load.channel: load.networks for load in usb.channels},
+            "networks": {load.channel: load.networks for load in loads},
         }
+
+    def _channel_of(self, bridge: Bridge) -> tuple[str | None, int | None]:
+        """Return the MAC address of a bridge, and the channel that it uses."""
+        mac, _ = self._bridge_ids.get(bridge.name, (None, None))
+        usb = self.usb.async_get(mac)
+        return mac, usb.info["channel"] if usb else integer(bridge.health.get("channel"))
 
     def _judge_channel(self, mac: str, channel: int, bridge: Bridge) -> Experience:
         """Return how the devices get along with the channel, and remember it if it is bad."""
@@ -967,7 +973,9 @@ class Hub:
             raise self._error("bridge_refused", reason=err.detail) from err
         update.async_write_ha_state()
 
-    async def _async_ask_bridge(self, bridge: Bridge, action: str, values: dict[str, Any]) -> None:
+    async def _async_ask_bridge(
+        self, bridge: Bridge, action: str, values: dict[str, Any], *, has_answer: bool = False
+    ) -> bytes:
         mac, _ = self._bridge_ids.get(bridge.name, (None, None))
         usb = self.usb.async_get(mac)
         entry = bridge_with_action(self._hass, mac, action)
@@ -979,11 +987,14 @@ class Hub:
             elif action == LOGIN_ACTION:
                 await async_give_login(self._hass, entry, values)
             else:
-                await async_call_bridge(self._hass, entry, action, values)
+                return await async_call_bridge(
+                    self._hass, entry, action, values, has_answer=has_answer
+                )
         except HandoverError as err:
             if err.key == "refused":
                 raise self._error("bridge_refused", reason=err.detail) from err
             raise self._error("usb_unreachable" if usb else "bridge_unreachable") from err
+        return b""
 
     def set_battery(self, mac: str, capacity: int, sleep_current: int) -> None:
         """Remember what the page needs to estimate how long a battery lasts, in mAh and µA."""
@@ -1483,9 +1494,9 @@ class Hub:
         if bridge.health.get("links_version", 1) < RESULTS_VERSION:
             raise self._error("links_unsupported")
         links = []
-        for fields in wanted:
-            mark = self._approvals.key_mark(fields["source"])
-            link = Link(key_mark=mark or "", **fields)
+        for row in wanted:
+            mark = self._approvals.key_mark(row["source"])
+            link = Link(key_mark=mark or "", **row)
             if link not in bridge.links:
                 raise self._error("unknown_link")
             links.append(link)

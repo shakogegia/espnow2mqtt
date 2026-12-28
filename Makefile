@@ -11,7 +11,7 @@ MBEDCRYPTO := $(MBEDTLS_DIR)/library/libmbedcrypto.a
 LIB_SRC := lib/espnow2mqtt/src
 LIB_OUT := $(BUILD)/obj/lib
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(LIB_OUT)/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
-BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o antenna.o board_pins.o cable_power.o channel_scan.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
+BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o antenna.o board_pins.o cable_power.o channel_scan.o chip_temperature.o color_led.o led.o mqtt_connection.o mqtt_login.o own_channel.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
 BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o test_random.o usb_bridge.o)
 DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o test_device.o check.o)
 ENTITIES := $(BUILD)/entities
@@ -78,7 +78,7 @@ SIM_SHARDS := 0 1 2 3
 SIM_RUNS := $(SIM_SHARDS:%=sim-%)
 SEAL := _ZN3e2m8ccm_sealERKNS_3KeyERKSt5arrayIhLm13EENS_8ByteViewES7_
 
-.PHONY: esphome test test-esp8266 test-esp8266-flash simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-usb bridge-sim device-sim test-entities test-versions examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page pictures enclosure test-enclosure clean
+.PHONY: esphome test test-esp8266 test-esp8266-flash simulate-bridge sim $(SIM_RUNS) target bridge installer bridge-usb bridge-ethernet bridge-sim device-sim test-entities test-versions examples examples-esp8266 esphome-examples esphome-esp8266 test-yaml test-ha test-page pictures enclosure test-enclosure clean
 
 test: $(BUILD)/host_tests $(BUILD)/dump_vectors sim
 	$(BUILD)/host_tests
@@ -123,10 +123,15 @@ installer: $(ESPHOME_INSTALLED)
 bridge-usb: $(ESPHOME_INSTALLED)
 	$(ESPHOME) -s source ../components -s chip $(CHIP) compile firmware/bridge-usb.yaml
 
-# Runs the bridge's ESPHome component on this computer, once with Wi-Fi and once with a USB cable.
+# The bridge for a network cable instead of Wi-Fi, for a WT32-ETH01.
+bridge-ethernet: $(ESPHOME_INSTALLED) firmware/secrets.yaml
+	$(ESPHOME) -s source ../components compile firmware/bridge-ethernet.yaml
+
+# Runs the bridge's ESPHome component on this computer, with Wi-Fi, with a USB cable and with a network cable.
 bridge-sim: $(BUILD)/bridge_sim
 	$(BUILD)/bridge_sim
 	E2M_USB=1 $(BUILD)/bridge_sim
+	E2M_ETHERNET=1 $(BUILD)/bridge_sim
 
 # Runs the ESPHome component of a device on this computer.
 device-sim: $(BUILD)/device_sim
@@ -201,17 +206,20 @@ pictures: $(PAGE_VENV)/.installed
 # The STL files of the case. They are in the repo, so that nobody needs OpenSCAD
 # to print one. Run this after a change to bridge.scad: make -j4 enclosure
 CASE_BOARDS := c3_supermini xiao devkitc_v4 devkit_v1 s3_devkitc
-CASE_STLS := $(foreach board,$(CASE_BOARDS),enclosure/stl/$(board)-base.stl enclosure/stl/$(board)-lid.stl)
+# Each board also has a case for an external antenna, such as xiao-antenna
+CASES := $(CASE_BOARDS) $(CASE_BOARDS:%=%-antenna)
+CASE_STLS := $(foreach case,$(CASES),enclosure/stl/$(case)-base.stl enclosure/stl/$(case)-lid.stl)
 enclosure: $(CASE_STLS)
 
+$(CASE_STLS): CASE_WORDS = $(subst -, ,$(basename $(@F)))
 $(CASE_STLS): enclosure/bridge.scad
 	@mkdir -p $(@D)
-	$(OPENSCAD) -q --export-format binstl -D 'board="$(word 1,$(subst -, ,$(basename $(@F))))"' \
-		-D 'part="$(word 2,$(subst -, ,$(basename $(@F))))"' -o $@ $<
+	$(OPENSCAD) -q --export-format binstl -D 'board="$(firstword $(CASE_WORDS))"' -D 'part="$(lastword $(CASE_WORDS))"' \
+		-D 'antenna="$(if $(filter antenna,$(CASE_WORDS)),yes,no)"' -o $@ $<
 
 # Nothing overlaps, the parts are solid, and the STL files match bridge.scad.
 test-enclosure:
-	OPENSCAD=$(OPENSCAD) python3 test/enclosure/test_case.py $(CASE_BOARDS)
+	OPENSCAD=$(OPENSCAD) python3 test/enclosure/test_case.py $(CASES)
 
 # Plays a bridge on an MQTT broker, to work on the page in Home Assistant.
 # make simulate-bridge ARGS="--host 192.0.2.1"
@@ -400,6 +408,7 @@ $(BUILD)/obj/bridge_sim/color_led.o: components/espnow2mqtt/color_led.cpp
 $(BUILD)/obj/bridge_sim/led.o: components/espnow2mqtt/led.cpp
 $(BUILD)/obj/bridge_sim/mqtt_connection.o: components/espnow2mqtt/mqtt_connection.cpp
 $(BUILD)/obj/bridge_sim/mqtt_login.o: components/espnow2mqtt/mqtt_login.cpp
+$(BUILD)/obj/bridge_sim/own_channel.o: components/espnow2mqtt/own_channel.cpp
 $(BUILD)/obj/bridge_sim/usb_connection.o: components/espnow2mqtt/usb_connection.cpp
 $(BUILD)/obj/bridge_sim/usb_update.o: components/espnow2mqtt/ota/usb_update.cpp
 $(BUILD)/obj/bridge_sim/way_back.o: components/espnow2mqtt/way_back.cpp

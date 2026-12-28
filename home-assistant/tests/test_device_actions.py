@@ -1,11 +1,11 @@
 """Runs the device_actions blueprint in Home Assistant's automation engine."""
 
 import json
-import shutil
 from pathlib import Path
+import shutil
 
-import pytest
 from homeassistant.setup import async_setup_component
+import pytest
 from pytest_homeassistant_custom_component.common import (
     async_fire_mqtt_message,
     async_mock_service,

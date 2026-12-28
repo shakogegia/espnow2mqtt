@@ -1,4 +1,4 @@
-"""Which Wi-Fi channel is good for a bridge on a USB cable, which can choose its own.
+"""Which Wi-Fi channel is good for a bridge on a USB or a network cable, which can choose its own.
 
 The bridge hears the Wi-Fi networks around it. That says nothing about Zigbee, a microwave or a
 board that sends badly on one channel, so what the devices experience counts more.
@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 import struct
-from typing import Protocol
+from typing import Any, Protocol
 
 SEPARATE = (1, 6, 11)  # they don't overlap, and every country allows them
 
@@ -60,6 +60,16 @@ def parse_loads(data: bytes) -> list[Load]:
     """Read what the bridge says after it has listened."""
     whole = len(data) - len(data) % 4
     return [Load(*values) for values in struct.iter_unpack("<BBH", data[:whole])]
+
+
+def loads_from(answer: dict[str, Any]) -> list[Load]:
+    """Read the same from the answer of a bridge on a network cable."""
+    rows = answer.get("channels")
+    return [
+        Load(*row)
+        for row in (rows if isinstance(rows, list) else [])
+        if isinstance(row, list) and len(row) == 3 and all(type(n) is int for n in row)
+    ]
 
 
 def experience(contacts: Iterable[Contact]) -> Experience:

@@ -45,7 +45,7 @@ ESP8266 = BASE.replace(
 def esphome(
     command: list[str], text: str, files: dict[str, str] | None = None
 ) -> tuple[int, str, str]:
-    """The exit code, the output and the generated main.cpp and defines.h, if any."""
+    """The exit code, the output and the generated main.cpp, defines.h and sdkconfig, if any."""
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "test.yaml"
         path.write_text(text)
@@ -65,7 +65,8 @@ def esphome(
                 **{name: os.environ[name] for name in NETWORK if name in os.environ},
             },
         )
-        files = [*Path(folder).rglob("src/main.cpp"), *Path(folder).rglob("src/esphome/core/defines.h")]
+        names = ("src/main.cpp", "src/esphome/core/defines.h", "sdkconfig.*.esphomeinternal")
+        files = [path for name in names for path in Path(folder).rglob(name)]
         generated = "\n".join(p.read_text() for p in files)
         # A long message is wrapped
         return run.returncode, " ".join((run.stdout + run.stderr).split()), generated
@@ -93,7 +94,7 @@ class SameLimits(unittest.TestCase):
 
     def test_the_component_has_the_limits_of_the_code(self):
         sys.path.insert(0, str(ROOT / "components"))
-        import espnow2mqtt_device as component
+        import espnow2mqtt_device as component  # noqa: PLC0415
 
         for name, (file, pattern) in self.PLACES.items():
             with self.subTest(name):

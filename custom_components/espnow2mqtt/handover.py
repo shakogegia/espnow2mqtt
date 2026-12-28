@@ -166,8 +166,12 @@ def bridges_with_action(hass: HomeAssistant, name: str) -> list[ConfigEntry]:
 
 @callback
 def bridge_with_action(hass: HomeAssistant, mac: str | None, name: str) -> ConfigEntry | None:
-    """Return the bridge with this MAC address, if it has the action."""
-    return _with_mac(bridges_with_action(hass, name), mac)
+    """Return the bridge with this MAC address, if it has the action.
+
+    It can have its own YAML, so its project doesn't matter.
+    """
+    entry = _with_mac(hass.config_entries.async_loaded_entries(ESPHOME), mac)
+    return entry if entry and _action(getattr(entry, "runtime_data", None), name) else None
 
 
 @callback
@@ -183,7 +187,8 @@ def update_of_bridge(hass: HomeAssistant, mac: str | None) -> str | None:
 
 
 def _action(data: Any, name: str) -> Any | None:
-    return next((a for a in data.services.values() if a.name == name), None)
+    services = getattr(data, "services", None) or {}
+    return next((a for a in services.values() if a.name == name), None)
 
 
 async def async_call_bridge(
@@ -193,8 +198,11 @@ async def async_call_bridge(
     values: dict[str, Any],
     *,
     may_reload: bool = False,
-) -> None:
+    has_answer: bool = False,
+) -> bytes:
     """Run an action of the bridge, only over an encrypted connection. Raises HandoverError.
+
+    With has_answer, this returns the JSON that the action answers with.
 
     Not through Home Assistant's own action, because everyone could then see the secrets in its
     events.
@@ -205,12 +213,13 @@ async def async_call_bridge(
 
     try:
         answer = await client.execute_service(
-            action, values, return_response=False, timeout=ANSWER_TIMEOUT
+            action, values, return_response=has_answer, timeout=ANSWER_TIMEOUT
         )
     except (APIConnectionError, TimeoutError) as err:
         raise HandoverError("no_answer") from err
     if not answer.success:
         raise HandoverError("refused", answer.error_message)
+    return answer.response_data if has_answer else b""
 
 
 async def _async_esphome_entry(

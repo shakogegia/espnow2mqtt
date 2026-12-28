@@ -7,8 +7,8 @@ import asyncio
 import json
 import os
 from pathlib import Path
-from types import SimpleNamespace
 import tty
+from types import SimpleNamespace
 
 from homeassistant.config_entries import SOURCE_USER, ConfigFlow
 from homeassistant.data_entry_flow import FlowResultType
@@ -22,7 +22,6 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.espnow2mqtt import improv, usb_bridge, usb_switch
-from custom_components.espnow2mqtt.const import DOMAIN
 from test_usb_bridge import (  # noqa: F401
     MAC,
     Board,

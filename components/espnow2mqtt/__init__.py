@@ -19,6 +19,7 @@ from esphome.components.esp32 import (
     add_idf_sdkconfig_option,
     get_esp32_variant,
     include_builtin_idf_component,
+    request_wifi,
     require_mbedtls_curve25519,
     require_mbedtls_sha512,
 )
@@ -35,6 +36,7 @@ from esphome.const import (
     CONF_API,
     CONF_ENABLE_ON_BOOT,
     CONF_ENCRYPTION,
+    CONF_ETHERNET,
     CONF_ID,
     CONF_INVERTED,
     CONF_MQTT,
@@ -65,6 +67,7 @@ CONF_ESPNOW_ID = "espnow_id"
 CONF_LED_PIN = "led_pin"
 CONF_MQTT_CONNECTION_ID = "mqtt_connection_id"
 CONF_NAME_ID = "name_id"
+CONF_OWN_CHANNEL_ID = "own_channel_id"
 CONF_USB_CONNECTION_ID = "usb_connection_id"
 CONF_WIFI_POWER_ID = "wifi_power_id"
 CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT = "mqtt_login_from_home_assistant"
@@ -79,6 +82,7 @@ USB_RECEIVE_BUFFER = 3072
 
 WIFI = "wifi"
 USB = "usb"
+ETHERNET = "ethernet"
 
 BACKUP_KEY_SIZE = 32
 MAX_NAME = 32
@@ -88,6 +92,7 @@ Espnow2MqttComponent = espnow2mqtt_ns.class_("Espnow2MqttComponent", cg.Componen
 Connection = espnow2mqtt_ns.class_("Connection")
 MqttConnection = espnow2mqtt_ns.class_("MqttConnection", Connection)
 UsbConnection = espnow2mqtt_ns.class_("UsbConnection", Connection, cg.Component)
+OwnChannel = espnow2mqtt_ns.class_("OwnChannel", cg.Component)
 BridgeName = espnow2mqtt_ns.class_("BridgeName", cg.Component)
 Antenna = espnow2mqtt_ns.class_("Antenna", cg.Component)
 WifiPower = espnow2mqtt_ns.class_("WifiPower", cg.Component)
@@ -136,10 +141,11 @@ CONFIG_SCHEMA = cv.All(
             cv.GenerateID(CONF_ESPNOW_ID): cv.use_id(ESPNowComponent),
             cv.GenerateID(CONF_MQTT_CONNECTION_ID): cv.declare_id(MqttConnection),
             cv.GenerateID(CONF_USB_CONNECTION_ID): cv.declare_id(UsbConnection),
+            cv.GenerateID(CONF_OWN_CHANNEL_ID): cv.declare_id(OwnChannel),
             cv.GenerateID(CONF_NAME_ID): cv.declare_id(BridgeName),
             cv.GenerateID(CONF_ANTENNA_ID): cv.declare_id(Antenna),
             cv.GenerateID(CONF_WIFI_POWER_ID): cv.declare_id(WifiPower),
-            cv.Optional(CONF_CONNECTION, default=WIFI): cv.one_of(WIFI, USB, lower=True),
+            cv.Optional(CONF_CONNECTION, default=WIFI): cv.one_of(WIFI, USB, ETHERNET, lower=True),
             cv.Optional(CONF_NAME): _name,
             cv.Optional(CONF_BACKUP_KEY): cv.sensitive(_backup_key),
             cv.Exclusive(CONF_LED_PIN, "led"): pins.gpio_output_pin_schema,
@@ -159,7 +165,11 @@ def _final_validate(config: ConfigType) -> ConfigType:
     if config[CONF_CONNECTION] == USB:
         _validate_usb(config, full_config)
     else:
-        _validate_wifi(config, full_config)
+        if config[CONF_CONNECTION] == ETHERNET:
+            _validate_ethernet(full_config)
+        else:
+            _validate_wifi(config, full_config)
+        _validate_mqtt(config, full_config)
 
     size = full_config[ESPNOW_DOMAIN][CONF_MAX_PAYLOAD_SIZE]
     if size < MAX_FRAME_SIZE:
@@ -171,29 +181,51 @@ def _final_validate(config: ConfigType) -> ConfigType:
 
 
 def _validate_usb(config: ConfigType, full_config: ConfigType) -> None:
-    for component in (CONF_WIFI, CONF_MQTT):
+    for component in (CONF_WIFI, CONF_ETHERNET, CONF_MQTT):
         if component in full_config:
             raise cv.Invalid(
                 f"A bridge with '{CONF_CONNECTION}: {USB}' works without '{component}:', so remove that. "
                 "The computer at the other end of the cable has the MQTT connection."
             )
     if config[CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT]:
-        raise cv.Invalid(f"'{CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT}' is for a bridge on Wi-Fi")
+        raise cv.Invalid(f"'{CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT}' needs a bridge with 'mqtt:'")
     if serial_hardware_uart() is None:
         raise cv.Invalid(
             f"'{CONF_CONNECTION}: {USB}' uses the port of the log, so it needs 'logger:' with a baud rate above 0"
         )
 
 
+def _validate_ethernet(full_config: ConfigType) -> None:
+    if CONF_ETHERNET not in full_config:
+        raise cv.Invalid(f"'{CONF_CONNECTION}: {ETHERNET}' needs '{CONF_ETHERNET}:', with the pins of your board")
+    if CONF_WIFI in full_config:
+        raise cv.Invalid(
+            f"A bridge with '{CONF_CONNECTION}: {ETHERNET}' works without '{CONF_WIFI}:', so remove that. "
+            "The router would choose the channel of the radio again."
+        )
+
+
 def _validate_wifi(config: ConfigType, full_config: ConfigType) -> None:
-    for component in (CONF_WIFI, CONF_MQTT):
-        if component not in full_config:
-            raise cv.Invalid(f"espnow2mqtt needs '{component}:', unless it has '{CONF_CONNECTION}: {USB}'")
+    if CONF_WIFI not in full_config:
+        raise cv.Invalid(
+            f"espnow2mqtt needs '{CONF_WIFI}:', unless it has '{CONF_CONNECTION}: {USB}' "
+            f"or '{CONF_CONNECTION}: {ETHERNET}'"
+        )
     if config[CONF_CHOOSE_CHANNEL]:
         raise cv.Invalid(
-            f"'{CONF_CHOOSE_CHANNEL}' is for a bridge with '{CONF_CONNECTION}: {USB}'. "
-            "On Wi-Fi, the bridge uses the channel of the router."
+            f"'{CONF_CHOOSE_CHANNEL}' is for a bridge with '{CONF_CONNECTION}: {USB}' "
+            f"or '{CONF_CONNECTION}: {ETHERNET}'. On Wi-Fi, the bridge uses the channel of the router."
         )
+    if (mode := full_config[CONF_WIFI][CONF_POWER_SAVE_MODE]) != "NONE":
+        raise cv.Invalid(
+            f"espnow2mqtt needs 'power_save_mode: none' under 'wifi', but it is {str(mode).lower()}. "
+            "Wi-Fi power save turns the radio off between beacons, which drops ESP-NOW packets."
+        )
+
+
+def _validate_mqtt(config: ConfigType, full_config: ConfigType) -> None:
+    if CONF_MQTT not in full_config:
+        raise cv.Invalid(f"espnow2mqtt needs '{CONF_MQTT}:', unless it has '{CONF_CONNECTION}: {USB}'")
 
     for key, reason in (
         (
@@ -224,12 +256,6 @@ def _validate_wifi(config: ConfigType, full_config: ConfigType) -> None:
                 "or the password would cross the network in the clear."
             )
 
-    if (mode := full_config[CONF_WIFI][CONF_POWER_SAVE_MODE]) != "NONE":
-        raise cv.Invalid(
-            f"espnow2mqtt needs 'power_save_mode: none' under 'wifi', but it is {str(mode).lower()}. "
-            "Wi-Fi power save turns the radio off between beacons, which drops ESP-NOW packets."
-        )
-
 
 FINAL_VALIDATE_SCHEMA = _final_validate
 
@@ -245,6 +271,7 @@ async def to_code(config: ConfigType) -> None:
     add_idf_sdkconfig_option("CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED", True)
 
     is_usb = config[CONF_CONNECTION] == USB
+    has_wifi = config[CONF_CONNECTION] == WIFI
     connection = cg.new_Pvariable(config[CONF_USB_CONNECTION_ID if is_usb else CONF_MQTT_CONNECTION_ID])
 
     if not is_usb:
@@ -260,7 +287,7 @@ async def to_code(config: ConfigType) -> None:
     await cg.register_component(antenna, {})
 
     # An output_power in the YAML is final
-    if not is_usb and CORE.config[CONF_WIFI].get(CONF_OUTPUT_POWER) is None:
+    if has_wifi and CORE.config[CONF_WIFI].get(CONF_OUTPUT_POWER) is None:
         await cg.register_component(cg.new_Pvariable(config[CONF_WIFI_POWER_ID]), {})
 
     var = cg.new_Pvariable(config[CONF_ID])
@@ -269,14 +296,23 @@ async def to_code(config: ConfigType) -> None:
     cg.add(var.set_antenna(antenna))
     await cg.register_component(var, config)
     await cg.register_parented(var, config[CONF_ESPNOW_ID])
+    if not has_wifi:
+        cg.add_define("USE_ESPNOW2MQTT_OWN_CHANNEL")
+        channel = cg.new_Pvariable(config[CONF_OWN_CHANNEL_ID])
+        await cg.register_component(channel, {})
+        await cg.register_parented(channel, config[CONF_ESPNOW_ID])
+        cg.add(channel.set_bridge(var))
+        cg.add(connection.set_channel(channel))
+        if config[CONF_CHOOSE_CHANNEL]:
+            cg.add(channel.set_choose())
+    if config[CONF_CONNECTION] == ETHERNET:
+        # Without a 'wifi:', ESPHome takes the radio out of the firmware
+        request_wifi()
     if is_usb:
         cg.add_define("USE_ESPNOW2MQTT_USB")
         request_console(USB_RECEIVE_BUFFER)
         await cg.register_component(connection, {})
-        await cg.register_parented(connection, config[CONF_ESPNOW_ID])
         cg.add(connection.set_bridge(var, name))
-        if config[CONF_CHOOSE_CHANNEL]:
-            cg.add(connection.set_choose_channel())
     if CONF_BACKUP_KEY in config:
         cg.add(var.set_config_backup_key(config[CONF_BACKUP_KEY]))
     if CONF_LED_PIN in config:
