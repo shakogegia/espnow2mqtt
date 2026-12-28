@@ -172,8 +172,10 @@ static void set_mireds(light::LightCall &call, const light::LightTraits &traits,
 
 void Espnow2MqttDevice::add(const char *key, light::LightState *light) {
   Entry entry{};
-  entry.describe = [key, light] {
+  entry.describe = [this, key, light] {
     e2m::Entity described = describe(e2m::EntityKind::Light, key, light);
+    if (this->flash_lights_)
+      described.hints |= e2m::kHintFlash;
     const light::LightTraits traits = light->get_traits();
     if (traits.supports_color_capability(ColorCapability::BRIGHTNESS)) {
       described.attributes.push_back({Attr::Brightness});
@@ -209,6 +211,8 @@ void Espnow2MqttDevice::add(const char *key, light::LightState *light) {
       call.set_effect(static_cast<uint32_t>(*effect));
     if (const auto seconds = wanted.get(Attr::Transition))
       call.set_transition_length(static_cast<uint32_t>(clamp(*seconds, 0.0f, 86400.0f) * 1000.0f));
+    if (const auto seconds = wanted.get(Attr::Flash))
+      call.set_flash_length(static_cast<uint32_t>(clamp(*seconds, 0.0f, 86400.0f) * 1000.0f));
     call.perform();
   };
   this->add_with_attributes_(light, std::move(entry), [light] { return values_of(light); });

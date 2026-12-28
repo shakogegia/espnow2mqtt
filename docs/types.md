@@ -57,6 +57,30 @@ These settings of ESPHome's entities work, too:
 
 In Arduino, add `.hints` to the entity, such as `.hints = kHintPassword`. The others are `kHintDisabled`, `kHintBox`, `kHintSlider` and `kHintAssumed`.
 
+## Let a light flash {#flash}
+
+An automation can let a light flash, such as when somebody is at the door. The light then goes back to what it did before:
+
+```yaml
+action: light.turn_on
+target:
+  entity_id: light.hall
+data:
+  flash: short
+  rgb_color: [255, 0, 0]
+```
+
+`short` takes 2 seconds, and `long` takes 10. For this, add a line to the device:
+
+```yaml
+espnow2mqtt_device:
+  flash_lights: true
+```
+
+**Update the bridge first**, because one before 0.32.0 refuses the whole device then. It needs 0.35.0 for the flash. Without the line, the light turns on and stays on.
+
+In Arduino, add `.hints = kHintFlash` to the light. Your code gets the seconds as `Attr::Flash`, and has to go back by itself.
+
 ## Alarm panels
 
 An alarm panel is an `alarm_control_panel` in ESPHome, such as the one of the platform `template`:

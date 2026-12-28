@@ -53,6 +53,7 @@ enum class Attr : uint8_t {
   Duration = 27,    // in seconds, after which it is off again. Only in commands
   TargetHumidity = 28,  // in percent
   Task = 29,        // an index into its options, which are what a robot can do. Only in commands
+  Flash = 30,       // for how many seconds, and then as before. Only in commands
 };
 
 constexpr float kNoOption = -1;

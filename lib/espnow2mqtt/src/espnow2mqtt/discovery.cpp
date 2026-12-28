@@ -268,6 +268,8 @@ struct AttributeWriter {
       add("red", "color={{ '%02x%02x%02x' % (red, green, blue) }}");
     }
     if (listed(Attr::Transition)) add("transition", "transition={{ transition }}");
+    // Home Assistant says only short or long. These are the times of ESPHome's own integration
+    if (entity.hints & kHintFlash) add("flash", "flash={{ 10 if flash == 'long' else 2 }}");
     if (const AttrSpec* effect = find_spec(entity, Attr::Effect)) {
       c.string("effect_template", "{{ value_json.get('effect', '') }}")
           .raw("effect_list", string_array(effect->options));
@@ -1102,7 +1104,9 @@ std::optional<float> parse_number(std::string_view text) {
 std::optional<float> parse_attribute(const Entity& entity, const AttrRule& rule,
                                      std::string_view text) {
   const AttrSpec* spec = find_spec(entity, rule.attr);
-  if (!spec || !rule.in_command) return std::nullopt;
+  // Its hint says that a light has this one
+  const bool can_flash = rule.attr == Attr::Flash && (entity.hints & kHintFlash);
+  if ((!spec && !can_flash) || !rule.in_command) return std::nullopt;
   if (rule.type == AttrType::Flag) {
     if (text != "ON" && text != "OFF") return std::nullopt;
     return text == "ON" ? 1.0f : 0.0f;

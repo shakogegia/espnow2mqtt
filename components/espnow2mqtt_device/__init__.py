@@ -58,6 +58,7 @@ from .const import (
     CONF_BUILD,
     CONF_CAMERAS,
     CONF_DEEP_SLEEP_ID,
+    CONF_FLASH_LIGHTS,
     CONF_HUMIDIFIERS,
     CONF_INFRARED,
     CONF_LAWN_MOWERS,
@@ -231,6 +232,7 @@ CONFIG_SCHEMA = cv.All(
                 for name, schema in OWN_ENTITY_LISTS.items()
             },
             cv.Optional(CONF_RELAY, default=False): cv.boolean,
+            cv.Optional(CONF_FLASH_LIGHTS, default=False): cv.boolean,
             cv.Optional(CONF_RELAY_SWITCH): cv.use_id(switch.Switch),
             cv.Optional(CONF_UPDATES): cv.All(UPDATES_SCHEMA, _accept_risk),
             cv.Optional(CONF_WATCH, default=[]): cv.ensure_list(WATCH_SCHEMA),
@@ -327,6 +329,8 @@ async def to_code(config: ConfigType) -> None:
 
     if config[CONF_RELAY]:
         cg.add(var.set_relay(True))
+    if config[CONF_FLASH_LIGHTS]:
+        cg.add(var.set_flash_lights(True))
     if CONF_RELAY_SWITCH in config:
         cg.add(var.set_relay_switch(await cg.get_variable(config[CONF_RELAY_SWITCH])))
 

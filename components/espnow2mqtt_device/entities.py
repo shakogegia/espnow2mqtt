@@ -40,7 +40,9 @@ from esphome.types import ConfigType
 
 from .const import (
     CHOICES,
+    CONF_FLASH_LIGHTS,
     CONF_INFRARED,
+    CONF_LIGHTS,
     CONF_LIVE_LOG,
     CONF_OPTIONAL,
     CONF_PRESENCE,
@@ -345,6 +347,7 @@ def _description_size(config: ConfigType, full_config: ConfigType) -> int:
             entity.get(CONF_DISABLED_BY_DEFAULT)
             or str(entity.get(CONF_MODE)) in HINTS.get(name, ())
             or (name == CONF_SWITCHES and entity.get(CONF_ASSUMED_STATE))
+            or (name == CONF_LIGHTS and config[CONF_FLASH_LIGHTS])
         )
     for action in config[CONF_ACTIONS]:
         # The name of an action is its key

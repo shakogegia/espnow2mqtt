@@ -586,11 +586,19 @@ class Esp8266(unittest.TestCase):
 
 class Relay(unittest.TestCase):
     def test_is_generated(self):
-        code, output, main = esphome(
-            ["compile", "--only-generate"], BASE + "espnow2mqtt_device: {id: bridge, relay: true}"
-        )
+        config = "espnow2mqtt_device: {id: bridge, relay: true}"
+        code, output, main = esphome(["compile", "--only-generate"], BASE + config)
         self.assertEqual(code, 0, output)
         self.assertIn("bridge->set_relay(true);", main)
+        self.assertNotIn("set_flash_lights", main)  # older bridges refuse what it does
+
+
+class FlashingLights(unittest.TestCase):
+    def test_is_generated(self):
+        config = "espnow2mqtt_device: {id: bridge, flash_lights: true}"
+        code, output, main = esphome(["compile", "--only-generate"], BASE + config)
+        self.assertEqual(code, 0, output)
+        self.assertIn("bridge->set_flash_lights(true);", main)
 
 
 class Warnings(unittest.TestCase):

@@ -46,6 +46,7 @@ constexpr AttrRule kRules[] = {
     {EntityKind::Light, Attr::Color, "color", AttrType::Integer, true, true, kMaxColor},
     {EntityKind::Light, Attr::Effect, "effect", AttrType::Option, true, true},
     {EntityKind::Light, Attr::Transition, "transition", AttrType::Decimal, false, true},
+    {EntityKind::Light, Attr::Flash, "flash", AttrType::Integer, false, true, kMaxDuration},
 
     {EntityKind::Cover, Attr::Position, "position", AttrType::Integer, true, true, 100},
     {EntityKind::Cover, Attr::Tilt, "tilt", AttrType::Integer, true, true, 100},
@@ -248,6 +249,8 @@ Result<void> check_attributes(const Entity& entity) {
   for (const AttrSpec& spec : entity.attributes) {
     const AttrRule* rule = find_rule(entity.kind, spec.attr);
     if (!rule || find_spec(entity, spec.attr) != &spec) return Error::BadAttribute;
+    // An older bridge refuses it here, so a hint says it
+    if (spec.attr == Attr::Flash) return Error::BadAttribute;
     if (rule->type == AttrType::Option) {
       if (spec.options.empty()) return Error::MissingOptions;
       if (spec.options.size() > 255) return Error::TooLarge;
@@ -287,6 +290,9 @@ void update_command(EntityKind kind, Attributes& command, const Attributes& newe
   if (kind == EntityKind::WaterHeater && newer.has(Attr::On)) command.remove(Attr::Mode);
   if (kind == EntityKind::WaterHeater && newer.has(Attr::Mode)) command.remove(Attr::On);
   if (newer.has(Attr::Position) || newer.has(Attr::Tilt)) command.remove(Attr::Motion);
+  // After a flash, the light forgets what came with it. So what it should stay at wins
+  if (newer.has(Attr::Flash) && !command.items().empty() && !command.has(Attr::Flash)) return;
+  if (!newer.has(Attr::Flash) && command.has(Attr::Flash)) command = {};
   update(command, newer);
 }
 

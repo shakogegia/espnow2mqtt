@@ -303,6 +303,7 @@ int main(int argc, char** argv) {
   hint(EntityKind::Number, "box", kHintBox);
   hint(EntityKind::Number, "slider", kHintSlider);
   hint(EntityKind::Switch, "blind", kHintAssumed);
+  hint(EntityKind::Light, "lamp", kHintFlash);
   print("hints", device_discovery(kHints, kBridge, hints));
   print("hints", kHints, Reachable::Unknown);
   Description updating = all;

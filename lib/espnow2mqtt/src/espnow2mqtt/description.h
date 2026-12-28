@@ -84,6 +84,7 @@ inline constexpr uint8_t kHintDisabled = 1 << 1;  // the user has to enable the 
 inline constexpr uint8_t kHintBox = 1 << 2;       // of a Number: a field to type in
 inline constexpr uint8_t kHintSlider = 1 << 3;    // of a Number
 inline constexpr uint8_t kHintAssumed = 1 << 4;   // of a Switch: it can't know its state for sure
+inline constexpr uint8_t kHintFlash = 1 << 5;     // of a Light: it obeys Attr::Flash
 
 struct Entity {
   uint8_t id = 0;
