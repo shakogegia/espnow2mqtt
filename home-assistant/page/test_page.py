@@ -1378,7 +1378,7 @@ def test_the_led_of_the_bridge(page):
             return shown;
         }"""
     )
-    assert without is None
+    assert "LED" not in without
     assert "Not set up" in setting
     dialog = page.get_by_role("dialog")
     dialog.get_by_label("Pin (").fill("9")
