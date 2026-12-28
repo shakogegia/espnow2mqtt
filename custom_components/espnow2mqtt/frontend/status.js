@@ -190,6 +190,13 @@ export const Status = (Base) => class extends Base {
       ];
       problems.push({ symbol: "clock-alert-outline", tone: "warn", text: texts.filter(Boolean).join(" ") });
     }
+    if (!isQuiet && device.problem) {
+      problems.push({
+        symbol: "shape-outline",
+        tone: "bad",
+        text: `The bridge can't use what this device sends, because ${device.problem}.`,
+      });
+    }
     if (!isQuiet && device.connection && device.choice_failed) {
       const isDirect = device.connection === DIRECT;
       const way = isDirect ? "without a relay" : this._connectionText(device).replace("Through", "through");

@@ -1365,6 +1365,8 @@ The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted 
 
 `"is_relay":true` is there if the device itself is a relay, as far as the bridge knows: it has passed on a packet since its last start, or its last `Hello` said that it can pass on [long frames](#relays-and-updates). `"choice_failed":true` is there while the device can't use the [connection](#connections) that somebody chose for it.
 
+`"problem":"it is too large"` is there while the bridge refuses the [description](#description-validation) that a paired device has now, with the reason for a person. Home Assistant goes on with the entities from before, and they get no values. The bridge sends the message right when that begins or ends, also within the 60 seconds. Bridges up to 0.35.0 only write it to their log.
+
 `"awake":true` is there if the device said `listening` in its last [Hello](#hello). Such a device talks to the bridge at least every 60 seconds, so somebody who doesn't hear from it for longer knows that it is gone. After a restart of the bridge, it is missing until the device's next `Hello`.
 
 `"awake_ms":420,"wakes_every_s":600` is there for a device that sleeps, if it said type 4 in the extras of a [Hello](#hello). It was awake for 420 ms each time on average, and woke every 600 seconds. Both are about the wakes since it said so before. `wakes_every_s` is missing until the bridge has heard it twice. The bridge sends the message right after such a `Hello`, also within the 60 seconds.
