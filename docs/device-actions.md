@@ -151,7 +151,7 @@ on_press:
 - A template can't say what the action is for. `entity_id` has its own line, and it takes a lambda.
 - The templates and the variables count toward the 200 bytes of the data.
 - If a template fails, the action doesn't run, and the page of the device says that it failed. The log of Home Assistant has the reason.
-- It needs the ESP-NOW integration with version 0.36.0 or newer, and any bridge that passes on actions can do it. The blueprint below fills in no templates.
+- It needs the ESP-NOW integration with version 0.37.0 or newer, and any bridge that passes on actions can do it. The blueprint below fills in no templates.
 - For a new device, a lambda under `data` does the same without a template.
 
 ## Actions and states without the integration {#without-the-integration}
