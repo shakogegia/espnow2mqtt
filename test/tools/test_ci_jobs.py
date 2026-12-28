@@ -122,7 +122,7 @@ class Jobs(unittest.TestCase):
             self.assertEqual(len(builds([file])), 15)
         # The Makefile can break any job, but a branch still builds one chip
         self.assertIn("test-enclosure", targets(ci_jobs.TESTS, ["Makefile"]))
-        self.assertEqual(len(builds(["Makefile"])), 7)
+        self.assertEqual(len(builds(["Makefile"])), 8)
 
     def test_the_key_of_a_cache_changes_with_what_it_holds(self):
         self.assertRegex(ci_jobs.venv_key("esphome"), r"^esphome-[0-9a-f]{16}$")
