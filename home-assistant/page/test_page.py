@@ -822,6 +822,41 @@ def test_it_says_when_home_assistant_finds_no_devices(page, home):
     expect(alert).to_be_hidden()
 
 
+def test_without_the_broker_it_leads_to_mqtt_and_not_to_a_new_bridge(page):
+    with_data(
+        page,
+        f"""(data) => {{
+            const gone = {{ online: false, since: '{LONG_AGO}', offline_since: null }};
+            Object.assign(data.bridges[0], gone);
+            return Object.assign(data, {{ mqtt_connected: false }});
+        }}""",
+    )
+    bridge_card = card(page, "ESP-NOW Bridge")
+    expect(bridge_card).to_contain_text("Waiting for MQTT")
+    expect(bridge_card.get_by_role("button", name="Replace")).to_have_count(0)
+    expect(bridge_card).not_to_contain_text("Offline")
+    open_device(page, "Mailbox")
+    alert = page.get_by_role("alert")
+    expect(alert).to_have_count(1)
+    alert.get_by_role("link", name="the MQTT integration").click()
+    expect(page).to_have_url(re.compile("/config/integrations/integration/mqtt$"))
+
+
+def test_the_keyboard_goes_on_where_it_was(page):
+    settings = card(page, "ESP-NOW Bridge").get_by_role("button", name="Settings")
+    settings.focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("dialog")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(settings).to_be_focused()
+    # A new page starts at its title, and the list at the device that was open
+    device_row(page, "Mailbox").focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("heading", name="Mailbox", level=1)).to_be_focused()
+    page.go_back()
+    expect(device_row(page, "Mailbox")).to_be_focused()
+
+
 def test_a_battery_that_only_says_if_it_is_low(page, lamps):
     problems = card(page, "Needs attention").get_by_role("listitem")
     lamps()
@@ -1584,6 +1619,8 @@ def test_without_the_bridge_nothing_pairs_and_a_device_only_leaves_home_assistan
     try:
         expect(card(page, "ESP-NOW Bridge")).to_contain_text("may only be restarting")
         expect(page.get_by_role("button", name="Pair new device")).to_be_disabled()
+        open_device(page, "Hall button")
+        page.get_by_role("alert").get_by_role("link", name="What to do").click()
         open_device(page, "Hall button")
         page.get_by_role("button", name="Forget device").click()
         dialog = page.get_by_role("dialog")

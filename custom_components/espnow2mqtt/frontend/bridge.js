@@ -57,9 +57,12 @@ export const Bridge = (Base) => class extends Base {
     ].filter(([, value]) => value || value === 0);
     const left = this._secondsLeft(bridge);
     const restarts = this._restartsWithUpdate(bridge) || this._isShortBreak(bridge);
-    const tone = bridge.online ? "good" : restarts ? "idle" : "bad";
+    // Without the broker, nobody knows how the bridge is, and a new one wouldn't help
+    const unknown = !this._data.mqtt_connected;
+    const tone = bridge.online ? "good" : unknown || restarts ? "idle" : "bad";
     const since = bridge.offline_since && (this._now - Date.parse(bridge.offline_since)) / 1000;
-    const gone = since > 0 && !restarts ? duration(since) : "";
+    const gone = since > 0 && !restarts ? ` for ${duration(since)}` : "";
+    const status = bridge.online ? "Online" : unknown ? "Waiting for MQTT" : `Offline${gone}`;
     return html`<section class="card bridge">
       <div class="heading">
         <span class="badge ${tone}">${icon("access-point")}</span>
@@ -67,7 +70,7 @@ export const Bridge = (Base) => class extends Base {
           <h2>${this._bridgeName(bridge)}</h2>
           <p class="status">
             <span class="dot ${tone}"></span>
-            ${bridge.online ? "Online" : `Offline${gone ? ` for ${gone}` : ""}`}
+            ${status}
           </p>
         </div>
         ${bridge.online && this.hass.states[bridge.update_entity] && !this._bridgeUpdate(bridge)?.running
@@ -87,7 +90,7 @@ export const Bridge = (Base) => class extends Base {
           : nothing}
       </div>
       ${this._renderBridgeUpdate(bridge)}
-      ${bridge.online || this._restartsWithUpdate(bridge)
+      ${bridge.online || unknown || this._restartsWithUpdate(bridge)
         ? nothing
         : this._renderOffline(bridge, count)}
       ${this._renderBackup(bridge, count)}

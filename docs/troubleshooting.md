@@ -32,6 +32,15 @@ The bridge's log is in Home Assistant's own log, if you turn on **Enable debug l
 
 This can happen after you change a bridge from Wi-Fi to USB or a network cable, or change its channel. Give the devices a few minutes to find it. If they don't, [change the bridge's channel](bridge.md#its-wi-fi-channel) to the one that the page suggests, and wait again. Not every channel works equally well in every place. You don't have to restart or pair anything.
 
+## Everything is unavailable at once {#no-broker}
+
+If the **ESP-NOW** page says that Home Assistant is not connected to the MQTT broker, the bridge and the devices are fine. Nothing gets through until the broker is back.
+
+- Check that the broker runs. If it is the Mosquitto app of Home Assistant, open it in the settings and start it.
+- Check the address and the login in Home Assistant's MQTT integration.
+
+After a restart of the broker, the bridge connects again by itself. You don't have to restart or pair anything.
+
 ## The bridge is offline after a change of the MQTT login or address {#mqtt-login}
 
 The bridge has its own copy of the login and the address of your MQTT broker. The address changes, for example, when you [move Home Assistant to another computer](backup.md#move-home-assistant). On the **ESP-NOW** page, its card says that it can't connect to MQTT. Press **Connect** there, and it gets both from Home Assistant. A bridge that you built in ESPHome has them in ESPHome's secrets.
