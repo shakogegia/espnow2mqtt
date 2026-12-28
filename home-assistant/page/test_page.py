@@ -2148,7 +2148,7 @@ def test_the_page_checks_the_signal_as_often_as_you_choose(page):
     expect(choice).to_have_value("1")
     assert panel.evaluate("(panel) => panel._dialog.perSecond") == 1
 
-    panel.evaluate("(panel) => { window.library = '0.36.0'; panel.again(); }")
+    panel.evaluate("(panel) => { window.library = '0.37.0'; panel.again(); }")
     expect(choice).to_be_disabled()
     expect(choice).to_have_value("1")
     expect(dialog).to_contain_text("To answer twice a second, the device needs")

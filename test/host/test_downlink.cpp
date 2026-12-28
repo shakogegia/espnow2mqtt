@@ -592,7 +592,7 @@ TEST(the_bridge_asks_a_device_again_and_again_while_somebody_looks_for_a_place) 
   CHECK(lamp.command(kPlaceKey, "PRESS").refused == Error::BadValue);
 }
 
-// Up to 0.36.0, a device says at most one Hello in a second
+// Up to 0.37.0, a device says at most one Hello in a second
 TEST(an_older_device_misses_no_answer_while_somebody_looks_for_a_place) {
   Lamp lamp;
   lamp.say(kListening);
