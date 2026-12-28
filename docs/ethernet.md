@@ -35,7 +35,7 @@ You need [what every setup needs](start.md#what-you-need), with MQTT in Home Ass
 
 <!--@include: ./parts/add-wifi.md-->
 
-If you want to [change the channel](bridge.md#its-wi-fi-channel) of the bridge from the **ESP-NOW** page, add the board under **ESPHome** too, with the key from step 1. Otherwise, select **Ignore** there. Your devices come [through MQTT](integration.md#mqtt-or-esphome) in both cases.
+The same board is also listed under **ESPHome**. Add it there too, with the key from step 1. Home Assistant then keeps a [backup](backup.md) of your devices, and you can [change the channel](bridge.md#its-wi-fi-channel) of the bridge from the **ESP-NOW** page. The devices themselves come [through MQTT](integration.md#mqtt-or-esphome).
 
 ## The lines for your board {#boards}
 
@@ -108,7 +108,7 @@ The board also needs an antenna that reaches your devices, because it still talk
 
 If your board has a network socket and is your bridge already, install the new config without erasing the board. It keeps its devices, and stays on the channel that it had.
 
-With a new board, [replace the bridge](backup.md#replace-a-broken-bridge). You don't pair your devices again.
+With a new board, press **Replace** on the card of your bridge on the **ESP-NOW** page, and follow [the steps](backup.md#replace-a-broken-bridge). The new board gets your devices from the backup, and you don't pair them again.
 
 ## What's next
 
