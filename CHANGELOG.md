@@ -6,6 +6,24 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-28
+
+One bridge holds up to 64 devices, in place of 32. And the card of a device has a button **Settings**, as the bridge has one, with its connection and **Replace** in a window.
+
+Update the Home Assistant integration first, and then the bridge if you want more than 32 devices. Your devices need no update.
+
+This has passed all automatic tests. We tried 64 devices only in a simulation, and not with real boards.
+
+### Changed
+
+- One bridge holds up to 64 devices, in place of 32, if its chip has enough free memory for them. [The guide](https://shakogegia.github.io/espnow2mqtt/boards#limits-of-one-bridge) says how much they need ([#383](https://github.com/shakogegia/espnow2mqtt/issues/383)).
+- The bridge keeps a bit more memory free before it refuses a new device.
+- The card of a device has the button **Settings**, as the bridge has one. Its window has the connection and **Replace**, which were buttons on the card.
+
+### Fixed
+
+- The ESP-NOW page sorts devices with numbers in their names in the right order, so that "Sensor 2" comes before "Sensor 10".
+
 ## [0.39.0] - 2026-12-28
 
 The windows of the ESP-NOW page are wider, and the names of buttons stay on one line. The bridge's card has a button **Settings**, and the buttons for a device say what they do. The [config converter](https://shakogegia.github.io/espnow2mqtt/convert) understands more configs, and asks for a pairing code when a device opens a door.
@@ -1076,7 +1094,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.39.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.40.0...HEAD
+[0.40.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.36.0...v0.37.0
