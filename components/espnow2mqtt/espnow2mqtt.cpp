@@ -226,6 +226,7 @@ void Espnow2MqttComponent::setup() {
   this->bridge_.emplace(e2m::BridgeId(this->own_mac_, this->name_->get()), this->epoch_, millis_64(),
                         !this->name_->is_fixed());
   this->bridge_->can_send(WAYS);
+  this->bridge_->set_free_memory([] { return static_cast<size_t>(esp_get_free_heap_size()); });
   if (this->keys_lost_)
     this->bridge_->lost_all_keys();
   if (this->connection_->own_channel() != nullptr)

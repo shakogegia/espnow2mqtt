@@ -351,6 +351,7 @@ class DeviceSession {
   void be_forgotten(DeviceEffects& out);
   void stop_update();
   void continue_update();
+  uint32_t spread(uint64_t now, uint32_t most) const;
   void give_up(uint64_t now, DeviceEffects& out);
   void release();
 

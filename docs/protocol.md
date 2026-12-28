@@ -1300,7 +1300,7 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 |---|---|
 | `pairing_result` | `none`, `paired`, `refused`, `timeout`, or `cancelled` if someone turned pairing off first. A refusal stays when pairing ends without a device |
 | `pairing_device` | MAC address of the device in 12 hex digits, or empty |
-| `pairing_error` | Name of the error, such as `TooFarAway`, `TooManyDevices`, `AlreadyPaired`, `BadVersion`, `NeedsCode` or `TooManyTries`, or empty. Next to `paired`, it says why the entities can't be shown |
+| `pairing_error` | Name of the error, such as `TooFarAway`, `TooManyDevices`, `NoMemory`, `AlreadyPaired`, `BadVersion`, `NeedsCode` or `TooManyTries`, or empty. Next to `paired`, it says why the entities can't be shown |
 
 `pairing_code` is `set` or empty. The bridge never publishes or logs the code. The text entity needs this state topic, because Home Assistant would otherwise show and record the text that you typed. The bridge forgets the code when **Pair new devices** turns off.
 

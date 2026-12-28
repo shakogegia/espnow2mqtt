@@ -825,6 +825,14 @@ void DeviceSession::tune(uint8_t channel, bool low_power, DeviceEffects& out) {
   radio_low_ = low_power;
 }
 
+// After a power cut, all devices look for the bridge at the same time, and then they would also
+// try again at the same time.
+uint32_t DeviceSession::spread(uint64_t now, uint32_t most) const {
+  uint32_t mix = static_cast<uint32_t>(now) * 2654435761u;
+  for (const uint8_t byte : config_.mac) mix = (mix ^ byte) * 16777619u;
+  return (mix >> 8) % most;
+}
+
 void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
   // With fewer, the device was only too busy to send
   if (request_ && request_->sends >= kKnownChannelSends) connected_ = false;
@@ -856,7 +864,8 @@ void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
   heard_at_.reset();
   stalled_ = true;
   const bool hurries = unfinished_ && failed_searches_ == 1;
-  resume_at_ = now + (hurries ? kUpdateRetryMs : kFirstRetryMs << failed_searches_);
+  const uint32_t pause = hurries ? kUpdateRetryMs : kFirstRetryMs << failed_searches_;
+  resume_at_ = now + pause + spread(now, pause / 2);
   out.notice = Notice::GaveUp;
 }
 

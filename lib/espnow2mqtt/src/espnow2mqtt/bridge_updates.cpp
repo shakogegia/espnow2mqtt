@@ -66,8 +66,8 @@ Result<void> Bridge::install(const Mac& mac, Device& device, uint64_t now, Effec
 
 void Bridge::publish_update(const Mac& mac, const Device& device, Effects& out) {
   if (!device.stored || device.to_announce) return;  // announce() makes up for it
+  if (device.stored->product.empty()) return;
   const Description description = device.stored->decode();
-  if (description.product.empty()) return;
   UpdateStatus status;
   status.product = description.product;
   status.installed = version_text(without_library_version(description.sw_version), description.build);
@@ -125,7 +125,7 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
                    out);
         return {};
       }
-      auto product = products_.find(device.stored ? device.stored->decode().product : "");
+      auto product = products_.find(device.stored ? device.stored->product : "");
       if (product == products_.end() || !product->second) return {};
       end_download(out);
       const Manifest& manifest = *product->second;
@@ -475,10 +475,9 @@ void Bridge::on_new_manifest(const std::string& product, Effects& out) {
     end_download(out);
   }
   for (auto& [mac, device] : devices_) {
-    if (!device.stored || device.elsewhere) continue;
-    const Description description = device.stored->decode();
-    if (description.product != product) continue;
+    if (!device.stored || device.elsewhere || device.stored->product != product) continue;
     if (device.update.target != 0) {
+      const Description description = device.stored->decode();
       // The user wants the newest one.
       device.update.target =
           manifest && manifest->build > description.build ? manifest->build : 0;
@@ -491,7 +490,7 @@ void Bridge::on_new_manifest(const std::string& product, Effects& out) {
 void Bridge::follow_products(Effects& out) {
   std::set<std::string> used;
   for (const auto& [mac, device] : devices_) {
-    if (device.stored && !device.elsewhere) used.insert(device.stored->decode().product);
+    if (device.stored && !device.elsewhere) used.insert(device.stored->product);
   }
   used.erase("");
   for (const std::string& product : used) {
