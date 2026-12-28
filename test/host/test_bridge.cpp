@@ -704,6 +704,7 @@ TEST(bridge_claims_its_name_and_then_announces_one_device_per_tick) {
                                                        "espnow2mqtt/bridge/set/permit_join",
                                                        "espnow2mqtt/bridge/set/pairing_code",
                                                        "espnow2mqtt/bridge/set/try_link",
+                                                       "espnow2mqtt/bridge/move",
                                                        "espnow2mqtt/bridge/set/time",
                                                        "espnow2mqtt/bridge/links",
                                      "espnow2mqtt/bridge/connections"}));

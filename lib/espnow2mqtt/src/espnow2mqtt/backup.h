@@ -44,4 +44,30 @@ Result<Backup> open_backup(const BackupKey& key, std::string_view text);
 // that. Fails with OutOfCounters when the epochs are used up.
 Result<uint32_t> epoch_after_restore(uint32_t in_backup, uint32_t own, uint32_t random);
 
+// A new one for each device that a bridge takes over, so that nobody can use an old
+// Handover again.
+using Challenge = std::array<uint8_t, 8>;
+
+// What a bridge gives to another one for a device that moves there.
+struct Handover {
+  Challenge challenge{};  // of the bridge that gets it
+  uint32_t epoch = 0;     // the highest that the old bridge may use
+  Mac mac{};
+  Key key;
+  bool stays_awake = false;
+  Bytes settings;     // that wait for the device
+  Bytes description;  // empty if the device has not described itself
+};
+
+// Encrypted like a backup, but neither can be taken for the other.
+Result<std::string> seal_handover(const BackupKey& key, const Handover& handover);
+Result<Handover> open_handover(const BackupKey& key, std::string_view text);
+
+// The epoch with which a bridge begins to use the key of a device that moved to it. The old
+// bridge goes on with the key if it doesn't hear that the move worked, so the new one keeps a
+// distance that the old one can't close before it hears it. Each move back and forth needs
+// that much, so it is shorter than after a restore. Fails with OutOfCounters when the epochs
+// are used up.
+Result<uint32_t> epoch_after_handover(uint32_t of_old_bridge, uint32_t own, uint32_t random);
+
 }  // namespace e2m

@@ -33,7 +33,6 @@ constexpr uint64_t kPromptCommandLifetimeMs = 60 * 1000;
 constexpr size_t kSpareMemory = 28 * 1024;
 // How much more than its description a device needs for a moment, measured in a simulation
 constexpr size_t kAnnouncingTakes = 8;
-constexpr size_t kUsualDescription = 700;  // about 10 sensors
 constexpr uint32_t kPlaceLapsesMs = 20 * 1000;  // so that it ends when nobody looks any more
 // Without an answer after this long, the question counts as lost. Older firmware says at most one
 // Hello in a second, so its answer can take that long.
@@ -313,6 +312,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   if (from_candidate) packet = open(candidate_->key, frame);
   if (!packet) {
     const Error reason = packet.error();
+    if (hear_moved(mac, frame, now, out)) return Error::UnknownDevice;
     auto forgotten = forgotten_.find(mac);
     if (forgotten == forgotten_.end()) return reason;
     packet = open(forgotten->second, frame);
@@ -324,6 +324,8 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
                              encode(ack), radio.source, out);
     return sent ? Error::UnknownDevice : sent;
   }
+  // What this bridge used now, the next one would get once more
+  if (!from_candidate && is_silent_for(device->key)) return Error::Busy;
   const Header& header = packet->header;
   Incoming incoming(*packet, device);
   if (offline && !works_offline(*device, incoming)) {
@@ -332,7 +334,8 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     return put_off(device->key, header, radio, out);
   }
 
-  if (header.peer_epoch < oldest_epoch_ || header.peer_epoch > epoch_) {
+  const uint32_t oldest = std::max(oldest_epoch_, device && !from_candidate ? device->first_epoch : 0);
+  if (header.peer_epoch < oldest || header.peer_epoch > epoch_) {
     return ask_again(from_candidate ? candidate_->key : device->key, header, radio, now, out);
   }
   if (from_candidate) {
@@ -866,6 +869,7 @@ Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to,
 
 Result<void> Bridge::send(PacketType type, const Key& key, uint32_t device_epoch,
                           uint16_t desc_hash, ByteView payload, const Mac& to, Effects& out) {
+  if (is_silent_for(key)) return Error::Busy;
   Result<Seq> seq = seq_.next();
   if (!seq) return seq.error();
   const Header header{type, own_.mac, *seq, device_epoch, desc_hash, kTtl};
@@ -952,6 +956,8 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     on_links(payload, out);
   } else if (own == kTryLinkPart) {
     try_link(payload, now, out);
+  } else if (own == kMovePart) {
+    on_move(payload, now, out);
   } else if (own == kBackupPart) {
     read_backup(payload, out);
   } else if (std::optional<FirmwareTopic> firmware = parse_firmware_topic(topic)) {
@@ -983,6 +989,10 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
     return {};
   }
   Device& device = found->second;
+  if (target.key == kMoveKey) {
+    move(target.device, device, payload, now, out);
+    return {};
+  }
   if (!device.stored) return Error::UnknownEntity;
   if (target.key == kUpdateKey) {
     return payload == "INSTALL" ? install(target.device, device, now, out) : Error::BadValue;
@@ -1190,6 +1200,7 @@ void Bridge::tell_heard(const Mac& mac, Device& device, Effects& out) {
 bool Bridge::is_silent(const Device& device, uint64_t listens_since, uint64_t now) {
   const uint32_t gone_after = device.stays_awake ? kGoneAfterMs : device.expires_after_ms;
   if (gone_after == 0) return false;  // it can be silent for months, and still work
+  listens_since = std::max(listens_since, device.joined_at);
   const uint64_t since =
       device.contact ? std::max(listens_since, device.contact->at) : listens_since;
   return now - since >= gone_after;
@@ -1295,6 +1306,7 @@ Effects Bridge::tick(uint64_t now) {
   }
   if (download_ && now - download_->used_at >= kDownloadLapsesMs) end_download(out);
   tick_link(now, out);
+  continue_move(now, out);
   set_back(now, out);
   if (!connected()) return out;
   find_absent(now, out);
@@ -1449,6 +1461,8 @@ void Bridge::refuse_pairing(const Mac& mac, Error reason, uint64_t now, Effects&
 // one arrives, to remove its entities from Home Assistant.
 Bridge::Device& Bridge::admit(const Mac& mac, Effects& out) {
   forgotten_.erase(mac);
+  moved_.erase(mac);
+  if (move_ && move_->mac == mac) move_.reset();  // it was for the old key
   if (devices_.count(mac) == 0) make_room(out);
   Device renewed;
   renewed.key = candidate_->key;

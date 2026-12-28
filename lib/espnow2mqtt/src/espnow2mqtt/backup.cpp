@@ -8,19 +8,24 @@
 namespace e2m {
 namespace {
 
-constexpr std::string_view kMark = "e2m-backup-1:";
+constexpr std::string_view kBackupMark = "e2m-backup-1:";
+constexpr std::string_view kHandoverMark = "e2m-move-1:";
 constexpr size_t kSaltSize = 16;
 constexpr size_t kMaxPlain = 4096;
 constexpr uint32_t kMinEpochJump = 0x1000000;
 constexpr uint32_t kRandomEpochs = 0xFFFFFF;
+constexpr uint32_t kMinHandoverJump = 0x100000;
+constexpr uint32_t kRandomHandoverEpochs = 0xFFFFF;
+constexpr size_t kMaxHandover = 2 * 4096 + 64;
 
 ByteView view(std::string_view s) {
   return ByteView(reinterpret_cast<const uint8_t*>(s.data()), s.size());
 }
 
-Result<Digest> derive(const BackupKey& key, std::string_view label, ByteView from) {
-  Writer w(kMark.size() + label.size() + 1 + from.size());
-  w.bytes(view(kMark));
+Result<Digest> derive(const BackupKey& key, std::string_view mark, std::string_view label,
+                      ByteView from) {
+  Writer w(mark.size() + label.size() + 1 + from.size());
+  w.bytes(view(mark));
   w.bytes(view(label));
   w.u8(0);
   w.bytes(from);
@@ -28,12 +33,34 @@ Result<Digest> derive(const BackupKey& key, std::string_view label, ByteView fro
 }
 
 // A key for this one content, so that the nonce can be zero.
-Result<Key> content_key(const BackupKey& key, ByteView salt) {
-  Result<Digest> digest = derive(key, "key", salt);
+Result<Key> content_key(const BackupKey& key, std::string_view mark, ByteView salt) {
+  Result<Digest> digest = derive(key, mark, "key", salt);
   if (!digest) return digest.error();
   Key out;
   std::copy_n(digest->begin(), out.bytes.size(), out.bytes.begin());
   return out;
+}
+
+Result<std::string> seal_text(const BackupKey& key, std::string_view mark, ByteView plain) {
+  Result<Digest> digest = derive(key, mark, "salt", plain);
+  if (!digest) return digest.error();
+  Bytes out(digest->begin(), digest->begin() + kSaltSize);
+  Result<Key> once = content_key(key, mark, out);
+  if (!once) return once.error();
+  Result<Bytes> sealed = ccm_seal(*once, Nonce{}, view(mark), plain);
+  if (!sealed) return sealed.error();
+  out.insert(out.end(), sealed->begin(), sealed->end());
+  return std::string(mark) + to_base64(out);
+}
+
+Result<Bytes> open_text(const BackupKey& key, std::string_view mark, std::string_view text) {
+  if (text.substr(0, mark.size()) != mark) return Error::BadMagic;
+  Result<Bytes> bytes = from_base64(text.substr(mark.size()));
+  if (!bytes) return bytes.error();
+  if (bytes->size() < kSaltSize + kTagSize) return Error::Truncated;
+  Result<Key> once = content_key(key, mark, ByteView(*bytes).first(kSaltSize));
+  if (!once) return once.error();
+  return ccm_open(*once, Nonce{}, view(mark), ByteView(*bytes).skip(kSaltSize));
 }
 
 }  // namespace
@@ -60,26 +87,11 @@ Result<std::string> seal_backup(const BackupKey& key, const Backup& backup) {
   Result<Bytes> plain = std::move(w).finish();
   if (!plain) return plain.error();
 
-  Result<Digest> digest = derive(key, "salt", *plain);
-  if (!digest) return digest.error();
-  Bytes out(digest->begin(), digest->begin() + kSaltSize);
-  Result<Key> once = content_key(key, out);
-  if (!once) return once.error();
-  Result<Bytes> sealed = ccm_seal(*once, Nonce{}, view(kMark), *plain);
-  if (!sealed) return sealed.error();
-  out.insert(out.end(), sealed->begin(), sealed->end());
-  return std::string(kMark) + to_base64(out);
+  return seal_text(key, kBackupMark, *plain);
 }
 
 Result<Backup> open_backup(const BackupKey& key, std::string_view text) {
-  if (text.substr(0, kMark.size()) != kMark) return Error::BadMagic;
-  Result<Bytes> bytes = from_base64(text.substr(kMark.size()));
-  if (!bytes) return bytes.error();
-  if (bytes->size() < kSaltSize + kTagSize) return Error::Truncated;
-  const ByteView salt = ByteView(*bytes).first(kSaltSize);
-  Result<Key> once = content_key(key, salt);
-  if (!once) return once.error();
-  Result<Bytes> plain = ccm_open(*once, Nonce{}, view(kMark), ByteView(*bytes).skip(kSaltSize));
+  Result<Bytes> plain = open_text(key, kBackupMark, text);
   if (!plain) return plain.error();
 
   Reader r(*plain);
@@ -103,6 +115,49 @@ Result<uint32_t> epoch_after_restore(uint32_t in_backup, uint32_t own, uint32_t 
   // The next boot adds 1.
   if (highest >= UINT32_MAX - 1 - jump) return Error::OutOfCounters;
   return highest + jump;
+}
+
+Result<std::string> seal_handover(const BackupKey& key, const Handover& handover) {
+  Writer w(kMaxHandover);
+  w.bytes(handover.challenge);
+  w.u32(handover.epoch);
+  w.bytes(handover.mac);
+  w.bytes(handover.key.bytes);
+  w.u8(handover.stays_awake);
+  w.u16(static_cast<uint16_t>(handover.settings.size()));
+  w.bytes(handover.settings);
+  w.bytes(handover.description);
+  Result<Bytes> plain = std::move(w).finish();
+  return plain ? seal_text(key, kHandoverMark, *plain) : plain.error();
+}
+
+Result<Handover> open_handover(const BackupKey& key, std::string_view text) {
+  Result<Bytes> plain = open_text(key, kHandoverMark, text);
+  if (!plain) return plain.error();
+  Reader r(*plain);
+  Handover handover;
+  handover.challenge = r.array<8>();
+  handover.epoch = r.u32();
+  handover.mac = r.array<6>();
+  handover.key.bytes = r.array<16>();
+  handover.stays_awake = r.u8() & 1;  // the other bits are for later versions
+  const ByteView settings = r.bytes(r.u16());
+  handover.settings.assign(settings.begin(), settings.end());
+  const ByteView description = r.rest();
+  handover.description.assign(description.begin(), description.end());
+  if (Result<void> status = r.finish(); !status) return status.error();
+  return handover;
+}
+
+Result<uint32_t> epoch_after_handover(uint32_t of_old_bridge, uint32_t own, uint32_t random) {
+  const uint32_t jump = kMinHandoverJump + (random & kRandomHandoverEpochs);
+  // Room for a restore of the backup after it
+  if (of_old_bridge >= UINT32_MAX - 2 * kMinEpochJump - kRandomEpochs - jump) {
+    return Error::OutOfCounters;
+  }
+  // Without a distance to the old bridge, the epochs that it reserves next would be the same
+  if (own >= of_old_bridge && own - of_old_bridge >= kMinHandoverJump) return own;
+  return of_old_bridge + jump;
 }
 
 }  // namespace e2m

@@ -471,7 +471,7 @@ void Espnow2MqttComponent::on_mqtt_disconnect() {
   // ESPHome would subscribe again before subscribe_() can clear a retained message, and the claim topic must come after
   // the topics of the devices
   for (const char *part : {e2m::kPermitJoinPart, e2m::kPairingCodePart, e2m::kLedPart, e2m::kLongRangePart,
-                           e2m::kLinksPart, e2m::kConnectionsPart, e2m::kClaimPart})
+                           e2m::kLinksPart, e2m::kConnectionsPart, e2m::kMovePart, e2m::kClaimPart})
     this->unsubscribe_(this->bridge_->id().topic(part));
   // The next one may take other topics. The bridge asks for them again when it announces the devices.
   if (this->connection_->is_cable()) {

@@ -55,6 +55,8 @@ inline constexpr char kTryLinkPart[] = "set/try_link";  // a line of the links
 inline constexpr char kLinkResultPart[] = "link_result";
 inline constexpr char kTimePart[] = "set/time";  // in seconds since 1970
 inline constexpr char kClaimPart[] = "claim";
+inline constexpr char kMovePart[] = "move";  // from another bridge, about a device that moves
+inline constexpr char kMoveResultPart[] = "move_result";
 
 // A bridge says this on its claim topic after a connect, so that two with one name
 // notice each other. Not retained, so whoever says it is there now.

@@ -20,6 +20,7 @@ inline constexpr char kForgetKey[] = "e2m_forget";
 // The firmware of a device that takes updates.
 inline constexpr char kUpdateKey[] = "e2m_update";
 inline constexpr char kPlaceKey[] = "e2m_place";
+inline constexpr char kMoveKey[] = "e2m_move";
 
 std::string mac_text(const Mac& mac);
 std::string device_id(const Mac& device);

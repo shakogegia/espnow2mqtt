@@ -1509,7 +1509,8 @@ Message health_message(const BridgeId& bridge, const BridgeHealth& health) {
       .raw("max_devices", std::to_string(kMaxDevices))
       .raw("max_links", std::to_string(kMaxLinks))
       .raw("links_version", std::to_string(kLinksVersion))
-      .raw("connections", "true");
+      .raw("connections", "true")
+      .raw("moves", "true");
   if (health.temperature) json.raw("temperature", std::to_string(*health.temperature));
   if (health.low_power) json.raw("low_power", "true");
   if (health.long_range) json.raw("long_range", *health.long_range ? "true" : "false");

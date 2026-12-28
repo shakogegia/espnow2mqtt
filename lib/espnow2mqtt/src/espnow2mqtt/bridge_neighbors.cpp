@@ -112,6 +112,7 @@ void Bridge::give_up_name(Effects& out) {
   out.unsubscribe.push_back(own_.topic(kPermitJoinPart));
   out.unsubscribe.push_back(own_.topic(kPairingCodePart));
   out.unsubscribe.push_back(own_.topic(kTryLinkPart));
+  out.unsubscribe.push_back(own_.topic(kMovePart));
   if (led_) out.unsubscribe.push_back(own_.topic(kLedPart));
   if (long_range_) out.unsubscribe.push_back(own_.topic(kLongRangePart));
 }
@@ -125,6 +126,7 @@ void Bridge::start_work(uint64_t now, Effects& out) {
     out.subscribe.push_back(own_.topic(kPermitJoinPart));
     out.subscribe.push_back(own_.topic(kPairingCodePart));
     out.subscribe.push_back(own_.topic(kTryLinkPart));
+    out.subscribe.push_back(own_.topic(kMovePart));
     if (led_) out.subscribe.push_back(own_.topic(kLedPart));
     if (long_range_) out.subscribe.push_back(own_.topic(kLongRangePart));
   }
@@ -214,13 +216,14 @@ void Bridge::on_owner(const Mac& mac, std::string_view text, Effects& out) {
     leave_device(mac, device, out);
     return;
   }
-  // The other bridge and this one share a backup. The epoch jumps when a bridge
-  // restores one, so the higher one is the replacement.
+  // The other bridge got the key from a backup or from this one. The epoch jumps for both, so
+  // the higher one is the bridge that has the device now.
   if (owner->epoch < epoch_ || (owner->epoch == epoch_ && owner->bridge > own_.mac)) {
     own_device(mac, device, out);
     return;
   }
   // Two bridges must never use one key, so this copy goes.
+  device_left(mac, device.key, device.replay.last(), out);
   leave_device(mac, device, out);
   drop_copy(mac, out);
 }
