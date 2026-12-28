@@ -56,10 +56,12 @@ binary_sensor:
             message: "Someone is at the {{ door }}"
           variables:
             door: return "front";
-      - homeassistant.action:
+      - espnow2mqtt_device.call:
           action: light.turn_on
-          data:
-            entity_id: light.hall, light.stairs
+          entity_id: light.hall
+      - espnow2mqtt_device.call:
+          action: light.turn_on
+          entity_id: light.stairs
       - lambda: |-
           ESP_LOGI("bell", "Signal: %.0f", id(signal_db).state);
           ESP_LOGI("bell", "Pressed");

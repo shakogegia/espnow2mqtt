@@ -429,7 +429,7 @@ export function convert(input: string, key?: string): Result {
       } else if (keyOf(pair) === 'homeassistant.tag_scanned') {
         replace(pair.key, `${DEVICE}.tag_scanned`)
         change('The device tells the bridge about a scanned tag.')
-      } else if (isCall(pair) && !whyNoCall(pair.value)) {
+      } else if (isCall(pair) && !whyNoCall(pair.value, isOnlyInItem(pair, node))) {
         convertCall(pair, pair.value as YAMLMap)
       } else if (isEvent(pair) && !whyNoEvent(pair.value)) {
         replace(pair.key, `${DEVICE}.event`)
@@ -439,17 +439,26 @@ export function convert(input: string, key?: string): Result {
     }
   })
 
+  /** True if an action is all that its item of a list has, so that more items can follow it */
+  function isOnlyInItem(pair: MapPair, map: YAMLMap): boolean {
+    const at = start(pair.key)
+    return map.items.length === 1 && !map.flow && /^ *- +$/.test(source.slice(lineStart(source, at), at))
+  }
+
   function convertCall(pair: MapPair, call: YAMLMap) {
+    const first = edits.length
     replace(pair.key, `${DEVICE}.call`)
     const service = pairOf(call, 'service')
     if (service) replace(service.key, 'action')
     const data = pairOf(call, 'data')
     const target = isMap(data?.value) ? pairOf(data.value, 'entity_id') : undefined
+    const several = entitiesOfCall(target?.value)
     if (target && isMap(data?.value)) {
       const only = data.value.items.length === 1
-      const lines = blockOf(source, target)
+      // One of several entities takes this place later
+      const lines = several ? `entity_id: ${ONE_ENTITY}` : blockOf(source, target)
       if (call.flow || data.value.flow) {
-        const raw = `entity_id: ${rawOf(source, target.value!)}`
+        const raw = several ? lines : `entity_id: ${rawOf(source, target.value!)}`
         if (only) edits.push({ from: start(data.key), to: end(source, data.value), text: raw })
         else {
           edits.push(cutPair(source, target, data.value))
@@ -465,7 +474,17 @@ export function convert(input: string, key?: string): Result {
         }
       }
     }
+    if (several) {
+      // The item as it is now, once for each entity
+      const from = start(pair.key)
+      const to = lineEnd(source, pairEnd(source, pair))
+      const inner = edits.splice(first).map((edit) => ({ ...edit, from: edit.from - from, to: edit.to - from }))
+      const item = apply(source.slice(from, to), inner)
+      const dash = `\n${' '.repeat(dashOf(source, pair.key))}- `
+      edits.push({ from, to, text: several.map((entity) => item.replace(ONE_ENTITY, entity)).join(dash) })
+    }
     change('Actions in Home Assistant run through the bridge.')
+    if (several) change('An action for several entities is one action for each of them now, because the bridge takes one entity at a time.')
     result.asks = true
   }
 
@@ -671,7 +690,20 @@ function canMove(actions: Node | null): boolean {
 const isCall = (pair: MapPair) => /^homeassistant\.(action|service)$/.test(keyOf(pair))
 
 /** Says why an action in Home Assistant can't run through the bridge as it is. */
-function whyNoCall(call: Node | null): string | undefined {
+/** Stands for one of the entities of an action, until the action is written once for each */
+const ONE_ENTITY = '\u0000entity\u0000'
+
+/** The entities of an action that names several, as `light.a, light.b` or as a list */
+function entitiesOfCall(node: Node | null | undefined): string[] | undefined {
+  const names = isSeq(node)
+    ? node.items.map((item) => (isScalar(item) ? textOf(item) : ''))
+    : isScalar(node) && !tagOf(node) && /,/.test(textOf(node))
+      ? textOf(node).split(',').map((name) => name.trim())
+      : []
+  return names.length > 1 && names.every((name) => ENTITY_ID.test(name)) ? names : undefined
+}
+
+function whyNoCall(call: Node | null, canRepeat = false): string | undefined {
   const by = `Use \`${DEVICE}.call\`.`
   if (!isMap(call)) return by
   const keys = pairsOf(call).map(keyOf)
@@ -690,7 +722,9 @@ function whyNoCall(call: Node | null): string | undefined {
   const names = pairsOf(data.value).map(keyOf)
   if (names.some((name) => TARGETS.includes(name))) return `The bridge takes one entity, and no areas, labels or devices. ${by}`
   const entity = pairOf(data.value, 'entity_id')
-  if (entity && !isDotted(entity.value)) return `The bridge takes one entity at a time. ${by} Do it once for each entity.`
+  if (entity && !isDotted(entity.value) && !(canRepeat && entitiesOfCall(entity.value))) {
+    return `The bridge takes one entity at a time. ${by} Do it once for each entity.`
+  }
 }
 
 const isEvent = (pair: MapPair) => keyOf(pair) === 'homeassistant.event'
