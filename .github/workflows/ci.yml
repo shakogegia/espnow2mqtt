@@ -33,6 +33,7 @@ jobs:
       firmware: ${{ steps.jobs.outputs.firmware }}
       installer: ${{ steps.jobs.outputs.installer }}
       tools: ${{ steps.jobs.outputs.tools }}
+      objects: ${{ steps.jobs.outputs.objects }}
       new_version: ${{ steps.jobs.outputs.new_version }}
       parallel: ${{ steps.jobs.outputs.parallel }}
     steps:
@@ -155,6 +156,11 @@ jobs:
     if: needs.pick.outputs.firmware != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      # ESP-IDF writes a file with options of the compiler for each build, and ccache takes
+      # it for a new compiler if it looks at its time.
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 500M
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.pick.outputs.parallel) }}
@@ -187,8 +193,26 @@ jobs:
         if: startsWith(matrix.tools, 'platformio')
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ${{ matrix.apt }}
         if: matrix.apt
+      # ESPHome compiles through ccache when it is installed, which saves most of the time.
+      - name: Install ccache
+        if: startsWith(matrix.tools, 'esphome')
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ccache
+          echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v6
+        id: objects
+        if: startsWith(matrix.tools, 'esphome')
+        with:
+          path: ~/.cache/ccache
+          key: objects-${{ matrix.target }}-${{ runner.os }}-${{ needs.pick.outputs.objects }}
+          restore-keys: objects-${{ matrix.target }}-${{ runner.os }}-
       # Uses the placeholders of firmware/secrets.example.yaml.
       - run: make ${{ matrix.target }}
+      - uses: actions/cache/save@v6
+        if: startsWith(matrix.tools, 'esphome') && steps.objects.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        with:
+          path: ~/.cache/ccache
+          key: objects-${{ matrix.target }}-${{ runner.os }}-${{ needs.pick.outputs.objects }}
       - uses: actions/cache/save@v6
         if: steps.tools.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         with:
@@ -211,6 +235,10 @@ jobs:
     if: needs.pick.outputs.installer != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      # As above
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 500M
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.pick.outputs.parallel) }}
@@ -236,6 +264,18 @@ jobs:
         with:
           path: build/esphome-venv
           key: venv-${{ runner.os }}-${{ steps.python.outputs.python-version }}-${{ matrix.venv_key }}
+      - name: Install ccache
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ccache
+          echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v6
+        id: objects
+        with:
+          path: ~/.cache/ccache
+          key: objects-installer ${{ matrix.chip }}-${{ matrix.builds }}-${{ needs.pick.outputs.objects }}
+          restore-keys: |
+            objects-installer ${{ matrix.chip }}-${{ matrix.builds }}-
+            objects-installer ${{ matrix.chip }}-
       - run: make esphome
       # Each build starts in an empty folder, so that none of them gets a file of the one before.
       - name: Build ${{ matrix.builds }}
@@ -252,6 +292,11 @@ jobs:
             test -s "firmware-out/espnow2mqtt-$build.factory.bin"
             test -s "firmware-out/espnow2mqtt-$build.ota.bin"
           done
+      - uses: actions/cache/save@v6
+        if: steps.objects.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        with:
+          path: ~/.cache/ccache
+          key: objects-installer ${{ matrix.chip }}-${{ matrix.builds }}-${{ needs.pick.outputs.objects }}
       - uses: actions/upload-artifact@v7
         with:
           name: firmware-${{ matrix.chip }}
