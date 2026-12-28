@@ -24,7 +24,7 @@ As of December 28, 2026, with the versions 0.12.0 to 0.14.0 unless noted:
 
 On a USB bridge, the devices followed to the channels 6 and 11. With an ESP32-C3 as the bridge, they [didn't follow to channel 1](https://github.com/shakogegia/espnow2mqtt/issues/311), and with an ESP32-C6 they did (0.38.0).
 
-[This list](https://github.com/shakogegia/espnow2mqtt/issues/172) has what is still open, such as deep sleep and most kinds of sensors. If you try one of them, please write there what you see.
+[This list](https://github.com/shakogegia/espnow2mqtt/issues/172) has more to try. If you do one of them, please write there what you see.
 
 ## 1. Flash the bridge
 

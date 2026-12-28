@@ -37,19 +37,31 @@ hero:
 
 - **[One bridge for all of them](types.md)**
 
-  A device tells the bridge what it has, and Home Assistant shows it. You write no MQTT topics and never flash the bridge again for a new device.
+  A device tells the bridge what it has, and Home Assistant shows it. You write no MQTT topics and never flash the bridge again for a new device. One bridge has room for [up to 64](boards.md#limits-of-one-bridge).
 
 - **[Relays extend the range](relay.md)**
 
-  A device that is too far away goes through another one on mains power, and finds it by itself. It is a bit like a mesh.
+  A device that is too far away goes through another one on mains power, and finds it by itself. It is a bit like a mesh. If you want, you choose the way.
+
+- **[Find a good place](range.md#place)**
+
+  Carry a device around, and see on your phone how well the bridge hears it at each place. It can beep too, higher with a better signal.
 
 - **[Updates over ESP-NOW (OTA)](updates.md)**
 
-  Drop new firmware on a device in Home Assistant, and the bridge sends it over ESP-NOW. No cable, and no Wi-Fi on the device. On an ESP8266, that has [a risk](updates.md#esp8266).
+  Change a device in ESPHome, and press a button in Home Assistant. The bridge sends the new firmware over ESP-NOW, without a cable or Wi-Fi. On an ESP8266, that has [a risk](updates.md#esp8266).
 
 - **[It works in both directions](actions.md)**
 
-  You control devices, and a sleeping one gets the command when it wakes. A button can run the actions that you allow, or switch a light without Home Assistant.
+  You control devices, and a sleeping one gets the command when it wakes. A device can run the actions that you allow.
+
+- **[Without Home Assistant too](direct-control.md)**
+
+  A button or a sensor can control a light through the bridge alone, so it also works while Home Assistant restarts.
+
+- **[Your ESPHome config stays](convert.md)**
+
+  Paste the config of a device on Wi-Fi, and you get the one for the bridge. Your sensors, automations and comments stay.
 
 - **[Keys and a backup](backup.md#backup-of-the-bridge)**
 
@@ -80,7 +92,7 @@ Do you have a device in ESPHome? Replace its Wi-Fi part with these lines, and ke
        name: Temperature
 ```
 
-Install it, [pair it](pairing.md) once, and it is in Home Assistant. [Connect an ESPHome device](esphome.md) has all the steps. For your own code, there is [a library for Arduino](arduino.md).
+[Convert an existing config](convert.md) does it for you in the browser. Install it, [pair it](pairing.md) once, and it is in Home Assistant. [Connect an ESPHome device](esphome.md) has all the steps. For your own code, there is [a library for Arduino](arduino.md).
 
 Sensors, switches, lights, blinds and thermostats all work, and so does [much more](types.md). The [examples](examples.md) show how.
 
@@ -92,7 +104,7 @@ You need an ESP32 with Wi-Fi for the bridge, a second ESP32 or an ESP8266 to con
 
 1. **[Install the bridge](bridges.md)**
 
-   Connect the board and press a button on the page. It asks for your Wi-Fi.
+   Connect the board and press a button on the page. The bridge can use your Wi-Fi, a USB cable or a network cable.
 
 2. **[Add it to Home Assistant](integration.md)**
 
@@ -123,11 +135,24 @@ _The pictures show a simulated bridge and made-up devices._
 
 It also shows how each device reaches the bridge. Here, the garden sensor is too far away and goes through the desk panel.
 
-There is nothing to choose. [Relays](relay.md) are found by themselves.
+Devices find a [relay](relay.md) by themselves. You can also [choose the way](relay.md#choose) of a device.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/page-connections-dark.webp">
   <img width="560" src="./images/page-connections-light.webp" alt="The connections: four devices reach the bridge directly, and the garden sensor reaches it through the desk panel.">
+</picture>
+
+</div>
+
+<div class="beside">
+
+[Find a good place](range.md#place) shows the signal while you carry a device around.
+
+You see how it changes from place to place, and can compare a relay with the straight way to the bridge.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/page-place-dark.webp">
+  <img width="560" src="./images/page-place-light.webp" alt="Find a good place: the signal of the garden sensor gets better from bar to bar and is excellent now, through the desk panel. Below, you can try another connection and turn on a sound.">
 </picture>
 
 </div>

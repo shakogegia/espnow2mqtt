@@ -6,14 +6,16 @@ Your devices appear in Home Assistant through its MQTT integration. This project
 - [make the config of a new device](esphome.md#first-device) in ESPHome
 - see the signal, packet loss, battery and last contact of each device
 - [find a good place](range.md#place) for a device, with its signal live
+- [choose how a device connects](relay.md#choose), straight to the bridge or through a relay
 - let a device [show which one it is](esphome.md#identify), such as with a blinking LED
 - see [what needs attention](#what-needs-attention), and which device connects through which relay
 - look up [what happened](#recent-activity)
-- read [the log of a device](#log) without a cable
+- read [the log of a device](#log) without a cable, and [its warnings](#warnings)
 - [allow a device to run an action or read a state](device-actions.md)
 - let a button or a sensor [control a light without Home Assistant](direct-control.md)
 - get a switch for the [LED that is built into the bridge's board](led.md)
-- install new firmware on the bridge, and [on a device from a file](updates.md)
+- install new firmware on the bridge, and [on a device](updates.md) from ESPHome or a file
+- change [the settings of the bridge](bridge.md#settings), and [replace its board](backup.md#replace-a-broken-bridge)
 
 It also shows the pictures of a [camera](types.md#cameras), which MQTT alone can't do.
 

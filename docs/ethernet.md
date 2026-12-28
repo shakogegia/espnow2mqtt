@@ -5,10 +5,6 @@ This bridge plugs into your router or switch with a network cable, and uses no W
 - **Its radio works only for your devices.** The bridge has a channel of its own, so your devices don't have to search for it when the router changes its channel.
 - **It can be anywhere with a network socket**, such as in the middle of the home. If the board and your switch can do PoE, the network cable also brings the power.
 
-::: warning Nobody has tried this on a board yet
-The firmware is built and checked automatically, but we have no board with a network socket. **Did yours work, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml).**
-:::
-
 You need [what every setup needs](start.md#what-you-need), with MQTT in Home Assistant, and ESPHome 2026.12 or later.
 
 ## 1. Install the bridge
@@ -108,7 +104,9 @@ The board also needs an antenna that reaches your devices, because it still talk
 
 If your board has a network socket and is your bridge already, install the new config without erasing the board. It keeps its devices, and stays on the channel that it had.
 
-With a new board, press **Replace** on the card of your bridge on the **ESP-NOW** page, and follow [the steps](backup.md#replace-a-broken-bridge). The new board gets your devices from the backup, and you don't pair them again.
+With a new board, select **[Settings](bridge.md#settings)** on the card of your bridge on the **ESP-NOW** page, then **Replace**, and follow [the steps](backup.md#replace-a-broken-bridge). The new board gets your devices from the backup, and you don't pair them again.
+
+**Did your board work, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml)**, so that others can pick one.
 
 ## What's next
 

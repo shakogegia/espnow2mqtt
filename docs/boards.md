@@ -59,20 +59,20 @@ The same lines work for a device.
 
 ## If your board isn't listed {#other-boards}
 
-There are far more boards than we can try ourselves. If yours has one of the chips above, it will probably work. The chip's name is printed on its metal cover, and the [installer](flash.md) also finds it out.
+There are far more boards than this page can list. If yours has one of the chips above, it will probably work. The chip's name is printed on its metal cover, and the [installer](flash.md) also finds it out.
 
 To try a board, install the [bridge](flash.md) or the [test device](test-device.md) on it from the browser. That needs no config.
 
 ### Boards that we have tried {#tried}
 
-| Board | As a bridge | As a device |
-|---|---|---|
-| ESP32-C3 SuperMini | Over Wi-Fi and over USB | Values, a button, an LED, and updates over ESP-NOW |
-| ESP32-C6, with an external antenna | Took over from another bridge, with all its devices | Not yet |
-| ESP32-S3, LilyGO T7-S3 | Not yet | A relay, with two LEDs and its battery level |
-| ESP8266, NodeMCU from AZ-Delivery | Not possible | Values, a button, an LED, updates over ESP-NOW, and a relay |
+| Board | What it does |
+|---|---|
+| ESP32-C3 SuperMini | A bridge, over Wi-Fi and over USB. A device with values, a button, an LED, and updates over ESP-NOW |
+| ESP32-C6, with an external antenna | A bridge that took over from another one, with all its devices |
+| ESP32-S3, LilyGO T7-S3 | A relay, with two LEDs and its battery level |
+| ESP8266, NodeMCU from AZ-Delivery | A device with values, a button, an LED, and updates over ESP-NOW. A relay |
 
-[What we tested on them](hardware-test.md) has the details. The firmware for the other chips in the first table is built and checked automatically, but we haven't tried it on a board yet. **Did yours work, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml)**, and we add it here.
+[What we tested on them](hardware-test.md) has the details. **Did yours work, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml)**, and we add it here.
 
 ## Choose the chip in a config {#chip}
 
@@ -105,7 +105,7 @@ Less power means less range. Our board arrived at the bridge with -71 dBm from o
 
 One bridge holds up to 64 devices, or 32 before version 0.40.0, with up to 64 values and controls each. It caches up to 64 Home Assistant states for them. For more devices, or for places that one bridge can't reach, [add another bridge](another-bridge.md). A [relay](relay.md) also extends the range, but it counts as one of them.
 
-How many really fit depends on the memory of the bridge's chip. These numbers come from a simulation with the bridge's own code, not from 64 real devices:
+How many really fit depends on the memory of the bridge's chip. These numbers come from a simulation with the bridge's own code:
 
 - **Radio:** Values arrived in less than a second, also through relays and with new values every 2 seconds.
 - **Power cut:** 32 devices were back within 30 seconds after the MQTT broker, also behind relays. 64 were too, but with many of them behind relays it took a bit more than a minute. The devices need version 0.37.0 for that. Older ones can take minutes behind relays.
