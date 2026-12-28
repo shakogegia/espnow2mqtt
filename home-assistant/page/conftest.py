@@ -221,3 +221,21 @@ def page(home, browser) -> Page:
     context.close()
     # Home Assistant's own scripts miss the integrations that this setup leaves out
     assert not [error for error in errors if "espnow2mqtt" in error]
+
+
+@pytest.fixture
+def lamps(page, bridge):
+    """Adds four lamps when the test calls this. They are gone again before the next test."""
+    panel = page.locator("espnow2mqtt-panel")
+
+    def wait_for(number: int) -> None:
+        count = "(panel) => panel._data?.devices.filter((d) => d.name.startsWith('Lamp ')).length"
+        wait_until(lambda: panel.evaluate(count) == number, f"{number} lamps")
+
+    def come() -> None:
+        bridge("more")
+        wait_for(4)
+
+    yield come
+    bridge("fewer")
+    wait_for(0)

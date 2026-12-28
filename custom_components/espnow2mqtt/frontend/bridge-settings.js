@@ -101,9 +101,9 @@ export const BridgeSettings = (Base) => class extends Base {
         >
           ${ANTENNA_BOARDS.map(
             ({ name }, i) =>
-              html`<option value=${i} ?selected=${i === dialog.board}>${name}</option>`,
+              html`<option value=${i} .selected=${i === dialog.board}>${name}</option>`,
           )}
-          <option value="-1" ?selected=${!board}>Another board</option>
+          <option value="-1" .selected=${!board}>Another board</option>
         </select>
       </label>
       ${board

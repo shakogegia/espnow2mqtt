@@ -703,33 +703,29 @@ def test_it_says_when_home_assistant_finds_no_devices(page, home):
     expect(alert).to_be_hidden()
 
 
-def test_a_battery_that_only_says_if_it_is_low(page, bridge):
+def test_a_battery_that_only_says_if_it_is_low(page, lamps):
     problems = card(page, "Needs attention").get_by_role("listitem")
-    bridge("more")
-    try:
-        expect(problems.filter(has_text="Lamp 0")).to_contain_text("The battery is low.")
-        activity = card(page, "Recent activity")
-        expect(activity.get_by_text("Lamp 0 has a low battery", exact=True)).to_be_visible()
-    finally:
-        bridge("fewer")
+    lamps()
+    expect(problems.filter(has_text="Lamp 0")).to_contain_text("The battery is low.")
+    activity = card(page, "Recent activity")
+    expect(activity.get_by_text("Lamp 0 has a low battery", exact=True)).to_be_visible()
 
 
-def test_a_phone_sorts_the_devices(page, bridge):
+def test_a_phone_sorts_the_devices(page, bridge, lamps):
     page.set_viewport_size({"width": 390, "height": 844})
-    bridge("more")
+    lamps()
     bridge("report")  # or Home Assistant may not have the signals and the batteries yet
-    try:
-        devices = card(page, "Devices")
-        names = devices.locator(".name strong")
-        expect(names).to_have_count(9)
-        expect(names.first).to_have_text("Bedroom climate")
-        devices.get_by_label("Sort devices").select_option("Weak signal")
-        expect(names.first).to_have_text("Lamp 3")
-        expect(names.last).to_have_text("Desk panel")
-        devices.get_by_label("Sort devices").select_option("Low battery")
-        expect(names.first).to_have_text("Garden sensor")
-    finally:
-        bridge("fewer")
+    devices = card(page, "Devices")
+    names = devices.locator(".name strong")
+    expect(names).to_have_count(9)
+    expect(names.first).to_have_text("Bedroom climate")
+    devices.get_by_label("Sort devices").select_option("Weak signal")
+    expect(names.first).to_have_text("Lamp 3")
+    expect(names.last).to_have_text("Desk panel")
+    devices.get_by_label("Sort devices").select_option("Low battery")
+    expect(names.first).to_have_text("Garden sensor")
+    # With few devices, there is nothing to sort
+    bridge("fewer")
     expect(devices.get_by_label("Sort devices")).to_be_hidden()
 
 
@@ -985,8 +981,8 @@ def test_a_sensor_controls_a_switch_without_home_assistant(page, bridge):
     expect(row).to_have_count(0)
 
 
-def test_a_press_controls_several_lights(page, bridge):
-    bridge("more")
+def test_a_press_controls_several_lights(page, bridge, lamps):
+    lamps()
     open_device(page, "Hall button")
     links = card(page, "Direct control")
     links.get_by_role("button", name="Add").click()
@@ -1070,11 +1066,10 @@ def test_a_press_controls_several_lights(page, bridge):
     # The bridge would keep it for a lamp that comes back
     rows.get_by_role("button", name="Remove").click()
     expect(rows).to_have_count(0)
-    bridge("fewer")
 
 
-def test_a_press_sets_a_speed_a_position_and_a_color(page, bridge):
-    bridge("more")
+def test_a_press_sets_a_speed_a_position_and_a_color(page, lamps):
+    lamps()
     open_device(page, "Hall button")
     links = card(page, "Direct control")
     dialog = page.get_by_role("dialog")
@@ -1176,25 +1171,23 @@ def test_a_press_sets_a_speed_a_position_and_a_color(page, bridge):
     dialog.get_by_role("button", name="Cancel").click()
     rows.get_by_role("button", name="Remove").click()
     expect(rows).to_have_count(0)
-    bridge("fewer")
 
 
-def test_a_new_device_changes_nothing_in_an_open_dialog(page, bridge):
+def test_a_new_device_changes_nothing_in_an_open_dialog(page, lamps):
     open_device(page, "Hall button")
     card(page, "Direct control").get_by_role("button", name="Add").click()
     dialog = page.get_by_role("dialog")
     light = dialog.get_by_label("Desk panel: LED")
     expect(light).to_be_checked()  # the only one that there is
-    bridge("more")
+    lamps()
     expect(dialog.get_by_label("Lamp 3: Blind")).to_be_visible()
     expect(light).to_be_checked()
     expect(dialog.get_by_role("button", name="Add")).to_be_enabled()
     dialog.get_by_role("button", name="Cancel").click()
-    bridge("fewer")
 
 
-def test_one_button_runs_a_light_for_the_stairs_and_a_blind(page, bridge):
-    bridge("more")
+def test_one_button_runs_a_light_for_the_stairs_and_a_blind(page, lamps):
+    lamps()
     open_device(page, "Hall button")
     links = card(page, "Direct control")
     dialog = page.get_by_role("dialog")
@@ -1251,7 +1244,6 @@ def test_one_button_runs_a_light_for_the_stairs_and_a_blind(page, bridge):
     dialog.get_by_label("Lamp 3: Blind").check()
     expect(do.get_by_role("button")).to_have_text(["Open", "Close", "Stop", "Set position"])
     dialog.get_by_role("button", name="Cancel").click()
-    bridge("fewer")
 
 
 def test_a_row_can_be_tried_and_says_what_the_bridge_did(page, bridge):
@@ -3110,6 +3102,7 @@ def test_a_new_board_takes_the_place_of_a_broken_one(page):
             const old = data.devices.find((d) => d.name === "Garden sensor");
             const twin = { ...old, mac: "a90203040506", device_id: null };
             data.devices = data.devices.filter((d) => !window.gone || d !== old);
+            if (window.more) data.devices.push({ ...twin, mac: "a90203040507", name: "Attic" });
             return { ...data, devices: [...data.devices, twin] };
         }""",
     )
@@ -3142,11 +3135,15 @@ def test_a_new_board_takes_the_place_of_a_broken_one(page):
     expect(choice.locator("option:checked")).to_have_text("Garden sensor (A9:02:03:04:05:06)")
     expect(dialog).to_contain_text("One entity takes over the old ID")
     expect(dialog).to_contain_text("they go away: Status.")
-    choice.select_option(label="Mailbox")
+    choice.select_option(label="Hall button")
     expect(dialog.get_by_role("alert")).to_have_text("Not this one")
     expect(dialog).not_to_contain_text("One entity")
     expect(replace).to_be_disabled()
     choice.select_option("a90203040506")
+    # The list still shows what it is about if another device comes
+    panel.evaluate("(panel) => { window.more = true; panel.again(); }")
+    expect(choice.get_by_role("option", name="Attic")).to_be_attached()
+    expect(choice).to_have_value("a90203040506")
     replace.click()
     expect(dialog.get_by_role("heading")).to_have_text("The old device is replaced")
     expect(dialog.get_by_role("listitem")).to_have_text("Too hot")
