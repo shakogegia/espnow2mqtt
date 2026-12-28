@@ -68,6 +68,7 @@ To try a board, install the [bridge](flash.md) or the [test device](test-device.
 | Board | As a bridge | As a device |
 |---|---|---|
 | ESP32-C3 SuperMini | Over Wi-Fi and over USB | Values, a button, an LED, and updates over ESP-NOW |
+| ESP32-C6, with an external antenna | Took over from another bridge, with all its devices | Not yet |
 | ESP32-S3, LilyGO T7-S3 | Not yet | A relay, with two LEDs and its battery level |
 | ESP8266, NodeMCU from AZ-Delivery | Not possible | Values, a button, an LED, updates over ESP-NOW, and a relay |
 

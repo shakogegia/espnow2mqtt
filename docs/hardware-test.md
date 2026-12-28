@@ -6,12 +6,13 @@ You need two ESP32 boards, USB cables that carry data, an MQTT broker, and Home 
 
 ## What has already worked on real boards {#results}
 
-As of December 26, 2026, with the versions 0.12.0 to 0.14.0 unless noted:
+As of December 28, 2026, with the versions 0.12.0 to 0.14.0 unless noted:
 
 | What | Boards |
 |---|---|
 | A bridge installed from the browser, over Wi-Fi and over USB, and its update from the **ESP-NOW** page over Wi-Fi | ESP32-C3 |
 | Changing that bridge from Wi-Fi to USB. It kept its devices | ESP32-C3 |
+| A new board that [replaced a bridge](backup.md#replace-a-broken-bridge). All devices came back without pairing (December 28, the version wasn't noted) | ESP32-C6 with an external antenna, as the new bridge |
 | The bridge's LED, for a normal LED | ESP32-C3 |
 | Pairing, values, a button and an LED switch | ESP8266 (from 0.4.1 on), ESP32-C3 |
 | 0% lost packets over 41 minutes, at -63 dBm (0.8.0) | ESP8266 |
@@ -23,7 +24,7 @@ As of December 26, 2026, with the versions 0.12.0 to 0.14.0 unless noted:
 
 On a USB bridge, the devices followed to the channels 6 and 11, but [not to channel 1](https://github.com/shakogegia/espnow2mqtt/issues/311).
 
-[This list](https://github.com/shakogegia/espnow2mqtt/issues/172) has what is still open, such as deep sleep, replacing a bridge and most kinds of sensors. If you try one of them, please write there what you see.
+[This list](https://github.com/shakogegia/espnow2mqtt/issues/172) has what is still open, such as deep sleep and most kinds of sensors. If you try one of them, please write there what you see.
 
 ## 1. Flash the bridge
 
