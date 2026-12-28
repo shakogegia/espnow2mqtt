@@ -6,6 +6,25 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-28
+
+You can [move a device to another bridge](https://shakogegia.github.io/espnow2mqtt/another-bridge#move) without pairing it again. Its entities, its history and its permissions stay.
+
+Update the Home Assistant integration first, and then both bridges. Your devices need no update.
+
+### Added
+
+- **Move** in the settings of a device gives it to [another bridge](https://shakogegia.github.io/espnow2mqtt/another-bridge#move) ([#760](https://github.com/shakogegia/espnow2mqtt/issues/760)). You don't have to pair it again, and its entities, its history and its permissions stay. If it doesn't reach the new bridge, it goes back by itself. Both bridges need this version, but the device doesn't.
+- Direct control moves along when both devices have moved to the same bridge.
+
+### Changed
+
+- The guides for ESPHome name what you select in the new ESPHome Device Builder, from an empty config to **Plug into this computer**. So does the window after **Create it in ESPHome**.
+
+### Fixed
+
+- **Prepare it in ESPHome** says to remove `captive_portal` too. A config from ESPHome's own assistant has it, and ESPHome refused the device with it. The window also says that the page can make the whole config if you [enter the address of your ESPHome](https://shakogegia.github.io/espnow2mqtt/updates#esphome-address).
+
 ## [0.42.0] - 2026-12-28
 
 The ESP-NOW page looks for a new version of the bridge by itself when you open it. It has one button for all changes of a device from ESPHome, and says more when an update fails. And the [config converter](https://shakogegia.github.io/espnow2mqtt/convert) keeps what a device does when the network comes or goes.
@@ -1112,7 +1131,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.42.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.43.0...HEAD
+[0.43.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.42.0...v0.43.0
 [0.42.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.39.0...v0.40.0
