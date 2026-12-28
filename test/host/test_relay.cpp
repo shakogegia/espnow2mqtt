@@ -11,6 +11,7 @@
 #include "bridge_rig.h"
 #include "check.h"
 #include "espnow2mqtt/device_driver.h"
+#include "espnow2mqtt/ownership.h"
 #include "espnow2mqtt/relay.h"
 
 using namespace e2m;
@@ -404,6 +405,159 @@ TEST(a_device_goes_back_to_the_bridge_when_its_relay_is_off) {
   CHECK(tries_of_a_report(line, 2, 2) == (std::vector<Mac>{kBroadcast, kBridge}));
   CHECK_EQ(line.value_of(2), std::string("2"));
   CHECK(tries_of_a_report(line, 2, 3) == std::vector<Mac>{kBridge});
+}
+
+namespace {
+
+const std::string kConnections = BridgeId{kBridge}.topic(kConnectionsPart);
+
+void choose(Line& line, const std::string& connections) {
+  line.keep(line.bridge.on_mqtt_message(kConnections, connections, line.now));
+}
+
+std::string way_of(const Line& line, const Mac& mac) {
+  return line.last_on("espnow2mqtt/" + mac_text(mac) + "/diagnostics");
+}
+
+bool uses(const Line& line, const Mac& mac, const Mac& relay) {
+  return way_of(line, mac).find("\"relay\":\"" + mac_text(relay)) != std::string::npos;
+}
+
+}  // namespace
+
+TEST(a_device_uses_the_relay_that_somebody_chose) {
+  Line line({kPlug, kLamp, kFar}, {true, true, false});
+  line.reach = 3;  // it needs none
+  const std::vector<Mac> broadcast = {kBroadcast}, direct = {kBridge};
+  for (int i = 0; i < 10; ++i) tries_of_a_report(line, 3, i);
+  CHECK(tries_of_a_report(line, 3, 10) == direct);
+
+  for (const Mac& relay : {kPlug, kLamp}) {
+    choose(line, mac_text(kFar) + "=" + mac_text(relay));
+    tries_of_a_report(line, 3, 20);
+    for (int i = 0; i < 12; ++i) {
+      line.run(6000);
+      CHECK(tries_of_a_report(line, 3, 30 + i) == broadcast);
+      CHECK_EQ(line.value_of(3), std::to_string(30 + i));
+    }
+    CHECK(uses(line, kFar, relay));
+    CHECK(way_of(line, kFar).find("choice_failed") == std::string::npos);
+  }
+
+  CHECK(way_of(line, kPlug).find(R"("is_relay":true)") != std::string::npos);
+  CHECK(way_of(line, kFar).find("is_relay") == std::string::npos);
+
+  // Without a choice, it takes the shortest way again
+  choose(line, "");
+  for (int i = 0; i < 8; ++i) CHECK(tries_of_a_report(line, 3, 50 + i) == broadcast);
+  line.run(61 * 1000);
+  CHECK(tries_of_a_report(line, 3, 60) == direct);
+  CHECK(way_of(line, kFar).find("relay\"") == std::string::npos);
+}
+
+TEST(a_device_uses_the_direct_way_that_somebody_chose) {
+  Line line({kPlug, kFar}, {true, false});
+  CHECK(line.nodes[1].session->set_value(1, 1).ok());
+  line.run(5000);
+  line.reach = 2;
+  choose(line, mac_text(kFar) + "=direct");
+  for (int i = 0; i < 8; ++i) tries_of_a_report(line, 2, 10 + i);
+  // The bridge misses broadcasts, so the relay would keep the device otherwise
+  line.deaf_to = 2;
+  for (int i = 0; i < 9; ++i) {
+    CHECK(tries_of_a_report(line, 2, 20 + i) == std::vector<Mac>{kBridge});
+  }
+  line.run(61 * 1000);
+  tries_of_a_report(line, 2, 30);
+  CHECK(way_of(line, kFar).find("relay\"") == std::string::npos);
+}
+
+TEST(a_choice_that_does_not_work_costs_no_packet) {
+  Line line({kPlug, kLamp, kFar}, {true, true, false});
+  line.reach = 3;
+  choose(line, mac_text(kFar) + "=" + mac_text(kPlug));
+  for (int i = 0; i < 4; ++i) tries_of_a_report(line, 3, i);
+  line.off = {1};
+  const auto tries = [&](int value) {
+    const size_t sent = tries_of_a_report(line, 3, value).size();
+    CHECK_EQ(line.value_of(3), std::to_string(value));
+    return sent;
+  };
+  CHECK_EQ(tries(10), 3u);
+  CHECK_EQ(tries(11), 3u);
+  // Now it is free for a while, and says so
+  for (int i = 0; i < 10; ++i) CHECK_EQ(tries(20 + i), 1u);
+  line.run(61 * 1000);
+  CHECK_EQ(tries(30), 1u);
+  CHECK(way_of(line, kFar).find(R"("choice_failed":true)") != std::string::npos);
+
+  // It tries again after 10 minutes, and then after 20
+  line.run(10 * 60 * 1000);
+  CHECK_EQ(tries(40), 3u);
+  CHECK_EQ(tries(41), 1u);
+  line.run(11 * 60 * 1000);
+  CHECK_EQ(tries(42), 1u);
+  line.run(10 * 60 * 1000);
+  line.off = {};
+  tries(50);
+  for (int i = 0; i < 5; ++i) CHECK_EQ(tries(51 + i), 1u);
+  line.run(61 * 1000);
+  CHECK_EQ(tries(60), 1u);
+  CHECK(uses(line, kFar, kPlug));
+  CHECK(way_of(line, kFar).find("choice_failed") == std::string::npos);
+}
+
+// Its answers come through the relay, and so must what wakes it
+TEST(a_nudge_takes_the_way_that_somebody_chose) {
+  Line line({kPlug, kLamp}, {true, true});
+  line.reach = 2;
+  choose(line, mac_text(kLamp) + "=" + mac_text(kPlug));
+  tries_of_a_report(line, 2, 1);
+  tries_of_a_report(line, 2, 2);
+  line.run(2000);  // a device says at most one Hello in a second
+  line.sent.clear();
+  line.keep(line.bridge.on_mqtt_message(command_topic(kLamp, "power"), "ON", line.now));
+  REQUIRE(!line.sent.empty());
+  CHECK(line.sent[0].frame.to == kPlug);
+  line.run(300);
+  CHECK(line.nodes[1].commands == (std::vector<ReportItem>{{2, true}}));
+}
+
+TEST(a_relay_that_is_forgotten_is_no_choice) {
+  Line line({kPlug, kLamp, kFar}, {true, true, false});
+  line.reach = 3;
+  for (int i = 0; i < 10; ++i) tries_of_a_report(line, 3, i);
+  choose(line, mac_text(kFar) + "=" + mac_text(kPlug));
+  line.keep(line.bridge.on_mqtt_message(command_topic(kPlug, kForgetKey), "PRESS",
+                                        line.now));
+  line.off = {1};
+  CHECK_EQ(tries_of_a_report(line, 3, 20).size(), 1u);
+}
+
+// Two relays that should go through each other reach the bridge anyway
+TEST(choices_in_a_circle_do_no_harm) {
+  Line line({kPlug, kLamp}, {true, true});
+  line.reach = 2;
+  choose(line, mac_text(kLamp) + "=" + mac_text(kPlug) + " " + mac_text(kPlug) + "=" +
+                   mac_text(kLamp));
+  for (int i = 0; i < 40; ++i) {
+    for (size_t place : {1, 2}) {
+      tries_of_a_report(line, place, i);
+      CHECK_EQ(line.value_of(place), std::to_string(i));
+    }
+  }
+}
+
+TEST(connections_skip_what_they_can_not_read) {
+  const std::string far = mac_text(kFar), plug = mac_text(kPlug);
+  using Connections = std::vector<std::pair<Mac, Mac>>;
+  CHECK(parse_connections(far + "=" + plug + " " + plug + "=direct") ==
+        (Connections{{kFar, kPlug}, {kPlug, kPlug}}));
+  for (const std::string& bad : std::vector<std::string>{"", " ", far, far + "=", "=" + plug,
+                                 far + "=near", "x=direct", far + "=" + plug + "0"}) {
+    CHECK(parse_connections(bad).empty());
+    CHECK(parse_connections(bad + " " + far + "=direct") == (Connections{{kFar, kFar}}));
+  }
 }
 
 TEST(the_signal_of_a_device_stays_when_two_relays_hear_it) {

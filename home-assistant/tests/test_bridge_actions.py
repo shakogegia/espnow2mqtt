@@ -333,9 +333,8 @@ async def test_a_new_bridge_takes_over(hass, entry, hass_ws_client, mqtt_mock):
     await say(hass, f"{DOMAIN}/bridge/availability", "offline")
     await say(hass, *discovery(MAC, "garage"))
     cleared = {c.args[0] for c in mqtt_mock.async_publish.call_args_list if c.args[1] == ""}
-    assert cleared == {
-        f"{DOMAIN}/bridge/{key}" for key in ("state", "health", "links", "availability")
-    }
+    kept = ("state", "health", "links", "connections", "availability")
+    assert cleared == {f"{DOMAIN}/bridge/{key}" for key in kept}
 
 
 @pytest.mark.parametrize("in_use", ["online", "devices", "devices of an old bridge"])

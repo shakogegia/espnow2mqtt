@@ -192,7 +192,7 @@ It then sends the frame with a `ttl` that is one lower, and at most 1. All other
 | Device to bridge | The bridge's MAC address if the relay is direct, otherwise broadcast |
 | Bridge to device | Broadcast, except for the [data of a firmware](#relays-and-updates) |
 
-The bridge sends an answer to the radio that the packet came from, and a nudge to the one that the last accepted packet came from. It answers each copy of a packet, also when copies come through several relays. During an update, all answers take [one path](#update-path) instead.
+The bridge sends an answer to the radio that the packet came from, and a nudge to the one that the last accepted packet came from. It answers each copy of a packet, also when copies come through several relays, unless somebody chose the [connection](#connections) of the device. During an update, all answers take [one path](#update-path) instead.
 
 A relay changes nothing about the checks of the bridge and the device. Both ignore from which radio a frame came, except that a device takes from it whether it needs a relay.
 
@@ -928,6 +928,7 @@ If a commit fails, the device must not send or apply anything. It restarts.
 | `espnow2mqtt/<name>/set/time` | Home Assistant to bridge | no | The time in seconds since 1970, in UTC, for devices that ask for `bridge.time` |
 | `espnow2mqtt/<name>/health` | bridge to Home Assistant | yes | [Health message](#health-message) |
 | `espnow2mqtt/<name>/links` | Home Assistant to bridge, and back if the broker lost it | yes | [Links](#links) |
+| `espnow2mqtt/<name>/connections` | Home Assistant to bridge | yes | [Connections](#connections) that somebody chose |
 | `espnow2mqtt/<name>/set/try_link` | Home Assistant to bridge | no | A line of the links, which the bridge [runs now](#result-of-a-link) |
 | `espnow2mqtt/<name>/link_result` | bridge to Home Assistant | no | [What a link did](#result-of-a-link) |
 | `espnow2mqtt/<name>/claim` | bridge to bridges | no | [Claim](#bridge-names) |
@@ -1121,6 +1122,24 @@ Everything else gets no answer, because the device drops it when it gives up. Th
 
 An event that arrives then is not published later, and neither is a value that expires and came with it more than 30 seconds before the connect.
 
+### Connections
+
+How devices should reach the bridge, if somebody doesn't leave that to them. The payload has a word for each such device, with a space in between:
+
+```text
+246f28a1b2c3=246f28a1b2c4 246f28a1b2c5=direct
+```
+
+Before the `=` is the MAC address of the device. After it is that of a relay with the same bridge, or `direct` for the bridge's own radio. With two relays in a row, it is the one that the bridge hears. The bridge skips a word that it can't read, and everything after 64 devices. A new message replaces the one before it, and an empty one removes all choices.
+
+A device takes the way on which its answers come, so it needs to know nothing about this. The bridge uses each packet at once, whichever copy comes first. But it answers only the copy from the chosen radio, and sends nudges there.
+
+- With `tries` of 2 or more, the chosen way didn't work for this packet. The bridge then answers every copy. So the device needs about 0.1 seconds longer, and no packet gets lost.
+- Each such packet adds 2 to the *trouble* of the device, and each one that is answered on the chosen way at once takes 1 away. At 4, the bridge lets the device use any way for 10 minutes. After that, the trouble is 2, so one more bad packet is enough for a pause of 20 minutes, then 40 and then 60. When the trouble is back at 0, the next pause has 10 minutes again.
+- In a pause, the [diagnostics](#diagnostics-message) of the device have `"choice_failed":true`.
+- A relay that isn't paired with the bridge is no choice.
+- During an [update](#update-path), the bridge ignores the choice.
+
 ### Reachable devices
 
 The payload of `espnow2mqtt/<mac>/reachable` is one of these:
@@ -1298,9 +1317,9 @@ The message is retained on `espnow2mqtt/<name>/state`, such as `{"permit_join":"
 
 ### Health message
 
-The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64,"links_version":4,"temperature":42}`.
+The bridge publishes this 3 seconds after a connect and then every 60 seconds, retained, such as `{"version":"0.2.0","mac":"3485180d0e0f","uptime":5400,"boots":12,"wifi_rssi":-61,"channel":6,"free_heap":143000,"devices":7,"max_devices":32,"max_links":64,"links_version":4,"connections":true,"temperature":42}`.
 
-`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links), and `links_version` says which. `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. `low_power` is `true` if the bridge sends with [low power](#transmit-power), and missing otherwise. The integration answers each new one with the time.
+`uptime` is in seconds. `boots` counts the bridge's starts. `free_heap` is in bytes. `devices` leaves out those that another bridge has paired. `max_links` is there if the bridge can run [links](#links), and `links_version` says which. `connections` is `true` if the bridge follows the [connections](#connections) that somebody chose, and missing in older ones. `temperature` is that of the chip in whole °C, and only there if the bridge can measure it. `low_power` is `true` if the bridge sends with [low power](#transmit-power), and missing otherwise. The integration answers each new one with the time.
 
 ### Backup message
 
@@ -1340,6 +1359,8 @@ Every device gets these entities in addition to those in its description.
 The bridge publishes `{"rssi":-58,"loss":3,"route":"Bridge"}` after an accepted packet, at most once per 60 seconds and device. `rssi` is in dBm. `loss` is the share of the device's transmissions that did not reach the bridge, in percent, over about the last 100 to 200. `tries` shows the bridge how often a packet was sent before it arrived. Only the four sends on the bridge's own channel count, because the bridge can't hear the ones of a channel search. A packet that never arrived counts as four. While MQTT is away the bridge measures nothing. Until 20 packets have arrived since the bridge started, `loss` is `null`, because one lost packet would look like a bad connection.
 
 `route` is `Bridge`, or the name of the [relay](#relays) that the packet came through. It is the relay's MAC address if the bridge doesn't know its name. Only then there is also `relay`, which is always the MAC address, such as `"relay":"246f28a1b2c4"`. With two relays in a row, it is the one that the bridge heard, and `"relays":2` says that there are two. The bridge takes that from the `ttl`, which isn't authenticated, so it is only for showing. `"first_relay":"246f28a1b2c5"` is then the other one, if the last relay has said it in a [`Hello`](#hello) within the last 2 minutes. Bridges up to 0.20.0 send neither. `rssi` is then the signal of that relay. `"relay_rssi":-61` says how well this relay hears the device itself, from the relay's last [`Hello`](#hello). With two relays, it is `"first_relay_rssi":-61` and from the first of them, because the device's packet went there. Bridges up to 0.28.1 send `relay_rssi` then too, but it is from the last one. The signal is missing until the relay has said it, and always if the relay is an ESP8266 or runs a version before 0.14.0. `loss` counts only the broadcasts, which are two of the four sends, because a relay can't hear the others.
+
+`"is_relay":true` is there if the device itself is a relay, as far as the bridge knows: it has passed on a packet since its last start, or its last `Hello` said that it can pass on [long frames](#relays-and-updates). `"choice_failed":true` is there while the device can't use the [connection](#connections) that somebody chose for it.
 
 `"awake":true` is there if the device said `listening` in its last [Hello](#hello). Such a device talks to the bridge at least every 60 seconds, so somebody who doesn't hear from it for longer knows that it is gone. After a restart of the bridge, it is missing until the device's next `Hello`.
 

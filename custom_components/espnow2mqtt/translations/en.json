@@ -236,6 +236,12 @@
     "links_unsupported": {
       "message": "The bridge can't do this yet. Install its update first, and then press a button of the device once"
     },
+    "connections_unsupported": {
+      "message": "The bridge can't do this yet. Install its update first"
+    },
+    "invalid_connection": {
+      "message": "This device can't be a relay for the other one"
+    },
     "invalid_link": {
       "message": "This can't control that. Both devices need the same bridge, and it must be a light, a switch, a fan or a cover that is no door"
     },

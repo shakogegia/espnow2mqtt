@@ -28,7 +28,7 @@ You need [what every setup needs](start.md#what-you-need), with MQTT in Home Ass
 
 <!--@include: ./parts/add-wifi.md-->
 
-If the same board is also listed under **ESPHome**, select **Ignore** there. Your devices come [through MQTT](integration.md#mqtt-or-esphome), and ESPHome would show only the bridge itself.
+The same board is also listed under **ESPHome**. Add it there too, with the key from step 1. Home Assistant then keeps a [backup](backup.md) of your devices, so that a new board can take over if this one breaks. The devices themselves come [through MQTT](integration.md#mqtt-or-esphome).
 
 ## A broker with TLS {#tls}
 

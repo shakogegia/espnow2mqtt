@@ -268,6 +268,7 @@ DESCRIBED = (
     CONF_ICON,
 )
 CHOICES = {CONF_SELECTS: CONF_OPTIONS, CONF_EVENTS: CONF_EVENT_TYPES}
+MAX_CHOICES = 255  # their count is one byte
 # The decimals, the range, and the count of the choices
 FIXED_SIZES = {CONF_SENSORS: 3, CONF_NUMBERS: 12, CONF_TEXTS: 12, CONF_SELECTS: 1, CONF_EVENTS: 1}
 
@@ -781,6 +782,18 @@ def _description_size(config: ConfigType, full_config: ConfigType) -> int:
     return size + (HINTS_SIZE + 2 * hints if hints else 0)
 
 
+def _check_choices(config: ConfigType, full_config: ConfigType) -> None:
+    configs = {entity[CONF_ID].id: entity for entity in _all_entities(full_config)}
+    for name, index, listed in _entities(config):
+        entity = {**configs.get(listed[CONF_ID].id, {}), **listed}
+        if (count := len(entity.get(CHOICES.get(name), ()))) > MAX_CHOICES:
+            raise cv.Invalid(
+                f"'{_title(entity)}' has {count} options, but a device can send only {MAX_CHOICES}. "
+                "Use fewer, or give it 'internal: true' if you don't need it in Home Assistant",
+                path=[name, index],
+            )
+
+
 def _pairing_code(value: Any) -> str:
     value = cv.string_strict(value)
     if not 0 < len(value.encode()) <= MAX_PAIRING_CODE:
@@ -1005,6 +1018,7 @@ def _final_validate(config: ConfigType) -> ConfigType:
         )
     _warn_about_the_rest(config, full_config)
     _check_watched(config, full_config)
+    _check_choices(config, full_config)
     if (size := _description_size(config, full_config)) > MAX_DESCRIPTION:
         raise cv.Invalid(
             f"The names, units and so on of {len(_entities(config))} entities take {size} bytes or "

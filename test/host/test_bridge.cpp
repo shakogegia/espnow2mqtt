@@ -705,7 +705,8 @@ TEST(bridge_claims_its_name_and_then_announces_one_device_per_tick) {
                                                        "espnow2mqtt/bridge/set/pairing_code",
                                                        "espnow2mqtt/bridge/set/try_link",
                                                        "espnow2mqtt/bridge/set/time",
-                                                       "espnow2mqtt/bridge/links"}));
+                                                       "espnow2mqtt/bridge/links",
+                                     "espnow2mqtt/bridge/connections"}));
   Effects announced = bridge.tick(kNow);
   CHECK_EQ(payload_on(announced, kHallTopic), hall_payload(kTemperature + "," + kButton));
   CHECK_EQ(announced.subscribe.size(), 1u);
