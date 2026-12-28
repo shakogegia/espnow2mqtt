@@ -79,6 +79,7 @@ def website(aioclient_mock):
 def fast(monkeypatch, enable_custom_integrations, socket_enabled):
     monkeypatch.setattr(hub_module, "NOTIFY_DELAY", 0)
     monkeypatch.setattr(usb_bridge, "RETRY_AFTER", 0.1)
+    monkeypatch.setattr(usb_bridge, "LOOK_EVERY", 0.2)
     monkeypatch.setattr(client, "RECONNECT_INTERVAL_SECONDS", 1)
     # It waits so long for an answer of the old broker before it subscribes on the new one
     monkeypatch.setattr(client, "TIMEOUT_ACK", 1)
@@ -576,6 +577,39 @@ async def test_the_cable_goes_during_an_update(hass, board, bridge, update):
     await until(lambda: bridge()["online"])
 
 
+async def test_home_assistant_restarts_during_an_update(hass, entry, bridge, update):
+    restarts = []
+
+    def restart(event):
+        if event.data["new_state"].attributes.get("update_percentage") == 41 and not restarts:
+            restarts.append(
+                hass.async_create_task(hass.config_entries.async_reload(entry.entry_id))
+            )
+
+    async_track_state_change_event(hass, update, callback(restart))
+    with pytest.raises(HomeAssistantError, match="doesn't answer on its USB port"):
+        await install(hass, update)
+    assert await restarts[0]
+    # The bridge has forgotten the first part
+    await until(lambda: bridge()["online"] and hass.states.get(update).state == "on")
+    await install(hass, update)
+    assert usb(entry)["version"] == "1.3.0"
+
+
+async def test_the_power_fails_during_an_update(hass, entry, board, bridge, update):
+    def restart(event):
+        if event.data["new_state"].attributes.get("update_percentage") == 41:
+            board.happens("restart")
+
+    unsubscribe = async_track_state_change_event(hass, update, callback(restart))
+    with pytest.raises(HomeAssistantError, match="doesn't answer on its USB port"):
+        await install(hass, update)
+    unsubscribe()
+    await until(lambda: bridge()["online"] and hass.states.get(update).state == "on")
+    await install(hass, update)
+    assert usb(entry)["version"] == "1.3.0"
+
+
 async def test_the_cable_comes_and_goes(hass, entry, board, bridge):
     board.unplug()
     await until(lambda: not bridge()["online"])
@@ -717,6 +751,103 @@ async def test_the_bridge_moves_to_another_port(hass, entry, board, bridge, tmp_
     assert result["reason"] == "moved"
     await until(lambda: usb(entry)["state"] == "connected")
     assert len(entry.subentries) == 1
+
+
+def list_ports(monkeypatch, *ports):
+    """Say which boards with USB built in are on which ports."""
+    infos = [SimpleNamespace(device=str(port), serial_number=serial) for port, serial in ports]
+    monkeypatch.setattr("serialx.list_serial_ports", lambda: infos)
+
+
+SERIAL = "34:85:18:0D:0E:0F"  # of the USB port, which is the address in capital letters
+
+
+async def test_the_port_gets_another_name(hass, entry, board, bridge, monkeypatch, tmp_path):
+    first, second = board.port, tmp_path / "ttyACM1"
+    board.unplug()
+    await until(lambda: usb(entry)["state"] == "no_port")
+    list_ports(
+        monkeypatch,
+        (tmp_path / "missing", SERIAL),  # a container lists all ports of the computer
+        ("/dev/null", None),
+        (second, SERIAL),
+    )
+    board.port = second
+    board.plug_in()
+    await until(lambda: usb(entry)["state"] == "connected" and bridge()["online"])
+    assert usb(entry)["port"] == str(second)
+    (subentry,) = entry.subentries.values()
+    assert subentry.data == {"port": str(second)}
+    assert subentry.unique_id == MAC
+
+    # And back, with something else on the port that it had
+    board.unplug()
+    master, slave = os.openpty()
+    try:
+        second.symlink_to(os.ttyname(slave))
+        monkeypatch.setattr(usb_bridge, "NO_ANSWER_AFTER", 0.3)
+        list_ports(monkeypatch, (second, None), (first, SERIAL))
+        board.port = first
+        board.plug_in()
+        await until(lambda: usb(entry)["port"] == str(first))
+        await until(lambda: usb(entry)["state"] == "connected" and bridge()["online"])
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+async def test_a_board_with_two_ports(hass, entry, board, bridge, monkeypatch, tmp_path):
+    """The bridge can use its serial chip, while a second cable is in the USB port of the chip."""
+    monkeypatch.setattr(usb_bridge, "NO_ANSWER_AFTER", 0.3)
+    master, slave = os.openpty()
+    try:
+        silent = os.ttyname(slave)
+        list_ports(monkeypatch, (board.port, "0001"), (silent, SERIAL))
+        opened = []
+        open_port = usb_bridge.async_open_port
+
+        async def spy(hass, port, protocol):
+            opened.append(port)
+            return await open_port(hass, port, protocol)
+
+        monkeypatch.setattr(usb_bridge, "async_open_port", spy)
+        first = str(board.port)
+        board.unplug()
+        await until(lambda: opened[-2:] == [silent, first])
+        board.plug_in()
+        await until(lambda: usb(entry)["state"] == "connected")
+        assert usb(entry)["port"] == first
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+async def test_nothing_reads_the_port(hass, monkeypatch):
+    """The questions don't pile up, and the port is free again soon."""
+    monkeypatch.setattr(usb_bridge, "ASK_EVERY", 0)
+    monkeypatch.setattr(usb_bridge, "TICK", 0.001)
+    monkeypatch.setattr(usb_bridge, "WRITE_TIMEOUT", 0.1)
+    assert await async_setup_component(hass, "usb", {})
+    master, slave = os.openpty()
+    cable = usb_bridge.UsbBridge(hass, os.ttyname(slave), lambda: None)
+    cable.async_start()
+    try:
+        await until(lambda: cable._transport)
+        cable._transport.write(bytes(100_000))
+        await asyncio.sleep(0.1)  # until the port is full
+        waiting = cable._transport.get_write_buffer_size()
+        assert waiting > 0
+        await asyncio.sleep(0.2)
+        assert cable._transport.get_write_buffer_size() == waiting
+        await cable.async_stop()
+        again = usb_bridge.UsbBridge(hass, os.ttyname(slave), lambda: None)
+        again.async_start()
+        await until(lambda: again._transport)
+        await again.async_stop()
+    finally:
+        await cable.async_stop()
+        os.close(master)
+        os.close(slave)
 
 
 async def test_a_port_without_a_bridge(hass, entry, monkeypatch, tmp_path):

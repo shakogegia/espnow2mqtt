@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
+from functools import partial
 import struct
 from typing import Any
 
@@ -189,6 +190,13 @@ class UsbBridges:
         self._changed()
 
     @callback
+    def _on_move(self, subentry_id: str, port: str) -> None:
+        """Keep the new port of a bridge, so that it is the first one to open the next time."""
+        if subentry := self._entry.subentries.get(subentry_id):
+            data = {**subentry.data, CONF_PORT: port}
+            self._hass.config_entries.async_update_subentry(self._entry, subentry, data=data)
+
+    @callback
     def async_leftovers(self) -> list[tuple[str, ConfigEntry]]:
         """Return the bridges on cables that ESPHome's integration still has, by MAC address.
 
@@ -238,11 +246,15 @@ class UsbBridges:
 
     async def _async_follow(self) -> None:
         wanted = {
-            s.subentry_id: s.data[CONF_PORT]
+            s.subentry_id: (s.data[CONF_PORT], s.unique_id or "")
             for s in self._wanted()
             if s.subentry_id not in self._borrowed
         }
-        old = [i for i, bridge in self._bridges.items() if wanted.get(i) != bridge.port]
+        old = [
+            i
+            for i, bridge in self._bridges.items()
+            if i not in wanted or wanted[i][0] != bridge.port
+        ]
         new = [i for i in wanted if i not in self._bridges or i in old]
         gone = [self._bridges.pop(i) for i in old]
         for bridge in gone:
@@ -252,7 +264,15 @@ class UsbBridges:
         for subentry_id in new:
             # Not started twice, and not after async_stop
             if subentry_id not in self._bridges and self._unsubscribe:
-                bridge = UsbBridge(self._hass, wanted[subentry_id], self._on_change, self._found)
+                port, mac = wanted[subentry_id]
+                bridge = UsbBridge(
+                    self._hass,
+                    port,
+                    self._on_change,
+                    self._found,
+                    mac=mac,
+                    moved=partial(self._on_move, subentry_id),
+                )
                 self._bridges[subentry_id] = bridge
                 bridge.async_start()
         if old or new:

@@ -102,10 +102,14 @@ def test_a_window_and_a_second_try():
     assert link.waiting == waiting - 240
 
 
-def test_a_bad_cable_loses_and_repeats_nothing():
+@pytest.mark.parametrize("position", [0, 2**32 - 5000])
+def test_a_bad_cable_loses_and_repeats_nothing(position):
+    """Also not after months, when the positions start again at 0."""
     rng = random.Random(1)
     # The bridge's end speaks the same language, apart from the start
     ends = [opened(), opened()]
+    for end in ends:
+        end._stream._confirmed = end._stream._wanted = position
     sent = [
         [Message(rng.randrange(1, 9), rng.randbytes(rng.randrange(400))) for _ in range(60)]
         for _ in ends
@@ -131,3 +135,4 @@ def test_a_bad_cable_loses_and_repeats_nothing():
                     if isinstance(event, Message)
                 ]
     assert got == [sent[1], sent[0]]
+    assert all((end._stream._confirmed < 2**31) for end in ends)
