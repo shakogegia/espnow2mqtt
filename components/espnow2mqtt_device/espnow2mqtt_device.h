@@ -331,8 +331,11 @@ class Espnow2MqttDevice final : public Component {
   Espnow2MqttDevice();
 #endif
   void set_pairing_code(const char *pairing_code) { this->pairing_code_ = pairing_code; }
+  void set_area(const char *area) { this->area_ = area; }
   void set_expire_after(uint16_t seconds) { this->expire_after_s_ = seconds; }
   void set_relay(bool relay) { this->relay_ = relay; }
+  /// Sends in Espressif's Long Range mode if the bridge hears that
+  void set_long_range(bool long_range) { this->long_range_ = long_range; }
   /// Lets Home Assistant flash the lights. Older bridges refuse the device then
   void set_flash_lights(bool flash_lights) { this->flash_lights_ = flash_lights; }
 #ifdef USE_ESPNOW2MQTT_LOG
@@ -517,9 +520,11 @@ class Espnow2MqttDevice final : public Component {
 #endif
 
   const char *pairing_code_{""};
+  const char *area_{""};
   uint16_t expire_after_s_{0};
   const e2m::Updates *updates_{nullptr};
   bool relay_{false};
+  bool long_range_{false};
   bool flash_lights_{false};
 #ifdef USE_SWITCH
   void follow_switches_();
@@ -600,21 +605,44 @@ template<typename... Ts> class CallAction : public Action<Ts...>, public Parente
     this->data_.push_back([key, json](JsonObject root, const Ts &...x) { root[key] = serialized(json); });
   }
 
+  /// A value that Home Assistant fills in, such as "It is {{ humidity }} %", as data_template on Wi-Fi
+  template<typename V> void add_template(const char *key, V text) {
+    TemplatableValue<std::string, Ts...> value = text;
+    this->templates_.push_back([key, value](JsonObject root, const Ts &...x) { root[key] = value.value(x...); });
+  }
+  /// What a template can use by its name
+  template<typename F> void add_variable(const char *key, F value) {
+    this->variables_.push_back([key, value](JsonObject root, const Ts &...x) { root[key] = value(x...); });
+  }
+
   void play(const Ts &...x) override {
     e2m::Call call;
     call.action = this->action_.value(x...);
     call.entity_id = this->entity_id_.value(x...);
-    if (!this->data_.empty()) {
+    if (!this->data_.empty() || !this->templates_.empty()) {
       call.data = json::build_json([&](JsonObject root) {
         for (const auto &add : this->data_)
           add(root, x...);
+        if (this->templates_.empty())
+          return;
+        // The templates and then their variables, which docs/protocol.md describes
+        JsonArray both = root["data_template"].to<JsonArray>();
+        JsonObject templates = both.add<JsonObject>();
+        for (const auto &add : this->templates_)
+          add(templates, x...);
+        JsonObject variables = both.add<JsonObject>();
+        for (const auto &add : this->variables_)
+          add(variables, x...);
       });
     }
     this->parent_->call(std::move(call));
   }
 
  protected:
-  std::vector<std::function<void(JsonObject, const Ts &...)>> data_;
+  using Part = std::function<void(JsonObject, const Ts &...)>;
+  std::vector<Part> data_;
+  std::vector<Part> templates_;
+  std::vector<Part> variables_;
 };
 
 template<typename... Ts> class ConnectedCondition : public Condition<Ts...>, public Parented<Espnow2MqttDevice> {

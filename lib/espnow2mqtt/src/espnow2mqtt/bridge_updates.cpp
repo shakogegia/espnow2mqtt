@@ -195,12 +195,15 @@ Bridge::Data Bridge::blocks_for(const Packet& packet, const Mac& to) {
   uint32_t chunk = wants_long ? kLongFirmwareChunk : kFirmwareChunk;
   const bool relayed = to != mac;
   if (download_->to != to) start_rate(to);
+  // Long Range mode has only one rate, which is low
+  const bool far = uses_long_range(to);
   // The way to a relay can always be fast, because its radio confirms each packet
-  const Rate rate = (relayed ? ways_ : ways) & kFastRate ? download_->rate : Rate::Mbit1;
+  const bool fast = !far && (relayed ? ways_ : ways) & kFastRate;
+  const Rate rate = fast ? download_->rate : Rate::Mbit1;
   const uint8_t most = wants_long ? kMaxLongChunksPerFetch : kMaxChunksPerFetch;
   uint32_t count = std::min(fetch->chunks, most);
   // In the air for so long, most of them get lost if some do
-  const bool too_slow = count > 1 && (ways_ & kFastRate) && rate == Rate::Mbit1;
+  const bool too_slow = far || (count > 1 && (ways_ & kFastRate) && rate == Rate::Mbit1);
   if (wants_long && (too_slow || !takes_long_frames(devices_.at(mac), mac, to))) {
     // The device takes the same data in short ones too. But up to version 0.29.0 not if it asked
     // for a single one. Then it asks again after an empty block, and not for a long one, as that
@@ -238,12 +241,15 @@ void Bridge::start_rate(const Mac& to) {
   download.went_up = false;
 }
 
-Rate Bridge::sent(const Mac& to, Rate rate, uint32_t took_us, bool confirmed) {
+Rate Bridge::sent(const Frame& frame, uint32_t took_us, bool confirmed) {
+  const Mac& to = frame.to;
+  const Rate rate = frame.rate;
   if (!download_ || download_->to != to) return rate;
   Download& download = *download_;
   download.delivery.radio_us += took_us;
   ++(confirmed ? download.delivery.packets[static_cast<size_t>(rate)]
                : download.delivery.unconfirmed);
+  if (frame.long_range) return rate;
   // It was on its way before the rate changed
   if (rate != download.rate) return std::min(rate, download.rate);
   if (confirmed) {

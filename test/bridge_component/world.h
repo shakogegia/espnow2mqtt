@@ -79,6 +79,7 @@ struct Program {
   esphome::espnow2mqtt::UsbUpdate usb_update;
   esphome::espnow2mqtt::Antenna antenna;
   esphome::espnow2mqtt::BridgeName name;
+  esphome::espnow2mqtt::LongRange long_range;
   esphome::espnow2mqtt::Espnow2MqttComponent component;
 };
 
@@ -179,6 +180,7 @@ class World {
     }
     this->program_->component.set_connection(connection);
     this->program_->component.set_antenna(&this->program_->antenna);
+    this->program_->component.set_long_range(&this->program_->long_range);
     this->program_->name.set_connection(connection);
     if (!this->fixed_name.empty())
       this->program_->name.set_fixed(this->fixed_name.c_str());
@@ -204,12 +206,16 @@ class World {
     chip.away = false;
     chip.scan_ends = 0;
     chip.max_tx_power = 80;
+    chip.modes = WIFI_PROTOCOL_11B;
+    chip.radio_on = !chip.usb && !chip.ethernet;  // or only the component that needs it starts it
     chip.on_air.clear();
     chip.pins.clear();
     chip.claimed = 0x3f000;
     this->guard_([this] {
       this->program_->antenna.setup();
       this->program_->name.setup();
+      this->program_->long_range.setup();
+      chip.radio_on = true;
       this->program_->component.setup();
     });
   }
@@ -323,6 +329,7 @@ class World {
       }
       esphome::App.wake_requested = false;
       program.antenna.loop();
+      program.long_range.loop();
       if (!program.component.is_failed())
         program.component.loop();
       if (chip.usb || chip.ethernet)
@@ -339,7 +346,9 @@ class World {
 
   void bridge_sends_(const Frame &frame) {
     // Only a restart with an old epoch gives two frames the same nonce
-    const Seq seq = peek_header(frame.bytes)->seq;
+    const Header header = *peek_header(frame.bytes);
+    const Seq seq = header.seq;
+    CHECK_EQ(chip.sends_long_range(frame), header.long_range);
     CHECK(this->seqs_.emplace(seq.epoch, seq.counter).second);
     uint32_t epoch = 0;
     memcpy(&epoch, chip.flash.at(EPOCH).data(), sizeof epoch);
@@ -359,7 +368,8 @@ class World {
       node.states[state.path].push_back(std::move(state.value));
     if (effects.channel)
       node.channel = *effects.channel;
-    if (effects.send && node.channel == CHANNEL && !chip.away)
+    if (effects.send && node.channel == CHANNEL && !chip.away &&
+        (chip.has_long_range() || !effects.send->long_range))
       chip.on_air.push_back({node.config.mac, effects.send->to, effects.send->bytes, node.rssi});
     if (effects.firmware) {
       const Bytes &data = effects.firmware->data;

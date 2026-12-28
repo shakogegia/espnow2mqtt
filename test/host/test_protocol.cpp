@@ -258,3 +258,22 @@ TEST(seq_counter_stops_instead_of_wrapping) {
   CHECK_ERROR(counter.next(), Error::OutOfCounters);
   CHECK_ERROR(counter.next(), Error::OutOfCounters);
 }
+
+// It is in the byte that isn't signed, so a relay can change it
+TEST(protocol_frame_says_if_it_goes_out_in_long_range_mode) {
+  Header marked = header(PacketType::Report);
+  marked.long_range = true;
+  Frame frame{kOrigin, *seal(kKey, marked, Bytes{7}), Rate::Mbit11};
+  CHECK_EQ(frame.bytes[kHeaderSize - 1], 0x0A);
+  set_long_range(frame, false);
+  CHECK_EQ(frame.bytes[kHeaderSize - 1], 0x02);
+  set_tries(frame.bytes, 3);
+  set_long_range(frame, true);
+  set_ttl(frame.bytes, 1);
+  const Result<Packet> packet = open(kKey, frame.bytes);
+  REQUIRE_OK(packet);
+  CHECK(packet->header.long_range);
+  CHECK_EQ(packet->header.ttl, 1);
+  CHECK_EQ(packet->header.tries, 3);
+  CHECK(frame.rate == Rate::Mbit1);  // the mode has only one
+}

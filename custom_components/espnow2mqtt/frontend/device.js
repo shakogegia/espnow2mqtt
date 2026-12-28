@@ -22,7 +22,8 @@ export const Device = (Base) => class extends Base {
     const canChoose = device.connection || this._relaysFor(device).length > 0;
     const loss = device.loss === null ? missing : `${device.loss}%`;
     const manyBridges = this._data.bridges.length > 1 && bridge;
-    const direct = manyBridges ? this._bridgeName(bridge) : "Bridge";
+    const receiver = manyBridges ? this._bridgeName(bridge) : "Bridge";
+    const direct = device.long_range ? `${receiver}, in Long Range mode` : receiver;
     const facts = [
       [
         near ? `Signal at ${near}` : "Signal",

@@ -662,8 +662,10 @@ JsonObject open_payload(const Mac& device, const BridgeId& bridge, const Descrip
       .string("name", description.name)
       .string("model", description.model)
       .string("sw_version", description.sw_version)
-      .string("via_device", bridge_id(bridge.mac))
-      .close()
+      .string("via_device", bridge_id(bridge.mac));
+  // Home Assistant uses it only for a device that it sees for the first time
+  if (!description.area.empty()) json.string("suggested_area", description.area);
+  json.close()
       .raw("origin", origin_info())
       .raw("availability", device_availability(device, bridge))
       .string("availability_mode", "all")
@@ -1374,6 +1376,7 @@ Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned>
     json.raw(route.relays == 2 ? "first_relay_rssi" : "relay_rssi", std::to_string(*route.relay_rssi));
   }
   if (route.is_relay) json.raw("is_relay", "true");
+  if (route.long_range) json.raw("long_range", "true");
   if (route.choice_failed) json.raw("choice_failed", "true");
   if (cant_show) json.string("problem", description_problem(*cant_show));
   if (awake) json.raw("awake", "true");
@@ -1500,6 +1503,7 @@ Message health_message(const BridgeId& bridge, const BridgeHealth& health) {
       .raw("connections", "true");
   if (health.temperature) json.raw("temperature", std::to_string(*health.temperature));
   if (health.low_power) json.raw("low_power", "true");
+  if (health.long_range) json.raw("long_range", *health.long_range ? "true" : "false");
   return {bridge.topic(kHealthPart), json.str()};
 }
 

@@ -58,7 +58,7 @@ Everything that has a `name` shows up in Home Assistant, with its unit and icon.
 | `platform: homeassistant` under `sensor`, `text_sensor` or `binary_sensor` | Change it to `platform: espnow2mqtt_device`, which [reads the state](device-actions.md#read-a-state) through the bridge |
 | `platform: homeassistant` under `switch`, `number`, `select`, `button` or `text` | Change it to `platform: espnow2mqtt_device`, which [controls the entity](device-actions.md#control-an-entity) through the bridge. A select also needs its `options` |
 | `platform: homeassistant` under `light` | Remove it. A `switch` as above turns the light on and off |
-| `homeassistant.action` or `homeassistant.service` | Use [`espnow2mqtt_device.call`](#options). It takes one entity, so an action for several entities becomes one for each |
+| `homeassistant.action` or `homeassistant.service` | Use [`espnow2mqtt_device.call`](#options). It takes one entity, so an action for several entities becomes one for each. `data_template` and `variables` [stay as they are](device-actions.md#templates) |
 | `homeassistant.event` | Use [`espnow2mqtt_device.event`](device-actions.md#fire-an-event), which fires the same event |
 | `actions` under `api` | Move them to the [`actions`](types.md#actions) of `espnow2mqtt_device`. In Home Assistant they get a new name |
 | `api.connected` or `wifi.connected` in a condition | Ask [if the bridge answers](#connected) with `espnow2mqtt_device.connected` |
@@ -241,6 +241,7 @@ espnow2mqtt_device:
 
 - A device can have 64 entities, and each thing that a light, a cover, a fan, a siren, a robot, a humidifier, a water heater or a thermostat can do counts as one more. The names, units and icons of all of them together can have 4,096 bytes, which is enough for about 64 sensors. A bridge with a version before 0.33.0 takes only half of that, or about 35 sensors, so [update the bridge](bridge.md#updates) before you install such a device.
 - A few details of ESPHome don't reach Home Assistant: the separate brightness of a color and of a white light that are on together, the away mode and the two targets of a water heater, and everything after the first 63 bytes of a text.
+- The `area` under `esphome:` counts as on Wi-Fi. Home Assistant puts a new device into that area, and makes the area if it isn't there. A current Home Assistant also starts the entity IDs with it, such as `sensor.kitchen_meter_power`. All of that happens only when Home Assistant sees the device for the first time. Later you move it on the [ESP-NOW page](home-assistant.md). It needs a bridge with version 0.37.0 or newer. One from 0.32.0 on leaves the area out, and **an older one refuses the whole device**. So update the bridge first.
 - With a `pairing_code`, the device pairs only with a bridge that has the same code. [Use a pairing code](pairing.md#code) says how.
 - `watch` gives a state of Home Assistant to an automation. A sensor can also [have that state](device-actions.md#read-a-state).
 - The action `espnow2mqtt_device.call` runs a Home Assistant action, `espnow2mqtt_device.event` [fires an event](device-actions.md#fire-an-event) there, and `espnow2mqtt_device.pair` starts pairing.
@@ -250,5 +251,5 @@ espnow2mqtt_device:
 - `flash_lights: true` lets an automation in Home Assistant [flash a light](types.md#flash).
 - The device sends the warnings and errors of its log to Home Assistant, where the [ESP-NOW page](home-assistant.md#recent-activity) lists them. So you see without a cable that a sensor doesn't answer. Each line takes up to 120 bytes of a packet that the device sends anyway. A device that sleeps sends one more packet in a wake with a new line. `send_warnings: false` turns it off.
 - `live_log: true` gives a device that is always on the switch **Live log**. While it is on, the device sends every line that ESPHome's `logger` writes, and [the device's page](home-assistant.md#log) shows them as they arrive. So you can read the log of a device in a wall or on a roof. The device sends up to four packets a second for it, and it turns the switch off after 10 minutes. A device with `deep_sleep` has no live log, unless it has a `sleep_switch`.
-- To reach a bridge that is far away, [use a relay](relay.md).
+- To reach a bridge that is far away, [use a relay](relay.md). `long_range: true` lets the device use the ESP32's [Long Range mode](range.md#long-range-mode).
 - To let the device sleep between its reports, see [Run on a battery](battery.md).

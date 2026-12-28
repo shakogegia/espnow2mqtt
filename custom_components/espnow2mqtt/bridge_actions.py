@@ -108,6 +108,12 @@ class BridgeActions:
         bridge = self._online_bridge(bridge_name)
         await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/permit_join", "OFF", 1)
 
+    async def async_set_long_range(self, bridge_name: str, on: bool) -> None:
+        """Let the bridge also hear devices in Long Range mode, or not. It restarts for that."""
+        bridge = self._online_bridge(bridge_name)
+        payload = "ON" if on else "OFF"
+        await mqtt.async_publish(self._hass, f"{DOMAIN}/{bridge.name}/set/long_range", payload, 1)
+
     async def async_set_led(
         self, bridge_name: str, pin: int | None, *, inverted: bool, color: bool
     ) -> None:

@@ -58,6 +58,7 @@ class Relay {
   void note_fetch(const Header& fetch, const Mac& from, uint64_t now_ms);
   std::optional<Mac> way_of(const Header& block, bool is_long, uint64_t now_ms);
 
+  bool far_ = false;  // the last packet of a device came in Long Range mode
   std::array<Passed, 16> passed_;
   size_t oldest_ = 0;
   std::vector<Fetched> fetched_;

@@ -183,6 +183,7 @@ HEALTH_FIELDS = (
     "connections",
     "temperature",
     "low_power",
+    "long_range",
 )
 
 
@@ -501,6 +502,7 @@ class Hub:
             "first_relay": contact.first_relay if contact.first_relay in self._devices else None,
             "relay_rssi": contact.relay_rssi,
             "is_relay": contact.is_relay,
+            "long_range": contact.long_range,
             "connection": self._connection(device),
             "choice_failed": contact.choice_failed,
             "problem": contact.problem,
@@ -1286,6 +1288,7 @@ class Hub:
         elif contact.lossy_since is None:
             contact.lossy_since = contact.last_seen
         contact.is_relay = diagnostics.get("is_relay") is True
+        contact.long_range = diagnostics.get("long_range") is True
         contact.choice_failed = diagnostics.get("choice_failed") is True
         contact.problem = _text(diagnostics.get("problem"))
         contact.awake = diagnostics.get("awake") is True

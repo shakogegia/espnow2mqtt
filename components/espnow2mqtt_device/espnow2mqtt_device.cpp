@@ -32,7 +32,7 @@ static constexpr uint32_t FIND_MS = 6000;
 static constexpr uint32_t FIND_MORE_MS = 2500;
 static constexpr size_t MAX_OPTIONAL = 32;
 /// What __init__.py reserves on an ESP8266 as RTC_BYTES
-static_assert(sizeof(e2m::DeviceRtc) == 72, "change __init__.py too");
+static_assert(sizeof(e2m::DeviceRtc) == 76, "change __init__.py too");
 
 #ifdef ESPHOME_PROJECT_VERSION
 static constexpr const char *SW_VERSION = ESPHOME_PROJECT_VERSION;
@@ -631,11 +631,13 @@ void Espnow2MqttDevice::start_() {
   options.name = cut(view(name));
   options.model = ESPHOME_VARIANT;
   options.sw_version = cut(SW_VERSION);
+  options.area = cut(this->area_);
   options.pairing_code = this->pairing_code_;
   options.expire_after_s = this->expire_after_s_;
   options.updates = this->updates_;
   options.accept_update_risk = true;  // the YAML has asked for it, on a chip where there is one
   options.relay = this->relay_;
+  options.long_range = this->long_range_;
 #ifdef USE_ESPNOW2MQTT_LOG
   options.live_log = this->live_log_ && this->stays_awake_();
 #endif
@@ -876,6 +878,7 @@ void Espnow2MqttDevice::dump_config() {
   ESP_LOGCONFIG(TAG, "espnow2mqtt device:");
   ESP_LOGCONFIG(TAG, "  Paired: %s", YESNO(this->device_.has_value() && this->device_->paired()));
   ESP_LOGCONFIG(TAG, "  Relay: %s", YESNO(this->relay_));
+  ESP_LOGCONFIG(TAG, "  Long Range mode: %s", YESNO(this->long_range_));
   ESP_LOGCONFIG(TAG, "  Entities: %u", static_cast<unsigned>(this->entries_.size()));
 }
 

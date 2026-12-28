@@ -236,6 +236,10 @@ void Espnow2MqttComponent::setup() {
   this->carry_out_(this->bridge_->set_antenna(this->antenna_->kept()));
   if (this->temperature_.setup())
     this->bridge_->has_temperature();
+#ifdef USE_ESPNOW2MQTT_LONG_RANGE
+  this->long_range_->start();
+  this->bridge_->can_hear_long_range(this->long_range_->is_on());
+#endif
   for (const e2m::Mac &mac : this->saved_devices_()) {
     if (auto saved = this->load_device_(mac)) {
       this->bridge_->restore({mac, std::move(*saved)}, this->load_settings_(mac));
@@ -451,6 +455,9 @@ void Espnow2MqttComponent::on_mqtt_message(StringRef topic, StringRef payload) {
 
 void Espnow2MqttComponent::on_mqtt_connect() {
   this->mqtt_away_ = false;
+#ifdef USE_ESPNOW2MQTT_LONG_RANGE
+  this->long_range_->works();
+#endif
   this->carry_out_(this->bridge_->on_mqtt_connected(millis_64()));
 }
 
@@ -462,8 +469,8 @@ void Espnow2MqttComponent::on_mqtt_disconnect() {
   this->mqtt_away_ = true;
   // ESPHome would subscribe again before subscribe_() can clear a retained message, and the claim topic must come after
   // the topics of the devices
-  for (const char *part : {e2m::kPermitJoinPart, e2m::kPairingCodePart, e2m::kLedPart, e2m::kLinksPart,
-                           e2m::kConnectionsPart, e2m::kClaimPart})
+  for (const char *part : {e2m::kPermitJoinPart, e2m::kPairingCodePart, e2m::kLedPart, e2m::kLongRangePart,
+                           e2m::kLinksPart, e2m::kConnectionsPart, e2m::kClaimPart})
     this->unsubscribe_(this->bridge_->id().topic(part));
   // The next one may take other topics. The bridge asks for them again when it announces the devices.
   if (this->connection_->is_cable()) {
@@ -486,6 +493,9 @@ void Espnow2MqttComponent::publish_health_() {
   health.devices = this->bridge_->device_count();
   health.temperature = this->temperature_.read();
   health.low_power = this->has_low_power_();
+#ifdef USE_ESPNOW2MQTT_LONG_RANGE
+  health.long_range = this->long_range_->is_on();
+#endif
   e2m::Message message = e2m::health_message(this->bridge_->id(), health);
   this->enqueue_message_({std::move(message.topic), std::move(message.payload), true, true});
 }
@@ -533,6 +543,16 @@ void Espnow2MqttComponent::carry_out_(e2m::Effects effects, bool insists) {
     ESP_LOGI(TAG, "%s", news.c_str());
   if (effects.led)
     this->led_.turn(*effects.led);
+#ifdef USE_ESPNOW2MQTT_LONG_RANGE
+  if (effects.long_range) {
+    if (this->long_range_->save(*effects.long_range)) {
+      ESP_LOGI(TAG, "Restarting with Long Range mode %s", ONOFF(*effects.long_range));
+      App.safe_reboot();
+    } else {
+      this->bridge_->can_hear_long_range(this->long_range_->is_on());
+    }
+  }
+#endif
   if (effects.links) {
     this->save_links_(NVS_LINKS, *effects.links);
     this->connection_->set_has_other_work(this->bridge_->has_links());
@@ -662,6 +682,7 @@ void Espnow2MqttComponent::drain_queue_() {
       if (this->is_away_ || this->sending_ >= MAX_SENDING)
         break;
       if (this->sending_to_ && (*this->sending_to_ != answer.frame.to || this->sending_rate_ != answer.frame.rate ||
+                                this->sending_far_ != answer.frame.long_range ||
                                 this->sending_power_ != this->power_of_(answer)))
         break;
       this->send_(std::move(answer));
@@ -671,17 +692,29 @@ void Espnow2MqttComponent::drain_queue_() {
 }
 
 #ifdef ESP_NOW_MAX_DATA_LEN_V2
-static void set_rate(const e2m::Mac &peer, e2m::Rate rate) {
+static void set_rate(const e2m::Mac &peer, e2m::Rate rate, bool long_range = false) {
   // All of 802.11b
   static constexpr wifi_phy_rate_t RATES[e2m::kRates] = {WIFI_PHY_RATE_1M_L, WIFI_PHY_RATE_5M_L, WIFI_PHY_RATE_11M_L};
   esp_now_rate_config_t config{};
   config.phymode = WIFI_PHY_MODE_11B;
   config.rate = RATES[static_cast<size_t>(rate)];
+  if (long_range) {
+    config.phymode = WIFI_PHY_MODE_LR;
+    config.rate = WIFI_PHY_RATE_LORA_250K;
+  }
   const esp_err_t err = esp_now_set_peer_rate_config(peer.data(), &config);
   if (err != ESP_OK)  // the frames arrive as slowly as all others
     ESP_LOGD(TAG, "Can't change the rate: %s", esp_err_to_name(err));
 }
 #endif
+
+bool Espnow2MqttComponent::hears_long_range_() const {
+#ifdef USE_ESPNOW2MQTT_LONG_RANGE
+  return this->long_range_->is_on();
+#else
+  return false;
+#endif
+}
 
 Power Espnow2MqttComponent::power_of_(const Answer &answer) const {
   return answer.power.value_or(this->power_ ? this->power_->usual() : Power::FULL);
@@ -700,13 +733,15 @@ void Espnow2MqttComponent::send_(Answer answer) {
     if (this->peer_added_)
       err = this->parent_->add_peer(frame.to.data());
     this->sending_rate_ = frame.rate;
+    this->sending_far_ = frame.long_range;
     this->sending_power_ = this->power_of_(this->in_the_air_.back());
     if (this->power_)
       this->power_->use(this->sending_power_);
     this->on_air_since_ = micros();
 #ifdef ESP_NOW_MAX_DATA_LEN_V2
-    if (frame.rate != e2m::Rate::Mbit1 && err == ESP_OK)
-      set_rate(frame.to, frame.rate);
+    // With Long Range mode, a peer without a rate of its own may get that for everything
+    if ((frame.rate != e2m::Rate::Mbit1 || this->hears_long_range_()) && err == ESP_OK)
+      set_rate(frame.to, frame.rate, frame.long_range);
 #endif
   }
   if (err == ESP_OK)
@@ -725,10 +760,10 @@ void Espnow2MqttComponent::on_sent_(bool confirmed) {
   this->in_the_air_.pop_front();
   e2m::Frame &frame = answer.frame;
   // A higher rate fails for other reasons
-  const bool compares = this->power_ && frame.rate == e2m::Rate::Mbit1;
+  const bool compares = this->power_ && frame.rate == e2m::Rate::Mbit1 && !frame.long_range;
   if (confirmed && compares)
     this->power_->confirmed(this->sending_power_);
-  frame.rate = this->bridge_->sent(frame.to, frame.rate, now - this->on_air_since_, confirmed);
+  frame.rate = this->bridge_->sent(frame, now - this->on_air_since_, confirmed);
   this->on_air_since_ = now;
   // Only the last one, because the device takes the frames of an answer in order. If a later one arrives, it asks again
   // at once.
@@ -753,7 +788,7 @@ void Espnow2MqttComponent::on_sent_(bool confirmed) {
 void Espnow2MqttComponent::finish_send_() {
   if (--this->sending_ == 0) {
 #ifdef ESP_NOW_MAX_DATA_LEN_V2
-    if (this->sending_rate_ != e2m::Rate::Mbit1)
+    if (this->sending_rate_ != e2m::Rate::Mbit1 || this->sending_far_)
       set_rate(*this->sending_to_, e2m::Rate::Mbit1);
 #endif
     if (this->peer_added_)

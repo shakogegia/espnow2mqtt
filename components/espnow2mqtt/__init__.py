@@ -57,6 +57,7 @@ DEPENDENCIES = ["espnow"]
 
 # The part of the chip that sends the color to an LED
 WITHOUT_RMT = (VARIANT_ESP32C2, VARIANT_ESP32C61)
+WITHOUT_LONG_RANGE = (VARIANT_ESP32C2,)
 
 CONF_ANTENNA_ID = "antenna_id"
 CONF_BACKUP_KEY = "backup_key"
@@ -65,6 +66,7 @@ CONF_COLOR_LED_PIN = "color_led_pin"
 CONF_CONNECTION = "connection"
 CONF_ESPNOW_ID = "espnow_id"
 CONF_LED_PIN = "led_pin"
+CONF_LONG_RANGE_ID = "long_range_id"
 CONF_MQTT_CONNECTION_ID = "mqtt_connection_id"
 CONF_NAME_ID = "name_id"
 CONF_OWN_CHANNEL_ID = "own_channel_id"
@@ -96,6 +98,7 @@ OwnChannel = espnow2mqtt_ns.class_("OwnChannel", cg.Component)
 BridgeName = espnow2mqtt_ns.class_("BridgeName", cg.Component)
 Antenna = espnow2mqtt_ns.class_("Antenna", cg.Component)
 WifiPower = espnow2mqtt_ns.class_("WifiPower", cg.Component)
+LongRange = espnow2mqtt_ns.class_("LongRange", cg.Component)
 
 
 # Matches valid_bridge_name in the library
@@ -147,6 +150,7 @@ CONFIG_SCHEMA = cv.All(
             cv.GenerateID(CONF_NAME_ID): cv.declare_id(BridgeName),
             cv.GenerateID(CONF_ANTENNA_ID): cv.declare_id(Antenna),
             cv.GenerateID(CONF_WIFI_POWER_ID): cv.declare_id(WifiPower),
+            cv.GenerateID(CONF_LONG_RANGE_ID): cv.declare_id(LongRange),
             cv.Optional(CONF_CONNECTION, default=WIFI): cv.one_of(WIFI, USB, ETHERNET, lower=True),
             cv.Optional(CONF_NAME): _name,
             cv.Optional(CONF_BACKUP_KEY): cv.sensitive(_backup_key),
@@ -302,6 +306,11 @@ async def to_code(config: ConfigType) -> None:
     cg.add(var.set_antenna(antenna))
     await cg.register_component(var, config)
     await cg.register_parented(var, config[CONF_ESPNOW_ID])
+    if get_esp32_variant() not in WITHOUT_LONG_RANGE:
+        cg.add_define("USE_ESPNOW2MQTT_LONG_RANGE")
+        long_range = cg.new_Pvariable(config[CONF_LONG_RANGE_ID])
+        await cg.register_component(long_range, {})
+        cg.add(var.set_long_range(long_range))
     if not has_wifi:
         cg.add_define("USE_ESPNOW2MQTT_OWN_CHANNEL")
         channel = cg.new_Pvariable(config[CONF_OWN_CHANNEL_ID])

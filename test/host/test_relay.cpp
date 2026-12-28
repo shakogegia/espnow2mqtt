@@ -54,16 +54,21 @@ struct Line {
   std::vector<Publish> published;
   std::vector<Air> sent;
   size_t reach = 1;
+  size_t far_reach = 2;             // in Long Range mode
+  bool bridge_hears_far = false;
   std::vector<size_t> off;           // places without power
   std::optional<size_t> deaf_to;     // the bridge misses broadcasts from here
 
-  Line(const std::vector<Mac>& macs, const std::vector<bool>& relays) {
+  // Those in long_range have that mode
+  Line(const std::vector<Mac>& macs, const std::vector<bool>& relays,
+       const std::vector<bool>& long_range = {}) {
     keep(rig::connect(bridge, now = 10000));
     for (size_t i = 0; i < macs.size(); ++i) {
       Node& node = nodes.emplace_back();
       node.config.mac = macs[i];
       node.config.listening = relays[i];
       node.config.relay = relays[i];
+      node.config.long_range = i < long_range.size() && long_range[i];
       node.config.description.name = "Node " + std::to_string(i + 1);
       node.config.description.entities = {
           rig::make_entity(1, EntityKind::Sensor, "value", "Value"),
@@ -101,7 +106,10 @@ struct Line {
 
   void deliver(const Air& a) {
     for (size_t place = 0; place <= nodes.size(); ++place) {
-      if (place == a.from || distance(place, a.from) > reach) continue;
+      if (place == a.from) continue;
+      if (distance(place, a.from) > (a.frame.long_range ? far_reach : reach)) continue;
+      const bool hears_far = place == 0 ? bridge_hears_far : nodes[place - 1].config.long_range;
+      if (a.frame.long_range && !hears_far) continue;
       if (std::count(off.begin(), off.end(), place) > 0) continue;
       if (place == 0 && deaf_to == a.from && a.frame.to == kBroadcast) continue;
       if (a.frame.to != kBroadcast && a.frame.to != mac_at(place)) continue;
@@ -813,4 +821,98 @@ TEST(driver_passes_frames_on_only_as_a_relay) {
   sleeper.relay = true;
   DeviceDriver driver(chip, sleeper);
   CHECK(!driver.begin());
+}
+
+// The time that a report of the node at this place takes, or 0 if none arrives
+static uint32_t report(Line& line, size_t place, int32_t value) {
+  DeviceSession& session = *line.nodes[place - 1].session;
+  CHECK(session.set_value(1, value).ok());
+  for (uint32_t took = 1; took < 4000; ++took) {
+    line.run(1);
+    if (line.value_of(place) == std::to_string(value) && session.idle()) return took;
+  }
+  return 0;
+}
+
+static size_t sent_from(const Line& line, size_t place, bool long_range) {
+  return static_cast<size_t>(std::count_if(line.sent.begin(), line.sent.end(), [&](const Line::Air& a) {
+    return a.from == place && a.frame.long_range == long_range;
+  }));
+}
+
+TEST(long_range_reaches_the_bridge_without_a_relay) {
+  Line line({kPlug, kFar}, {false, false}, {false, true});
+  line.bridge_hears_far = true;
+  REQUIRE(report(line, 2, 20) > 0);  // its description goes first
+  line.sent.clear();
+  CHECK(report(line, 2, 21) < 10);
+  CHECK_EQ(sent_from(line, 2, true), 1u);
+  CHECK_EQ(sent_from(line, 0, true), 1u);
+  CHECK_EQ(sent_from(line, 2, false) + sent_from(line, 0, false), 0u);
+  CHECK(line.nodes[1].session->uses_long_range());
+  CHECK(line.last_on("espnow2mqtt/" + mac_text(kFar) + "/diagnostics").find("\"long_range\":true") !=
+        std::string::npos);
+  // The bridge goes on in the normal mode with the others
+  REQUIRE(report(line, 1, 5) > 0);
+  CHECK_EQ(sent_from(line, 1, true), 0u);
+  CHECK(line.last_on("espnow2mqtt/" + mac_text(kPlug) + "/diagnostics").find("long_range") ==
+        std::string::npos);
+}
+
+TEST(long_range_ends_if_the_bridge_does_not_hear_it) {
+  Line line({kFar}, {false}, {true});
+  REQUIRE(report(line, 1, 20) > 0);
+  CHECK(!line.nodes[0].session->uses_long_range());
+  line.sent.clear();
+  CHECK(report(line, 1, 21) < 10);
+  CHECK_EQ(sent_from(line, 1, true), 0u);
+
+  // Somebody turns it on for the bridge. A single try finds out.
+  line.bridge_hears_far = true;
+  for (int32_t i = 0; i < 40; ++i) REQUIRE(report(line, 1, 100 + i) > 0);
+  CHECK(line.nodes[0].session->uses_long_range());
+  line.bridge_hears_far = false;
+  REQUIRE(report(line, 1, 200) > 0);
+  CHECK(!line.nodes[0].session->uses_long_range());
+  // As long as it is off, it costs one try now and then
+  line.sent.clear();
+  for (int32_t i = 0; i < 66; ++i) REQUIRE(report(line, 1, 300 + i) > 0);
+  CHECK_EQ(sent_from(line, 1, true), 2u);
+}
+
+TEST(long_range_goes_on_after_deep_sleep) {
+  for (const bool hears : {true, false}) {
+    Line line({kFar}, {false}, {true});
+    line.bridge_hears_far = hears;
+    REQUIRE(report(line, 1, 20) > 0);
+    Line::Node& node = line.nodes[0];
+    DeviceRtc rtc = node.session->sleep();
+    node.session.emplace(*DeviceSession::wake(node.config, rtc));
+    line.sent.clear();
+    CHECK(report(line, 1, 21) < 10);
+    CHECK_EQ(sent_from(line, 1, hears), 1u);
+    CHECK_EQ(sent_from(line, 1, !hears), 0u);
+  }
+}
+
+// Only the hop that needs it. The bridge has to hear it only if a device or a relay uses it there.
+TEST(long_range_works_on_each_side_of_a_relay) {
+  // The device is two places from the relay. The bridge doesn't hear that mode.
+  Line far_device({kPlug, kLamp, kFar}, {true, false, false}, {true, false, true});
+  far_device.off = {2};
+  REQUIRE(report(far_device, 3, 20) > 0);
+  far_device.sent.clear();
+  CHECK(report(far_device, 3, 21) > 0);
+  CHECK(far_device.nodes[2].session->uses_long_range());
+  CHECK(!far_device.nodes[0].session->uses_long_range());
+  CHECK_EQ(sent_from(far_device, 0, true), 0u);
+
+  // The relay is two places from the bridge
+  Line far_relay({kLamp, kPlug, kFar}, {false, true, false}, {false, true, false});
+  far_relay.off = {1};
+  far_relay.bridge_hears_far = true;
+  REQUIRE(report(far_relay, 3, 20) > 0);
+  CHECK(far_relay.nodes[1].session->uses_long_range());
+  CHECK_EQ(sent_from(far_relay, 3, true), 0u);
+  CHECK_EQ(sent_from(far_relay, 0, false), 0u);
 }

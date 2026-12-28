@@ -100,6 +100,15 @@ async def test_the_bridge_says_that_a_choice_does_not_work(hass, entry, choose):
     assert not devices(entry)[BUTTON]["choice_failed"]
 
 
+async def test_a_device_in_long_range_mode(hass, entry):
+    topic = f"espnow2mqtt/{BUTTON}/diagnostics"
+    heard = {"rssi": -95, "loss": 0, "route": "Bridge"}
+    await send(hass, topic, {**heard, "long_range": True})
+    assert devices(entry)[BUTTON]["long_range"]
+    await send(hass, topic, heard)
+    assert not devices(entry)[BUTTON]["long_range"]
+
+
 async def test_the_bridge_says_why_it_cannot_show_a_device(hass, entry):
     topic = f"espnow2mqtt/{BUTTON}/diagnostics"
     heard = {"rssi": -60, "loss": 0, "route": "Bridge"}

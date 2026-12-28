@@ -61,7 +61,6 @@ test('what the person still has to do is on the right line', () => {
   const lines = file('doorbell/after.yaml').split('\n')
   const found = convert(file('doorbell/before.yaml')).todos.flatMap(({ line }) => (line ? lines[line - 1].trim() : []))
   assert.deepEqual(found, [
-    '- homeassistant.action:',
     'ESP_LOGI("bell", "Signal: %.0f", id(signal_db).state);',
   ])
 })
@@ -281,6 +280,36 @@ test('an action for several entities is one action for each of them', () => {
   }
 })
 
+test('the templates of an action stay, and Home Assistant fills them in', () => {
+  const press = (action: string) => `${ESP}${WIFI}api:\nbutton:\n  - platform: template\n    name: B\n    on_press:\n${action}`
+  const said = /Home Assistant still fills in the templates/
+  const notify = '          data:\n            title: Air\n          data_template:\n            message: "It is {{ humidity | round(1) }} %"\n          variables:\n            humidity: return id(h).state;\n'
+  const call = convert(press(`      - homeassistant.service:\n          service: notify.phone\n${notify}`))
+  assert.ok(call.text.endsWith(`      - espnow2mqtt_device.call:\n          action: notify.phone\n${notify}`), call.text)
+  assert.deepEqual(call.todos, [])
+  assert.match(call.changes.join(), said)
+  const event = convert(press(`      - homeassistant.event:\n          event: esphome.air\n${notify}`))
+  assert.ok(event.text.endsWith(`      - espnow2mqtt_device.event:\n          event: esphome.air\n${notify}`), event.text)
+  assert.match(event.changes.join(), said)
+  // The entity goes to its own line, and the templates stay
+  const light = convert(press('      - homeassistant.action:\n          action: light.turn_on\n          data:\n            entity_id: light.desk\n          data_template:\n            brightness: "{{ level }}"\n          variables:\n            level: return 100;\n'))
+  assert.ok(light.text.endsWith('      - espnow2mqtt_device.call:\n          action: light.turn_on\n          entity_id: light.desk\n          data_template:\n            brightness: "{{ level }}"\n          variables:\n            level: return 100;\n'), light.text)
+  assert.doesNotMatch(convert(press('      - homeassistant.action:\n          action: light.toggle\n          data:\n            entity_id: light.a\n')).changes.join(), said)
+
+  for (const [templates, why] of [
+    ['            message: "{{ states(\'sensor.outside\') }} °C"\n', /a template can use the variables, but it can’t read states of Home Assistant. Use `espnow2mqtt_device.call`. Read the state on the device with `platform: espnow2mqtt_device`, or a script/],
+    ['            message: "{{ state_attr(\'climate.hall\', \'temperature\') }}"\n', /can’t read states/],
+    ['            entity_id: "light.{{ room }}"\n', /a template can’t say what the action is for. Use `espnow2mqtt_device.call`. Give `entity_id` a value or a lambda/],
+    ['            area_id: "{{ room }}"\n', /can’t say what the action is for/],
+    ['            message:\n              - a\n', /`homeassistant.action`: Use `espnow2mqtt_device.call`\.$/],
+  ] as const) {
+    const action = `      - homeassistant.action:\n          action: notify.phone\n          data_template:\n${templates}`
+    const { text, todos: left } = convert(press(action))
+    assert.match(left.map((todo) => todo.text).join(), why, templates)
+    assert.ok(text.endsWith(action), templates)
+  }
+})
+
 test('an event in Home Assistant goes through the bridge', () => {
   const press = (event: string) => `${ESP}${WIFI}api:\nbinary_sensor:\n  - platform: gpio\n    pin: GPIO4\n    on_press:\n      - homeassistant.event:\n${event}`
   const fine = convert(press('          event: esphome.doorbell\n          data:\n            door: front\n            level: !lambda return 1;\n'))
@@ -292,8 +321,7 @@ test('an event in Home Assistant goes through the bridge', () => {
   assert.deepEqual(todos(press('          event: esphome.${name}\n')), [])
 
   for (const [event, said] of [
-    ['          event: esphome.doorbell\n          data_template:\n            x: "{{ now() }}"\n', /`homeassistant.event`: The bridge passes on no templates. Use `espnow2mqtt_device.event`/],
-    ['          event: esphome.doorbell\n          variables:\n            x: return 1;\n', /passes on no templates/],
+    ['          event: esphome.doorbell\n          data_template:\n            x: "{{ states(\'sensor.x\') }}"\n', /`homeassistant.event`: Through the bridge, a template can use the variables, but it can’t read states of Home Assistant. Use `espnow2mqtt_device.event`/],
     ['          event: esphome.front-door\n', /only small letters, digits and `_` after `esphome.`/],
     ['          data:\n            door: front\n', /`homeassistant.event`: Use `espnow2mqtt_device.event`\.$/],
   ] as const) {

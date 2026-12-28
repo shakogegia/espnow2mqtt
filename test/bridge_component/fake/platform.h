@@ -82,12 +82,21 @@ struct Chip {
   std::set<e2m::Mac> peers;
   size_t most_peers = 0;
   std::map<e2m::Mac, int> rates;  // of the peers with a higher one than usual
-  int highest_rate = 3;           // that arrives, as in wifi_phy_rate_t
+  int highest_rate = 3;           // that arrives, as in wifi_phy_rate_t. Long Range mode always does
   bool send_reports = true;
   std::function<bool(const e2m::Frame &)> loses;
   bool arrives(const e2m::Frame &frame) const {
     const auto rate = this->rates.find(frame.to);
-    return !(this->loses && this->loses(frame)) && (rate == this->rates.end() || rate->second <= this->highest_rate);
+    return !(this->loses && this->loses(frame)) &&
+           (rate == this->rates.end() || rate->second <= this->highest_rate || this->sends_long_range(frame));
+  }
+
+  bool radio_on = false;
+  uint8_t modes = 0;  // as in esp_wifi_set_protocol()
+  bool has_long_range() const { return (this->modes & 8) != 0; }
+  bool sends_long_range(const e2m::Frame &frame) const {
+    const auto rate = this->rates.find(frame.to);
+    return rate != this->rates.end() && rate->second == 0x29;
   }
 
   // The broker
@@ -306,6 +315,10 @@ struct wifi_ap_record_t {
 esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *router);
 esp_err_t esp_wifi_set_max_tx_power(int8_t power);
 esp_err_t esp_wifi_get_max_tx_power(int8_t *power);
+#define WIFI_PROTOCOL_11B 1
+#define WIFI_PROTOCOL_LR 8
+esp_err_t esp_wifi_get_protocol(wifi_interface_t interface, uint8_t *modes);
+esp_err_t esp_wifi_set_protocol(wifi_interface_t interface, uint8_t modes);
 
 // A scan leaves the radio on the channel that it was for
 enum wifi_second_chan_t { WIFI_SECOND_CHAN_NONE, WIFI_SECOND_CHAN_ABOVE, WIFI_SECOND_CHAN_BELOW };
@@ -335,8 +348,14 @@ esp_err_t esp_event_handler_register(const char *base, int32_t id,
 bool esp_now_is_peer_exist(const uint8_t *mac);
 int uart_read_bytes(int uart, void *bytes, uint32_t size, uint32_t ticks_to_wait);
 #define ESP_NOW_MAX_DATA_LEN_V2 1470
-enum wifi_phy_mode_t { WIFI_PHY_MODE_11B = 1 };
-enum wifi_phy_rate_t { WIFI_PHY_RATE_1M_L, WIFI_PHY_RATE_2M_L, WIFI_PHY_RATE_5M_L, WIFI_PHY_RATE_11M_L };
+enum wifi_phy_mode_t { WIFI_PHY_MODE_LR, WIFI_PHY_MODE_11B };
+enum wifi_phy_rate_t {
+  WIFI_PHY_RATE_1M_L = 0,
+  WIFI_PHY_RATE_2M_L = 1,
+  WIFI_PHY_RATE_5M_L = 2,
+  WIFI_PHY_RATE_11M_L = 3,
+  WIFI_PHY_RATE_LORA_250K = 0x29,
+};
 struct esp_now_rate_config_t {
   wifi_phy_mode_t phymode;
   wifi_phy_rate_t rate;
@@ -427,6 +446,7 @@ void write_log(char level, const char *format, ...) __attribute__((format(printf
 #define ESP_LOGD(tag, ...) write_log('D', __VA_ARGS__)
 #define ESP_LOGCONFIG(tag, ...) write_log('C', __VA_ARGS__)
 #define LOG_STR_ARG(s) (s)
+#define ONOFF(b) ((b) ? "ON" : "OFF")
 #define LOG_PIN(prefix, pin) ((void) (pin))
 
 namespace esphome {

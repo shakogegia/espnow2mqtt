@@ -46,6 +46,7 @@ inline constexpr char kHealthPart[] = "health";
 inline constexpr char kPermitJoinPart[] = "set/permit_join";
 inline constexpr char kPairingCodePart[] = "set/pairing_code";
 inline constexpr char kLedPart[] = "set/led";
+inline constexpr char kLongRangePart[] = "set/long_range";
 inline constexpr char kBackupPart[] = "backup";  // encrypted
 inline constexpr char kOldBackupPart[] = "backup_old";
 inline constexpr char kLinksPart[] = "links";
