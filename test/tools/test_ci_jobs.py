@@ -5,7 +5,9 @@
 
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -106,6 +108,24 @@ class Jobs(unittest.TestCase):
         self.assertRegex(ci_jobs.venv_key("esphome"), r"^esphome-[0-9a-f]{16}$")
         self.assertNotEqual(ci_jobs.venv_key("ha")[3:], ci_jobs.venv_key("page")[5:])
         self.assertRegex(ci_jobs.tools_key(), r"^[0-9a-f]{16}$")
+        self.assertRegex(ci_jobs.objects_key(), r"^[0-9a-f]{16}$")
+        self.assertNotEqual(ci_jobs.objects_key(), ci_jobs.tools_key())
+
+    def test_only_what_changes_esp_idf_starts_a_new_cache_of_objects(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "firmware").mkdir()
+            (root / "components").mkdir()
+            (root / "Makefile").write_text("ESPHOME_VERSION := 2026.12.2\n")
+            config, component = root / "firmware" / "bridge.yaml", root / "components" / "part.py"
+            config.write_text("esp32:\n")
+            component.write_text('add_idf_sdkconfig_option("CONFIG_A", True)\n')
+            with patch.object(ci_jobs, "ROOT", root):
+                first = ci_jobs.objects_key()
+                component.write_text('x = 1\nadd_idf_sdkconfig_option("CONFIG_A", True)\n')
+                self.assertEqual(ci_jobs.objects_key(), first)
+                component.write_text('add_idf_sdkconfig_option("CONFIG_A", False)\n')
+                self.assertNotEqual(ci_jobs.objects_key(), first)
 
 
 if __name__ == "__main__":
