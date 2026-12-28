@@ -166,7 +166,6 @@ MAX_GRACE = 24 * 3600
 
 # A device that wakes by a timer reports at the same distance again and again. After some of
 # those, it counts as silent when it misses a few reports, which is a lot sooner than a week
-KEPT_GAPS = 10
 
 # How a bridge sent a firmware, in its message about a download
 DELIVERY = (
@@ -1444,7 +1443,7 @@ class Hub:
         if contact.last_seen:
             silence = round((now - datetime.fromisoformat(contact.last_seen)).total_seconds())
             if silence >= MIN_GAP:
-                contact.gaps = [*contact.gaps, silence][-KEPT_GAPS:]
+                contact.add_gap(silence)
             if contact.quiet:
                 self._log("back", device=mac, seconds=silence)
         contact.quiet = False

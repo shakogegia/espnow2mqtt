@@ -13,6 +13,7 @@ from homeassistant.util.json import json_loads_object
 from .links import Link
 
 LOSSY_AFTER = 1800  # seconds. Somebody can be moving the device, or the Wi-Fi is busy for a while
+KEPT_GAPS = 10
 GAPS_ALIKE = 5  # of those, so that a door that opens in between doesn't matter
 # A bridge says the average of the last wakes, which are at most 16. If they took less than an hour
 # in all, somebody may just have tried the button or the contact that wakes the device.
@@ -63,6 +64,7 @@ class Contact:
     battery: dict[str, int] | None = None  # what its user says about it, see async_set_battery()
     quiet: bool = False  # it should have reported since
     gaps: list[int] = field(default_factory=list)  # seconds between its last reports
+    timer: int | None = None  # the last interval that was known
     low_battery: bool = False
     lossy_since: str | None = None  # every report since then came with a high packet loss
 
@@ -87,6 +89,16 @@ class Contact:
             if sum(abs(other - gap) <= gap / 10 for other in self.gaps) >= GAPS_ALIKE:
                 return gap
         return None
+
+    def add_gap(self, seconds: int) -> None:
+        """Take the time between two reports."""
+        self.gaps = [*self.gaps, seconds][-KEPT_GAPS:]
+        if (now := self.interval) is None:
+            return
+        if self.timer and abs(now - self.timer) > self.timer / 4:
+            # Somebody set another time to sleep, so the days before say nothing about the next ones
+            self.totals = self.totals[-1:]
+        self.timer = now
 
     def add_total(self, now: int, wakes: int, awake_ms: int) -> None:
         """Take how often it has woken since it got power, and for how long in all."""
