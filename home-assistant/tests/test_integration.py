@@ -40,11 +40,6 @@ CONFIG = f"homeassistant/device/espnow2mqtt_{MAC}/config"
 TRANSLATIONS = Path(hub_module.__file__).parent / "translations/en.json"
 
 
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
-
-
 @pytest.fixture(autouse=True)
 def fast(monkeypatch, enable_custom_integrations):
     monkeypatch.setattr(hub_module, "NOTIFY_DELAY", 0)
