@@ -333,7 +333,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   // not that its radio is in range, and not how many of its packets get lost.
   if (last && header.seq < *last) return Error::Replayed;
   if (last && header.seq.epoch > last->epoch) device->commands.device_restarted();
-  device->commands.drop_expired(now);
+  drop_expired(*device, now);
   if (radio.source == mac) device->heard_at = now;
   if (!offline) device->loss.add(header.seq, header.tries, radio.source != mac);
   // A device resends its last packet when the answer was lost.
@@ -683,6 +683,7 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   drop_recent(mac);
   device.commands.keep_same_controls(previous, *description);
   device.known.clear();
+  device.known_before.clear();
   restart_links(mac, now, out);
   device.stored = Stored{std::move(encoded), packet.header.desc_hash};
   save_device(mac, device, device.stored->encoded, out);
@@ -879,15 +880,13 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
   if (!entity) return Error::UnknownEntity;
   const std::optional<uint64_t> usual =
       command_deadline(description, *entity, device.listening, now);
-  // What a link sets back in the end may not get lost if somebody wants it earlier
-  const std::string_view to = turned_to(*entity, payload);
-  const bool ends_links = can_wait(*entity, to) && is_open(target.device, target.key, to);
+  const bool ends_open = ends_links(target.device, *entity, payload);
   const CommandQueue::Lifetime life =
-      ends_links ? back_lifetime(usual, now) : CommandQueue::Lifetime{usual};
+      ends_open ? back_lifetime(usual, now) : CommandQueue::Lifetime{usual};
   Result<void> done = set_control(target.device, device, *entity, payload, life, now, out);
   if (!done) return done;
-  if (ends_links) {
-    end_links(target.device, *entity, to, out);
+  if (ends_open) {
+    end_links(target.device, *entity, payload, out);
   } else {
     // Now it is as somebody wants it, and no link sets it back
     close_links(target.device, target.key, {}, out);
@@ -910,7 +909,7 @@ Result<void> Bridge::set_control(const Mac& mac, Device& device, const Entity& e
                                  uint64_t now, Effects& out) {
   Result<Value> value = parse_command(entity, command);
   if (!value) return value.error();
-  note_state(device, entity, *value);
+  note_command(device, entity, *value);
   if (const Part* whole = std::get_if<Part>(&*value)) {
     Result<void> pushed = push_parts(device, entity, *whole, life.deadline);
     if (!pushed) return pushed;
