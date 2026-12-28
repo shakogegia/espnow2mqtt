@@ -8,7 +8,7 @@ The bridge keeps an encrypted backup of its devices on your MQTT broker. A new b
 
 With the ESP-NOW integration, there is nothing to set up. Home Assistant makes the key and keeps it in its own backups. The **ESP-NOW** page shows how many devices are saved, and says so if something is wrong with the backup. The bridge renews the backup each time you pair or remove a device, so it is always complete.
 
-To copy the key, in case you ever start over without a backup of Home Assistant, click the pencil on the bridge's card, and then **Show** next to **Backup key**.
+To copy the key, in case you ever start over without a backup of Home Assistant, select **[Settings](bridge.md#settings)** on the bridge's card, and then **Show** next to **Backup key**.
 
 ### If you built it in ESPHome {#back-up-the-bridge-s-keys}
 
@@ -38,7 +38,7 @@ A new board can take over with all devices, if the bridge made a [backup](#backu
 
 ### A bridge from the browser
 
-1. On the **ESP-NOW** page, click the pencil on the card of the old bridge, and then **Replace** next to **Another board** (from version 0.35.0). If the bridge has been offline for a minute, its card also has the button **Replace**. Both show these steps too, and what is next.
+1. On the **ESP-NOW** page, select **[Settings](bridge.md#settings)** on the card of the old bridge, and then **Replace** next to **Another board** (from version 0.35.0). If the bridge has been offline for a minute, its card also has the button **Replace**. Both show these steps too, and what is next.
 2. Unplug the old bridge.
 3. [Install the bridge](flash.md) on another board, and add it when Home Assistant finds it. If it is on a USB cable, plug it in and select its port. If the port has the same name as before, such as in Docker, Home Assistant finds it without that.
 4. Wait about a minute. Home Assistant gives the new bridge the backup key, and the bridge restores its devices.

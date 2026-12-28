@@ -54,7 +54,7 @@ This is new in version 0.37.0 and still an experiment. If you try it, [tell us](
 To use it:
 
 1. [Update the bridge](bridge.md#updates) and the integration to version 0.37.0 or later.
-2. On the **ESP-NOW** page, click the pencil on the bridge's card, and then **Turn on** next to **Long Range mode**. The bridge restarts. It still hears all your other devices, and they don't change.
+2. On the **ESP-NOW** page, select **[Settings](bridge.md#settings)** on the bridge's card, and then **Turn on** next to **Long Range mode**. The bridge restarts. It still hears all your other devices, and they don't change.
 3. Add the option to the device that is far away, and install it:
 
 <!-- tabs -->

@@ -2,7 +2,7 @@
 
 Pairing gives a device its own key and tells it which bridge is its own. You do it once for each device, after you [connected it with ESPHome](esphome.md) or [with Arduino](arduino.md).
 
-1. In Home Assistant, select **Pair new device** on the **ESP-NOW** page, or turn on **Pair new devices** on the bridge's page. You have 2 minutes.
+1. In Home Assistant, select **Pair new device** on the **ESP-NOW** page and then **Start pairing**, or turn on **Pair new devices** on the bridge's page. You have 2 minutes.
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="./images/page-pairing-dark.webp">
@@ -70,7 +70,7 @@ If a device has neither, connect it over USB, erase it with `esptool erase-flash
 If the board of a device breaks, a new one can take its place. Your automations, dashboards and the history then go on as before.
 
 1. Install the same firmware on the new board, and pair it as above. In Home Assistant it is a second device at first.
-2. On the **ESP-NOW** page, open the old device and select **Replace**, the icon with two arrows.
+2. On the **ESP-NOW** page, open the old device and select **Replace**. Before version 0.39.0, that is the icon with two arrows.
 3. Choose the new device. The page shows which entities take over the old IDs, and which ones go away because the new device doesn't have them.
 4. Select **Replace**. The bridge forgets the old device.
 

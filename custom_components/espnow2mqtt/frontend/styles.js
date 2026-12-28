@@ -127,6 +127,9 @@ export const styles = css`
   button.text {
     background: none;
   }
+  button.text.danger {
+    color: var(--bad);
+  }
   button.text:hover {
     background: color-mix(in srgb, var(--primary-color) 14%, transparent);
   }
@@ -147,13 +150,6 @@ export const styles = css`
     padding: 0;
     background: none;
     color: inherit;
-  }
-  button.icon.danger {
-    background: none;
-    color: var(--bad);
-  }
-  button.icon.danger:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--bad) 14%, transparent);
   }
   .icon.busy ha-icon {
     animation: turn 1.5s linear infinite;
@@ -471,7 +467,7 @@ export const styles = css`
   .bars i.on {
     background: var(--tone);
   }
-  .device > .buttons {
+  :is(.device, .bridge) > .buttons {
     padding: 0 8px 12px;
   }
   .reading {
@@ -885,13 +881,18 @@ export const styles = css`
   }
 
   dialog {
-    width: min(440px, calc(100vw - 32px));
+    /* As wide as the dialogs of Home Assistant */
+    width: min(580px, calc(100vw - 32px));
     max-height: calc(100dvh - 32px);
     padding: 0;
     border: 0;
     border-radius: var(--ha-dialog-border-radius, var(--ha-border-radius-3xl, 24px));
     background: var(--ha-dialog-surface-background, var(--card-background-color, #fff));
     color: inherit;
+  }
+  /* Safari puts the focus on the dialog itself */
+  dialog:focus {
+    outline: none;
   }
   dialog::backdrop {
     background: rgba(0, 0, 0, 0.5);
@@ -1010,6 +1011,19 @@ export const styles = css`
     display: block;
     color: var(--secondary-text-color);
   }
+  /* Safari draws its own arrow at the edge, whatever the padding is */
+  .field select {
+    padding-right: 40px;
+    appearance: none;
+    background-image:
+      linear-gradient(45deg, transparent 50%, currentColor 50%),
+      linear-gradient(-45deg, transparent 50%, currentColor 50%);
+    background-position:
+      right 20px center,
+      right 15px center;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+  }
   .field option,
   .field optgroup {
     background: var(--card-background-color, #fff);
@@ -1085,6 +1099,9 @@ export const styles = css`
     padding: 12px 16px;
     border-radius: var(--ha-border-radius-md, 8px);
     background: color-mix(in srgb, var(--bad) 14%, transparent);
+  }
+  :is(.buttons, .setting, .offer) :is(button, .button) {
+    white-space: nowrap;
   }
   .buttons {
     display: flex;
@@ -1238,7 +1255,7 @@ export const styles = css`
     }
   }
   @media (max-width: 420px) {
-    /* Four icons leave no room for the text beside them */
+    /* Three icons leave no room for the text beside them */
     .device .heading {
       flex-wrap: wrap;
       row-gap: 0;

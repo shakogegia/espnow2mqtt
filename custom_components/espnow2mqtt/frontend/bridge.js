@@ -81,12 +81,7 @@ export const Bridge = (Base) => class extends Base {
           : nothing}
         ${bridge.device_id
           ? html`${this._renderIconButton("pencil-outline", "Edit", () =>
-                this._openRename(
-                  bridge.device_id,
-                  this._bridgeOwnName(bridge),
-                  bridge.title,
-                  bridge.name,
-                ),
+                this._openRename(bridge.device_id, this._bridgeOwnName(bridge), bridge.title),
               )}
               ${this._renderDeviceLink(bridge.device_id)}`
           : nothing}
@@ -106,6 +101,16 @@ export const Bridge = (Base) => class extends Base {
       <dl class="facts ${facts.length < 4 ? "few" : ""}">
         ${facts.map(([term, value]) => html`<div><dt>${term}</dt><dd>${value}</dd></div>`)}
       </dl>
+      ${this._settings(bridge).length
+        ? html`<div class="buttons">
+            <button
+              class="text"
+              @click=${() => (this._dialog = { kind: "settings", bridge: bridge.name })}
+            >
+              Settings
+            </button>
+          </div>`
+        : nothing}
     </section>`;
   }
 
@@ -277,7 +282,7 @@ export const Bridge = (Base) => class extends Base {
     </div>`;
   }
 
-  // Only what needs attention. The key itself is behind the pencil
+  // Only what needs attention. The key itself is in its settings
   _renderBackup(bridge, devices) {
     if (!bridge.online) return nothing;
     if (this._showsReturn(bridge)) return this._renderReturn(bridge);

@@ -16,7 +16,7 @@ This is for a bridge that you [installed from the browser](bridges.md#install). 
 ## From USB to Wi-Fi {#usb-to-wifi}
 
 1. Leave the bridge plugged into the computer that runs Home Assistant.
-2. On the **ESP-NOW** page, click the pencil on the bridge's card.
+2. On the **ESP-NOW** page, select **[Settings](bridge.md#settings)** on the bridge's card.
 3. Next to **Wi-Fi**, click **Use it**. Type the name and the password of your 2.4 GHz network, and click **Use Wi-Fi**.
 4. When the page says that the bridge uses Wi-Fi, unplug it and put it where you want it.
 

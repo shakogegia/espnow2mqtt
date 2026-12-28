@@ -31,7 +31,7 @@ If you have a small board already and all your devices have a good signal on the
 
 Some boards use the socket only after the firmware switches a pin, such as the Seeed Studio XIAO ESP32-C6 and the Waveshare ESP32-C5-Zero. Connect the antenna while the board has no power, and then tell the bridge:
 
-1. On the **ESP-NOW** page, click the pencil on the bridge's card, and then **Set up** next to **Antenna**.
+1. On the **ESP-NOW** page, select **[Settings](bridge.md#settings)** on the bridge's card, and then **Set up** next to **Antenna**.
 2. Choose your board and the antenna.
 3. Click **Try and save**.
 

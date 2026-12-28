@@ -61,7 +61,7 @@ If the log says `Setup failed`, the bridge can't use its flash or its radio.
 | Plug it in again | It comes back without pairing |
 | Restart Home Assistant | The **LED** switch keeps its state |
 | Restart the bridge | The device reports again within a few seconds |
-| On a USB bridge, click the pencil, then **Change** next to **Wi-Fi channel** | After a few seconds, the page suggests a channel. The devices keep reporting, and their packet loss stays low |
+| On a USB bridge, select **Settings** on its card, then **Change** next to **Wi-Fi channel** | After a few seconds, the page suggests a channel. The devices keep reporting, and their packet loss stays low |
 | Change the Wi-Fi channel in the router | The device finds the bridge again. Then set the channel to a fixed one |
 
 To test actions and watched states, set up the [integration](integration.md) or [the blueprint](device-actions.md#run-actions-with-the-blueprint) first. The example calls `light.toggle` on `light.desk` and watches `sun.sun`, so change those names to entities that you have.

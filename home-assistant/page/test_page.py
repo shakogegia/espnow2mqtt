@@ -180,7 +180,7 @@ def test_long_range_mode_of_a_bridge(page):
         panel.evaluate(
             "(panel, on) => { panel.longRange = on ?? undefined; panel.again(); }", long_range
         )
-        card(page, "ESP-NOW Bridge").get_by_role("button", name="Edit").click()
+        card(page, "ESP-NOW Bridge").get_by_role("button", name="Settings").click()
         return dialog.locator(".setting", has_text="Long Range mode")
 
     # A bridge with an ESP32-C2 or an old firmware
@@ -913,7 +913,7 @@ def test_a_device_gets_a_name_right_after_pairing(page, bridge):
     dialog.get_by_label("Name").fill("")
     dialog.get_by_label("Area").select_option("No area")
     dialog.get_by_role("button", name="Save").click()
-    page.get_by_role("button", name="Forget", exact=True).click()
+    page.get_by_role("button", name="Forget device").click()
     expect(dialog).to_contain_text("Forget Window contact?")
     dialog.get_by_role("button", name="Forget").click()
     expect(dialog).to_be_hidden()
@@ -938,7 +938,7 @@ def test_a_device_pairs_gets_a_name_and_is_forgotten(page, bridge):
     dialog.get_by_role("button", name="Save").click()
     expect(page.get_by_role("heading", name="Window contact", level=1)).to_be_visible()
 
-    page.get_by_role("button", name="Forget", exact=True).click()
+    page.get_by_role("button", name="Forget device").click()
     expect(dialog).to_contain_text("Forget Window contact?")
     dialog.get_by_role("button", name="Forget").click()
     expect(dialog).to_be_hidden()
@@ -1049,6 +1049,8 @@ def test_a_sensor_controls_a_switch_without_home_assistant(page, bridge):
     )
 
     links.get_by_role("button", name="Change").click()
+    dialog.get_by_label("When this happens").select_option("Temperature goes below")
+    expect(dialog).to_contain_text(re.compile(r"Now [\d.]+\s°C"))
     dialog.get_by_label("When this happens").select_option("Soil moisture goes below")
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).to_be_visible()  # it needs a number
@@ -1535,7 +1537,7 @@ def test_without_the_bridge_nothing_pairs_and_a_device_only_leaves_home_assistan
         expect(card(page, "ESP-NOW Bridge")).to_contain_text("may only be restarting")
         expect(page.get_by_role("button", name="Pair new device")).to_be_disabled()
         open_device(page, "Hall button")
-        page.get_by_role("button", name="Forget", exact=True).click()
+        page.get_by_role("button", name="Forget device").click()
         dialog = page.get_by_role("dialog")
         expect(dialog).to_contain_text("Remove Hall button from Home Assistant?")
         expect(dialog).to_contain_text("The bridge is offline")
@@ -1557,7 +1559,7 @@ def test_the_led_of_the_bridge(page):
             for (const can_set of [false, true]) {
                 const led = { can_set, pin: null, inverted: false };
                 panel._data = { ...data, bridges: data.bridges.map((b) => ({ ...b, led })) };
-                panel.renderRoot.querySelector(".bridge [aria-label=Edit]").click();
+                panel._dialog = { kind: "settings", bridge: "bridge" };
                 await panel.updateComplete;
                 shown.push(panel.renderRoot.querySelector(".setting")?.innerText ?? null);
                 if (!can_set) panel._close();
@@ -1609,7 +1611,7 @@ def test_a_bridge_on_wifi_can_use_its_cable(page):
             for (const values of [{ can_use_cable: false }, { can_use_cable: true, online: false },
                                   { can_use_cable: true }]) {
                 panel._data = { ...data, bridges: data.bridges.map((b) => ({ ...b, ...values })) };
-                panel.renderRoot.querySelector(".bridge [aria-label=Edit]")?.click();
+                panel._dialog = { kind: "settings", bridge: "bridge" };
                 await panel.updateComplete;
                 const settings = [...panel.renderRoot.querySelectorAll(".setting")];
                 shown.push(settings.some((s) => s.innerText.includes("USB cable")));
@@ -1657,7 +1659,7 @@ def test_a_bridge_on_its_cable_can_use_wifi(page):
             quiet();
         }"""
     )
-    card(page, "ESP-NOW Bridge").get_by_role("button", name="Edit").click()
+    card(page, "ESP-NOW Bridge").get_by_role("button", name="Settings").click()
     dialog = page.get_by_role("dialog")
     dialog.locator(".setting").filter(has_text="Works anywhere").get_by_role("button").click()
     dialog.get_by_label("Name of the Wi-Fi").fill("Attic")
@@ -1691,7 +1693,7 @@ def test_the_antenna_of_the_bridge(page):
             ]) {
                 const antenna = { can_set, low, high };
                 panel._data = { ...data, bridges: data.bridges.map((b) => ({ ...b, antenna })) };
-                panel.renderRoot.querySelector(".bridge [aria-label=Edit]").click();
+                panel._dialog = { kind: "settings", bridge: "bridge" };
                 await panel.updateComplete;
                 const settings = [...panel.renderRoot.querySelectorAll(".setting")];
                 shown.push(settings.find((s) => s.innerText.includes("Antenna"))?.innerText ?? "");
@@ -1833,7 +1835,7 @@ def test_the_backup_key(page):
     dialog.get_by_role("button", name="Use this key").click()
     expect(dialog).to_be_hidden()
 
-    card(page, "ESP-NOW Bridge").get_by_role("button", name="Edit").click()
+    card(page, "ESP-NOW Bridge").get_by_role("button", name="Settings").click()
     dialog.locator(".setting").filter(has_text="Backup key").get_by_role("button").click()
     dialog.get_by_role("button", name="Copy key").click()
     expect(dialog.get_by_role("button", name="Copied")).to_be_visible()
@@ -1947,7 +1949,7 @@ def test_a_bridge_that_still_works_is_replaced(page, bridge):
         }""",
     )
     bridge_card = card(page, "ESP-NOW Bridge")
-    bridge_card.get_by_role("button", name="Edit").click()
+    bridge_card.get_by_role("button", name="Settings").click()
     dialog = page.get_by_role("dialog")
     dialog.get_by_role("button", name="Replace").click()
     expect(dialog.get_by_role("heading")).to_have_text("Replace ESP-NOW Bridge")
@@ -2046,7 +2048,7 @@ def test_without_a_bridge_it_leads_to_the_guide(page):
     with_data(page, "(data) => ({ ...data, bridges: [], devices: [] })")
     expect(page.get_by_role("heading", name="No bridge yet")).to_be_visible()
     guide = page.get_by_role("link", name="Set up a bridge")
-    expect(guide).to_have_attribute("href", re.compile("/flash$"))
+    expect(guide).to_have_attribute("href", re.compile("/bridges$"))
 
 
 def test_a_device_that_is_not_paired(page):
@@ -2316,7 +2318,7 @@ def test_the_channel_of_a_bridge_on_a_usb_cable(page):
     )
     bridge_card = card(page, "ESP-NOW Bridge")
     expect(bridge_card).to_contain_text("USB")
-    bridge_card.get_by_role("button", name="Edit").click()
+    bridge_card.get_by_role("button", name="Settings").click()
     dialog = page.get_by_role("dialog")
     dialog.locator(".setting").filter(has_text="Wi-Fi channel").get_by_role("button").click()
     dialog.get_by_label("Channel").select_option("11")
@@ -3452,6 +3454,43 @@ def test_pairing_offers_the_place_of_one_that_went_silent(page, bridge):
     dialog.get_by_role("button", name="Cancel").click()
 
 
+def test_the_settings_of_a_bridge_fit_on_a_phone(page):
+    page.set_viewport_size({"width": 340, "height": 700})
+    with_data(
+        page,
+        """(data) => {
+            const led = { can_set: true, pin: null }, antenna = { can_set: true, low: [], high: [] };
+            Object.assign(data.bridges[0], { led, antenna, can_use_cable: true, can_set_channel: true });
+            return Object.assign(data, { has_backup_key: true });
+        }""",
+    )
+    bridge_card = card(page, "ESP-NOW Bridge")
+    bridge_card.get_by_role("button", name="Settings").click()
+    dialog = page.get_by_role("dialog")
+    settings = dialog.locator(".setting")
+    expect(settings).to_have_count(6)
+    for button in settings.get_by_role("button").all():
+        height = "(button) => button.clientHeight"
+        assert button.evaluate(height) < 45  # one line
+    dialog.get_by_role("button", name="Close").click()
+    expect(dialog).to_be_hidden()
+    # The pencil is only for the name and the area
+    bridge_card.get_by_role("button", name="Edit").click()
+    expect(dialog.get_by_label("Name")).to_have_value("ESP-NOW Bridge")
+    expect(settings).to_have_count(0)
+    expect(dialog.get_by_role("button", name="Save")).to_be_in_viewport()
+
+
+def test_a_bridge_without_settings_has_no_button_for_them(page):
+    with_data(
+        page,
+        "(data) => Object.assign(data, { devices: [], has_backup_key: false })",
+    )
+    bridge_card = card(page, "ESP-NOW Bridge")
+    expect(bridge_card.get_by_role("button", name="Edit")).to_be_visible()
+    expect(bridge_card.get_by_role("button", name="Settings")).to_be_hidden()
+
+
 def test_the_top_of_a_device_fits_on_a_phone(page):
     page.set_viewport_size({"width": 340, "height": 700})
     open_device(page, "Desk panel")
@@ -3459,7 +3498,7 @@ def test_the_top_of_a_device_fits_on_a_phone(page):
     height = "(text) => text.clientHeight / parseFloat(getComputedStyle(text).lineHeight)"
     for text in (top.get_by_role("heading"), top.locator(".status")):
         assert text.evaluate(height) < 1.5  # one line
-    expect(top.get_by_role("button", name="Forget")).to_be_visible()
+    expect(top.get_by_role("button", name="Forget device")).to_be_visible()
 
 
 def test_a_page_starts_at_its_top_and_the_list_where_it_was(page):
