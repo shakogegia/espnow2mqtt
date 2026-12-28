@@ -14,6 +14,7 @@ from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, Home
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
+from homeassistant.helpers.template import is_template_string
 
 from .const import DOMAIN
 from .links import (
@@ -205,12 +206,19 @@ def read_act(hass: HomeAssistant, config: Mapping[str, Any]) -> Act | None:
             **target,
         }
         data = {k: v for k, v in data.items() if k not in TARGETS}
-        plain = _has_only(config, "action", "service", "data", "target", "entity_id")
+        plain = (
+            _has_only(config, "action", "service", "data", "target", "entity_id")
+            and isinstance(config.get("data") or {}, Mapping)  # or a template
+            and not is_template_string(str(target))
+        )
     domain, _, service = name.partition(".")
     # More lights can come into an area or get a label later
     plain = plain and target.keys() <= {"entity_id", "device_id"}
     entities = _entities(hass, target)
     if domain != "homeassistant":
+        # A name of something else can stand for more, such as a group or "all"
+        named = _entities(hass, {"entity_id": target.get("entity_id")})
+        plain = plain and all(e.startswith(f"{domain}.") for e in named)
         entities = frozenset(e for e in entities if e.startswith(f"{domain}."))
     if domain in SWITCHED or domain == "homeassistant":
         if (command := SWITCHES.get(service)) is None:
