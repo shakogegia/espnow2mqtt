@@ -4,7 +4,7 @@ A case for the bridge that you can 3D print. It has two parts that snap together
 
 ![The case, closed, with a USB cable plugged in](images/case.webp)
 
-The case for the ESP32-C3 SuperMini has been printed and fits well.
+The case for the ESP32-C3 SuperMini and the one for an ESP32-C6 with an external antenna have been printed, and both fit well.
 
 ## Pick your board
 
@@ -48,7 +48,7 @@ If your board has a [socket for an antenna](boards.md#antenna-pin), take the fil
 
 **What fits:** a 2.4 GHz antenna with a cable that has an SMA or RP-SMA connector at one end and a small u.FL plug, also called IPEX, at the other. Both connectors have the same thread, but the antenna and its cable must be the same kind. A cable of 10 to 15 cm fits best.
 
-This case hasn't been printed yet. Print the base first, and try the connector and the board in it.
+Print the base first, and try the connector and the board in it.
 
 ![The base with the connector, the cable and the board](images/case-antenna-open.webp)
 

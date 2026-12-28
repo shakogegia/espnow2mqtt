@@ -87,6 +87,26 @@ def test_pictures(page, bridge):
     height = int(end["y"] + end["height"] + MARGIN)
     save(page, "page", {"x": 0, "y": 0, "width": 1000, "height": height})
 
+    # A walk with the garden sensor, to where the relay hears it well
+    page.get_by_role("link", name="Garden sensor").last.click()
+    page.get_by_role("button", name="Find a good place").click()
+    expect(dialog.get_by_label("Try a connection")).to_be_visible()
+    expect(dialog.locator(".reading")).to_be_visible()
+    page.locator("espnow2mqtt-panel").evaluate(
+        """(panel, walk) => {
+            panel._stopAsking();
+            const heard = panel._dialog.readings.at(-1);
+            panel._dialog = { ...panel._dialog, readings: [] };
+            for (const relay_rssi of walk) {
+                panel._receivePlace({ heard: { ...heard, relay_rssi }, asked: 0, answers: 0, can_try: true });
+            }
+        }""",
+        [-79, -77, -78, -74, -71, -72, -67, -64, -65, -60, -58, -59, -56, -55],
+    )
+    save(page, "page-place", around(page, dialog), radius=28)
+    dialog.get_by_role("button", name="Done").click()
+    page.go_back()
+
     page.get_by_role("link", name="Desk panel").first.click()
     expect(page.get_by_role("heading", name="Desk panel", level=1)).to_be_visible()
     save(page, "page-device", around(page, card(page, "Values and controls")))
