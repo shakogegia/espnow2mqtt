@@ -6,6 +6,36 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-28
+
+The windows of the ESP-NOW page are wider, and the names of buttons stay on one line. The bridge's card has a button **Settings**, and the buttons for a device say what they do. The [config converter](https://shakogegia.github.io/espnow2mqtt/convert) understands more configs, and asks for a pairing code when a device opens a door.
+
+For the new page, update the Home Assistant integration. The bridge and your devices do the same as in 0.38.0, so they need no update.
+
+The page has passed all automatic tests in a browser.
+
+### Added
+
+- The [config converter](https://shakogegia.github.io/espnow2mqtt/convert) asks for a [pairing code](https://shakogegia.github.io/espnow2mqtt/pairing#code) when the device opens a door or belongs to an alarm ([#737](https://github.com/shakogegia/espnow2mqtt/issues/737)). On Wi-Fi the password kept strangers out, and over ESP-NOW the code does.
+
+### Changed
+
+- A config with more than 64 entities now says what to do ([#730](https://github.com/shakogegia/espnow2mqtt/issues/730)). The [config converter](https://shakogegia.github.io/espnow2mqtt/convert) counts them and says how many to leave out, and the message of ESPHome gives the same advice.
+- The bridge's card has the button **Settings** for its LED, antenna, channel, connection and backup key. They were behind the pencil, below the name, and on a phone **Save** was off the screen.
+- **Replace** and **Forget device** on the page of a device are buttons with a name. Before, they were icons, and a phone didn't say what they do.
+- Without a bridge, the ESP-NOW page says what a bridge is, and leads to all the ways to install one, also on a USB cable or a network cable.
+- The icon that opens a device or a bridge in Home Assistant is Home Assistant's own, and no longer a gear.
+- While the page looks for a device, it links to how a device that was paired before starts pairing.
+- The windows of the ESP-NOW page are wider on a computer, so most texts fit on one line, and the names of buttons stay on one line on a phone too.
+
+### Fixed
+
+- The config converter lets what used a second clock use the first one ([#730](https://github.com/shakogegia/espnow2mqtt/issues/730)). Before, a display with `id(sntp_time).now()` was left with a to-do when the config also had a `homeassistant` clock. The first clock also takes the time zone of the second if it has none.
+- The config converter refuses a config with `libretuya`, the older name of the LibreTiny chips, which have no ESP-NOW ([#730](https://github.com/shakogegia/espnow2mqtt/issues/730)).
+- The activity no longer lists `cleared Warning flag`, which ESPHome writes as a warning when a problem is over, nor that a device had no bridge for a while.
+- In Safari, the arrow of a list such as **Area** no longer touches the edge.
+- The window for direct control says `°C`, and no longer `°c`.
+
 ## [0.38.0] - 2026-12-28
 
 [Find a good place](https://shakogegia.github.io/espnow2mqtt/range) checks the signal twice a second, and can beep for each answer, so you can look at the device and not at your phone.
@@ -1046,7 +1076,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.38.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.39.0...HEAD
+[0.39.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.35.0...v0.36.0
