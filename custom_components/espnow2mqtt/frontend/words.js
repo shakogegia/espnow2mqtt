@@ -81,6 +81,15 @@ export function awakeText({ awake_ms: ms, wakes_every: every }) {
   return `${seconds} every ${every < 60 ? `${every} s` : duration(every)}`;
 }
 
+// What kind of device it is, because nobody knows if it sleeps at this moment. Only one that woke from
+// its sleep has said awake_ms. Without a timer, or as long as nobody knows it, it has no interval.
+export function sleepText({ awake, awake_ms: ms, interval }) {
+  if (awake || !ms) return "";
+  if (!interval) return "Sleeps between reports";
+  const minutes = Math.round(interval / 60); // the clock of a chip that sleeps isn't exact
+  return `Sleeps, and reports about every ${duration(minutes * 60)}`;
+}
+
 // Of the chip and its radio, in mA. The data sheets say 84 for an ESP32-C3 that listens, and
 // most of the time that a device is awake, it does.
 export const AWAKE_CURRENT = 100;
