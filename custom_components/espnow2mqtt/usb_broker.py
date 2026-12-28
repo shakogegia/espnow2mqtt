@@ -30,7 +30,7 @@ PROTOCOLS = {
 class Broker:
     """Connects with the server and login of the MQTT integration, again and again until stop."""
 
-    def __init__(  # noqa: PLR0913
+    def __init__(
         self,
         hass: HomeAssistant,
         config: Mapping[str, Any],

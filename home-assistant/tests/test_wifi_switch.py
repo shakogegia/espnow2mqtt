@@ -83,7 +83,7 @@ def impatient(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def wifi_firmware(website, aioclient_mock):  # noqa: F811
+def wifi_firmware(website, aioclient_mock):
     ota = {"path": "bridge-esp32c3.ota.bin", "md5": hashlib.md5(FIRMWARE).hexdigest()}
     builds = [{"chipFamily": "ESP32-C3", "ota": ota}]
     manifest = "https://example.com/manifest.json"
@@ -92,7 +92,7 @@ def wifi_firmware(website, aioclient_mock):  # noqa: F811
 
 
 @pytest.fixture
-async def restarts(entry, board):  # noqa: F811
+async def restarts(entry, board):
     """Give the board its other firmware when the bridge has restarted with it."""
     boards = []
 
@@ -111,7 +111,7 @@ async def restarts(entry, board):  # noqa: F811
         boards[0].unplug()
 
 
-async def open_form(hass, entry):  # noqa: F811
+async def open_form(hass, entry):
     flows = hass.config_entries.subentries
     (subentry,) = entry.subentries.values()
     menu = await flows.async_init(
@@ -141,7 +141,7 @@ def suggested(form):
     }
 
 
-async def test_a_bridge_changes_to_wifi(hass, entry, bridge, esphome, restarts, caplog):  # noqa: F811
+async def test_a_bridge_changes_to_wifi(hass, entry, bridge, esphome, restarts, caplog):
     caplog.set_level(logging.DEBUG)
     result = await submit(hass, await open_form(hass, entry))
     assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "uses_wifi")
@@ -155,7 +155,7 @@ async def test_a_bridge_changes_to_wifi(hass, entry, bridge, esphome, restarts, 
     assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
 
 
-async def test_a_wrong_password_and_then_the_right_one(hass, entry, bridge, esphome, restarts):  # noqa: F811
+async def test_a_wrong_password_and_then_the_right_one(hass, entry, bridge, esphome, restarts):
     JoiningBoard.result = ERROR
     try:
         form = await submit(hass, await open_form(hass, entry))
@@ -171,7 +171,7 @@ async def test_a_wrong_password_and_then_the_right_one(hass, entry, bridge, esph
     assert restarts[0].wifi == ("Attic", "")
 
 
-async def test_the_way_back_when_it_does_not_get_to_mqtt(hass, entry, bridge, esphome, restarts, board):  # noqa: F811
+async def test_the_way_back_when_it_does_not_get_to_mqtt(hass, entry, bridge, esphome, restarts, board):
     esphome.answers = [(False, "The MQTT server refused the user name or the password")]
     form = await submit(hass, await open_form(hass, entry))
     assert form["errors"] == {"base": "no_mqtt"}
@@ -184,10 +184,10 @@ async def test_the_way_back_when_it_does_not_get_to_mqtt(hass, entry, bridge, es
     await until(lambda: bridge()["online"])
 
 
-async def test_a_bridge_that_is_not_in_the_network(hass, entry, bridge, restarts, monkeypatch):  # noqa: F811
+async def test_a_bridge_that_is_not_in_the_network(hass, entry, bridge, restarts, monkeypatch):
     async def find(hass, name):
         await until(lambda: not bridge()["online"])  # on its cable, as Home Assistant has heard
-        return None
+        return
 
     monkeypatch.setattr(wifi_switch, "async_find_in_network", find)
     form = await submit(hass, await open_form(hass, entry))
@@ -223,7 +223,7 @@ async def test_the_search_in_the_network(hass, monkeypatch):
     assert await FIND("hass", "espnow2mqtt-0d0e0f") is None
 
 
-async def test_what_changes_nothing(hass, entry, bridge, board, aioclient_mock):  # noqa: F811
+async def test_what_changes_nothing(hass, entry, bridge, board, aioclient_mock):
     form = await open_form(hass, entry)
     for name, password in (("ä" * 17, ""), ("", ""), ("Attic", "x" * 65)):
         form = await submit(hass, form, name, password)
@@ -241,7 +241,7 @@ async def test_what_changes_nothing(hass, entry, bridge, board, aioclient_mock):
     assert bridge()["online"]
 
 
-async def test_an_older_bridge(hass, entry, bridge, monkeypatch):  # noqa: F811
+async def test_an_older_bridge(hass, entry, bridge, monkeypatch):
     async def ask(request, values):
         raise handover.HandoverError("refused", wifi_switch.TOO_OLD)
 
@@ -250,7 +250,7 @@ async def test_an_older_bridge(hass, entry, bridge, monkeypatch):  # noqa: F811
     assert form["errors"] == {"base": "too_old"}
 
 
-async def test_it_goes_on_without_the_dialog(hass, entry, bridge, esphome, restarts, monkeypatch):  # noqa: F811
+async def test_it_goes_on_without_the_dialog(hass, entry, bridge, esphome, restarts, monkeypatch):
     may_go_on = asyncio.Event()
 
     async def find(hass, name):
@@ -273,7 +273,7 @@ async def test_it_goes_on_without_the_dialog(hass, entry, bridge, esphome, resta
     assert result["reason"] == "uses_wifi"
 
 
-async def test_the_offer_to_set_up_the_bridge_goes(hass, entry, bridge, esphome, restarts):  # noqa: F811
+async def test_the_offer_to_set_up_the_bridge_goes(hass, entry, bridge, esphome, restarts):
     flows = hass.config_entries.flow
     offer = asyncio.create_task(
         flows.async_init(DOMAIN, context={"source": SOURCE_ZEROCONF}, data=FOUND)

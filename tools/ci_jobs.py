@@ -85,6 +85,7 @@ FIRMWARE = [
     # The original ESP32 has a serial port, the S2 emulates one, and the C3 has a chip for it.
     Job("bridge-usb CHIP=esp32c3", "esphome", BRIDGE),
     *(Job(f"bridge-usb CHIP={chip}", "esphome", BRIDGE, only_main=True) for chip in ("esp32", "esp32s2")),
+    Job("bridge-ethernet", "esphome", BRIDGE, only_main=True),
     *(Job(f"bridge CHIP={chip}", "esphome", BRIDGE, only_main=True)
       for chip in ("esp32s3", "esp32c3", "esp32c6", "esp32s31")),
     # One job for each board, because all of them in one job take 8 minutes.

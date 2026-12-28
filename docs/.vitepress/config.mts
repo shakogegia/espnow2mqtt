@@ -132,6 +132,7 @@ export default defineConfig({
       'flash.md': { text: 'Connect an ESPHome device', link: '/esphome' },
       'usb.md': { text: 'Connect an ESPHome device', link: '/esphome' },
       'install.md': { text: 'Connect an ESPHome device', link: '/esphome' },
+      'ethernet.md': { text: 'Connect an ESPHome device', link: '/esphome' },
       'usb-esphome.md': { text: 'Connect an ESPHome device', link: '/esphome' },
     }
     page.frontmatter.next ??= next[page.relativePath]
@@ -182,6 +183,7 @@ export default defineConfig({
               { text: 'With ESPHome', link: '/usb-esphome' },
             ],
           },
+          { text: 'On a network cable', link: '/ethernet' },
           { text: 'Switch between Wi-Fi and USB', link: '/switch-connection' },
           { text: 'Look after the bridge', link: '/bridge' },
           { text: 'Back up and replace it', link: '/backup' },

@@ -1,5 +1,5 @@
 // Tests of the ESPHome component in a simulated world. E2M_TRACE=1 prints the component's log. With E2M_USB=1, the bridge
-// has a USB cable instead of Wi-Fi.
+// has a USB cable instead of Wi-Fi, and with E2M_ETHERNET=1 a network cable.
 
 #include "../host/signer.h"
 #include "espnow2mqtt/firmware.h"
@@ -8,6 +8,7 @@
 namespace {
 
 const bool OVER_USB = World::over_usb = getenv("E2M_USB") != nullptr;
+const bool OVER_ETHERNET = World::over_ethernet = getenv("E2M_ETHERNET") != nullptr;
 
 size_t count_published(const std::string &topic, const std::string &payload) {
   return std::count_if(chip.published.begin(), chip.published.end(), [&](const Chip::Message &message) {
@@ -1147,7 +1148,7 @@ TEST(a_bridge_makes_way_for_the_one_that_has_the_name) {
   const std::string own = "espnow2mqtt/bridge_0d0e0f/";
   CHECK_EQ(chip.retained[own + "availability"], std::string("online"));
   CHECK(chip.retained.count(own + "state") == 1);
-  CHECK(chip.retained[own + "health"].find(OVER_USB ? "\"channel\":1" : "\"channel\":6") != std::string::npos);
+  CHECK(chip.retained[own + "health"].find(OVER_USB || OVER_ETHERNET ? "\"channel\":1" : "\"channel\":6") != std::string::npos);
   CHECK(chip.client_topics.count(PERMIT_JOIN) == 0);
   // For good
   world.start();
@@ -1606,7 +1607,7 @@ TEST(the_computer_sets_up_a_bridge_without_wifi) {
 }
 
 TEST(a_bridge_that_leaves_wifi_for_a_cable_keeps_its_channel) {
-  if (OVER_USB)
+  if (OVER_USB || OVER_ETHERNET)
     return;
   const auto channel_on_a_cable = [](World &world) {
     chip.usb = true;
@@ -1855,8 +1856,88 @@ TEST(a_new_bridge_on_a_cable_takes_the_quietest_channel) {
   CHECK(!heard(world).empty());
 }
 
+TEST(a_bridge_on_a_network_cable_has_its_own_channel) {
+  if (!OVER_ETHERNET)
+    return;
+  const auto health_has = [](const std::string &part) {
+    return chip.retained[PREFIX + kHealthPart].find(part) != std::string::npos;
+  };
+  World world;
+  chip.networks = NEIGHBORS;
+  world.start();
+  world.run(SCAN_MS);
+  CHECK_EQ(chip.channel, 1);  // not without the option
+  CHECK(chip.scanned.empty());
+
+  world.chooses_channel = true;
+  world.start();
+  world.run(SCAN_MS + 61 * 1000);
+  CHECK_EQ(chip.scanned.size(), 13u);
+  CHECK(!chip.away);
+  CHECK_EQ(chip.channel, 6);
+  CHECK(health_has(R"("channel":6)"));
+  CHECK(!health_has("rssi"));
+  CHECK_EQ(chip.retained[AVAILABILITY], std::string("online"));
+
+  // Once is enough
+  chip.networks.push_back({{0x0A, 0, 0, 0, 0, 9}, 6, -30});
+  chip.scanned.clear();
+  world.start();
+  world.run(SCAN_MS);
+  CHECK_EQ(chip.channel, 6);
+  CHECK(chip.scanned.empty());
+  REQUIRE(world.pair(world.node()));
+  CHECK(is_useful(world, world.node()));
+
+  // What the page of Home Assistant asks for
+  auto &bridge = world.program().component;
+  world.from_home(PERMIT_JOIN, "OFF");
+  world.run(100);
+  bridge.scan_channels();
+  bridge.scan_channels();
+  CHECK(!bridge.scan_done());
+  CHECK(world.run_until([&] { return bridge.scan_done(); }, SCAN_MS));
+  CHECK_EQ(bridge.scan_error(), "");
+  const auto loads = bridge.channel_loads();
+  REQUIRE(loads.size() == 3);
+  CHECK_EQ(loads[0][0], 1);
+  CHECK_EQ(loads[0][1], 2);
+  CHECK_EQ(loads[1][1], 4);
+  CHECK(loads[1][2] > loads[0][2]);
+  for (const int32_t wrong : {-1, 0, 12, 257}) {
+    CHECK(!bridge.set_channel(wrong));
+    CHECK(bridge.channel_error().find("1 to 11") != std::string::npos);
+  }
+  CHECK_EQ(chip.channel, 6);
+  CHECK(bridge.set_channel(11));
+  CHECK_EQ(bridge.channel_error(), "");
+  CHECK_EQ(chip.channel, 11);
+  world.start();
+  world.run(8000);
+  CHECK_EQ(chip.channel, 11);
+  world.from_home(PERMIT_JOIN, "ON");
+  world.run(100);
+  world.program().component.scan_channels();
+  CHECK(world.run_until([&] { return world.program().component.scan_done(); }, SCAN_MS));
+  CHECK(world.program().component.scan_error().find("new device to pair") != std::string::npos);
+}
+
+TEST(a_bridge_that_gets_a_network_cable_keeps_the_channel_of_the_router) {
+  if (OVER_USB || OVER_ETHERNET)
+    return;
+  World world;
+  chip.router_channel = 11;
+  world.run(61 * 1000);
+  chip.networks = NEIGHBORS;
+  chip.ethernet = world.chooses_channel = true;
+  world.start();
+  world.run(SCAN_MS);
+  CHECK_EQ(chip.channel, 11);
+  CHECK(chip.scanned.empty());
+}
+
 TEST(a_bridge_with_devices_never_changes_its_channel_by_itself) {
-  if (!OVER_USB)
+  if (!OVER_USB && !OVER_ETHERNET)
     return;
   World world;
   chip.networks = NEIGHBORS;
@@ -2125,7 +2206,7 @@ TEST(the_health_of_a_bridge_says_that_it_sends_with_low_power) {
   const auto says_low = [] { return chip.retained[PREFIX + kHealthPart].find(R"("low_power":true)") != std::string::npos; };
   world.run(61000);
   CHECK(!says_low());
-  if (OVER_USB) {
+  if (OVER_USB || OVER_ETHERNET) {
     chip.flash["espnow2mqtt/wifi_power"] = {2};
     world.start();
   } else {

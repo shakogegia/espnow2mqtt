@@ -28,6 +28,10 @@ void MqttConnection::set_availability_topic(const std::string &topic) {
 
 void MqttConnection::start(ConnectionListener *listener) {
   this->listener_ = listener;
+#ifdef USE_ESPNOW2MQTT_OWN_CHANNEL
+  if (this->channel_ != nullptr)
+    this->channel_->start();
+#endif
   auto *client = mqtt::global_mqtt_client;
   client->set_on_connect([listener](bool session_present) { listener->on_mqtt_connect(); });
   client->set_on_disconnect([listener](mqtt::MQTTClientDisconnectReason reason) { listener->on_mqtt_disconnect(); });
@@ -43,6 +47,12 @@ bool MqttConnection::has_network() const { return network::is_connected(); }
 bool MqttConnection::is_private() const { return is_api_encrypted(); }
 
 void MqttConnection::describe(e2m::BridgeHealth &health) const {
+#ifdef USE_ESPNOW2MQTT_OWN_CHANNEL
+  if (this->channel_ != nullptr) {
+    health.channel = this->channel_->get();
+    return;
+  }
+#endif
   wifi_ap_record_t router;
   if (esp_wifi_sta_get_ap_info(&router) == ESP_OK) {
     health.wifi_rssi = router.rssi;
