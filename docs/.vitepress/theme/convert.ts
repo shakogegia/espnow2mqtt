@@ -49,6 +49,8 @@ const ENTITIES = [
   'valve', 'lock', 'fan', 'climate', 'text', 'datetime', 'water_heater', 'alarm_control_panel',
 ]
 const MAX_ENTITIES = 64
+// The kinds of cover that let someone in
+const DOORS = /^(door|garage|gate)$/
 
 const CHIPS = ['esp32', 'esp8266']
 // `libretuya` is how older configs name `libretiny`
@@ -79,6 +81,7 @@ const CONTROLS: Record<string, string[]> = {
 }
 const TEMPLATES = 'Home Assistant still fills in the templates of an action or an event, with the variables of the device.'
 const EVENTS: Link = { text: 'Fire an event', page: 'device-actions#fire-an-event' }
+const CODE: Link = { text: 'Use a pairing code', page: 'pairing#code' }
 const DIRECT: Link = { text: 'Control without Home Assistant', page: 'direct-control' }
 
 const LEFT_ACTIONS: [RegExp, string, Link?][] = [
@@ -632,6 +635,7 @@ export function convert(input: string, key?: string): Result {
       link: OPTIONS,
     })
   }
+  if (isMap(after.doc.contents)) lost.push(...codeTodo(after.doc.contents, after.lineOf))
   result.todos = [
     ...lost,
     ...packageTodos(after.doc.contents, after.lineOf),
@@ -641,6 +645,28 @@ export function convert(input: string, key?: string): Result {
     result.todos.push({ text: 'This is only a part of a config. Change the file that includes it too. If a device on Wi-Fi also uses this part, work on a copy of it.' })
   }
   return result
+}
+
+/** The to-do for a device that opens a door or belongs to an alarm: on Wi-Fi the password kept strangers out, here a pairing code does */
+function codeTodo(root: YAMLMap, lineOf: (at: number) => number): Todo[] {
+  const device = pairOf(root, DEVICE)?.value
+  if (isMap(device) && device.has('pairing_code')) return []
+  const shown = (pair: MapPair | undefined) =>
+    (isSeq(pair?.value) ? pair.value.items : [pair?.value]).filter(
+      (item): item is YAMLMap => isMap(item) && !!textAt(item, 'name') && textAt(item, 'internal') !== 'true',
+    )
+  const door = shown(pairOf(root, 'lock'))[0] ?? shown(pairOf(root, 'cover')).find((cover) => DOORS.test(textAt(cover, 'device_class')))
+  const alarm = shown(pairOf(root, 'alarm_control_panel'))[0]
+  const entity = door ?? alarm
+  if (!entity) return []
+  const what = door ? 'can open a door' : 'belongs to an alarm'
+  return [
+    {
+      line: lineOf(start(entity)),
+      text: `This device ${what}. On Wi-Fi, the password kept strangers out. Here, give it a \`pairing_code\`, so that only a bridge with the same code can pair with it.`,
+      link: CODE,
+    },
+  ]
 }
 
 /** How many entities Home Assistant gets: all that have a name and are not internal, as the device counts them */
