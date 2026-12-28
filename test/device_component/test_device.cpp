@@ -507,9 +507,14 @@ TEST(home_assistant_gets_the_warnings_and_errors_of_the_log) {
   boot.log.write(ESPHOME_LOG_LEVEL_WARN, "sht4x", "No answer");
   boot.log.write(ESPHOME_LOG_LEVEL_WARN, "component", "sht4x cleared Warning flag");
   boot.log.write(3, "sht4x", "For the cable only");
+  // What ESPHome hides from a terminal, also in a line that was cut off
+  boot.log.write(ESPHOME_LOG_LEVEL_WARN, "wifi", "No network '\033[8mhall\033[28m' (\033[8mkey\033[28m) here");
+  boot.log.write(ESPHOME_LOG_LEVEL_WARN, "wifi", "Too long: \033[8mhal");
   boot.run(70000);
   CHECK(world->on(PREFIX + "log") == (Strings{R"({"level":"error","text":"component: sht4x was marked as failed"})",
-                                             R"({"level":"warning","text":"sht4x: No answer"})"}));
+                                             R"({"level":"warning","text":"sht4x: No answer"})",
+                                             R"({"level":"warning","text":"wifi: No network '(hidden)' ((hidden)) here"})",
+                                             R"x({"level":"warning","text":"wifi: Too long: (hidden)"})x"}));
 
   // What the device says about a bridge that doesn't answer is no reason for another packet
   world->in_range = false;
@@ -519,7 +524,7 @@ TEST(home_assistant_gets_the_warnings_and_errors_of_the_log) {
   CHECK(logged.size() > before);
   world->in_range = true;
   boot.run(3 * 60000);
-  CHECK_EQ(world->on(PREFIX + "log").size(), size_t{2});
+  CHECK_EQ(world->on(PREFIX + "log").size(), size_t{4});
 }
 
 TEST(the_whole_log_arrives_while_its_switch_is_on) {

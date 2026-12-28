@@ -28,10 +28,10 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.json import JSONEncoder
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
-from homeassistant.helpers.template import Template
 from homeassistant.util.json import json_loads
 
 from .const import DOMAIN
+from .device_templates import render
 from .markdown import as_text
 
 _LOGGER = logging.getLogger(__name__)
@@ -282,10 +282,14 @@ class Approvals:
             return "refused"
         if templates:
             try:
-                data |= self._rendered(*templates)
+                texts, variables = templates
+                data |= {key: render(text, variables) for key, text in texts.items()}
             except TemplateError as err:
                 _LOGGER.warning("%s asked for %s with a template that failed: %s", mac, action, err)
                 return "failed"
+            # A template can make a list or an object, too
+            if not fires and not entity_id and _names_target(data):
+                return "invalid"
         if fires:
             # As ESPHome's integration does it, so that an automation can ask which device it was
             self._hass.bus.async_fire(
@@ -302,17 +306,6 @@ class Approvals:
             _LOGGER.warning("%s asked for %s, which failed: %s", mac, action, err)
             return "failed"
         return "ran"
-
-    def _rendered(self, templates: dict[str, str], variables: dict[str, Any]) -> dict[str, Any]:
-        """Fill in the templates of a call, as ESPHome's integration does it.
-
-        They see the variables of the device and no states: a device reads only what a person
-        allowed, and a template could hand any state to an action that the device can watch.
-        """
-        return {
-            key: Template(text, self._hass).async_render(variables, limited=True)
-            for key, text in templates.items()
-        }
 
     def _device_id(self, mac: str) -> str | None:
         """Return the id that Home Assistant has for a device, which belongs to its MQTT integration."""
