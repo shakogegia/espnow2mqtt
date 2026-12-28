@@ -1062,7 +1062,11 @@ export const styles = css`
     font-size: 16px;
     cursor: pointer;
   }
-  .pick + .pick {
+  .choice {
+    display: flex;
+    align-items: center;
+  }
+  .choice + .choice {
     border-top: 1px solid var(--line);
   }
   .pick input {
@@ -1076,7 +1080,7 @@ export const styles = css`
   .pick ha-state-icon {
     color: var(--state-icon-color, var(--secondary-text-color));
   }
-  .pick:has(:disabled) {
+  .pick:has(input:disabled) {
     color: var(--disabled-text-color, var(--secondary-text-color));
     cursor: default;
   }
@@ -1086,6 +1090,52 @@ export const styles = css`
   }
   .pick input:focus-visible {
     outline: none;
+  }
+  .picks + .hint {
+    margin-top: 8px;
+  }
+  /* Waits for the button that somebody presses */
+  .listen {
+    padding: 12px;
+    border-radius: var(--ha-border-radius-md, 8px);
+    background: color-mix(in srgb, var(--primary-color) 8%, transparent);
+  }
+  .listen:focus {
+    outline: none;
+  }
+  .listen p:first-child,
+  .listen li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .listen p:first-child ha-icon {
+    color: var(--primary-color);
+  }
+  .listen .hint {
+    margin-top: 4px;
+  }
+  .listen ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .listen li {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+    overflow-wrap: anywhere;
+  }
+  .listen b {
+    font-weight: 500;
+  }
+  .listen li ha-icon,
+  .listen li ha-state-icon,
+  .listen small {
+    color: var(--secondary-text-color);
+  }
+  .listen small {
+    display: block;
   }
   .chips {
     display: flex;

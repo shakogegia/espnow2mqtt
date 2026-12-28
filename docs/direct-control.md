@@ -42,6 +42,22 @@ The same is in **Recent activity**, so you also see it later. Home Assistant kee
 
 Once there is some direct control, the first page of **ESP-NOW** lists all of it below the devices, and you can add more there.
 
+## Find the right button and light
+
+With four lamps named "Lamp 1" to "Lamp 4", it is hard to know which is which. So you don't have to go by the names:
+
+- **Press the button.** Select **Find it by pressing the button**, and press it, or let the sensor notice something. It shows up in a short list, with the kind of press. Select **Use**. If you add direct control on the first page, the dialog listens at once.
+- **Let a light blink.** Next to a light or a switch, select **Blink**. It turns off and on once, and is then as it was.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./images/page-direct-control-find-dark.webp">
+  <img width="340" src="./images/page-direct-control-find-light.webp" alt="The dialog has just heard a press of the hall button and a new value of the soil moisture, each with a button Use. Below, most lights and switches have a button Blink.">
+</picture>
+
+The dialog hears only devices that have the same bridge. A sensor that measures shows up when its value changes, and one on a battery reports only now and then, so choose those from the list. **Blink** isn't there for a device that sleeps, is silent or has not said yet if it is on, and not for a fan, a siren or a blind.
+
+If the switch runs something else than a light, such as a pump, **Blink** starts or stops that for a second.
+
 ## What it can do
 
 These are a few examples of what you can choose:
