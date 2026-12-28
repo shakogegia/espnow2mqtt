@@ -103,7 +103,7 @@ Less power means less range. Our board arrived at the bridge with -71 dBm from o
 
 ## Limits of one bridge
 
-One bridge holds up to 64 devices, or 32 before version 0.39.0, with up to 64 values and controls each. It caches up to 64 Home Assistant states for them. For more devices, or for places that one bridge can't reach, [add another bridge](another-bridge.md). A [relay](relay.md) also extends the range, but it counts as one of them.
+One bridge holds up to 64 devices, or 32 before version 0.40.0, with up to 64 values and controls each. It caches up to 64 Home Assistant states for them. For more devices, or for places that one bridge can't reach, [add another bridge](another-bridge.md). A [relay](relay.md) also extends the range, but it counts as one of them.
 
 How many really fit depends on the memory of the bridge's chip. These numbers come from a simulation with the bridge's own code, not from 64 real devices:
 

@@ -84,7 +84,7 @@ The new device also gets the name, the area and the labels of the old one, and [
 |---|---|
 | `No device asked to pair in time` | **Pair new devices** turns off after 2 minutes. Turn it on again, then take the device's power off and on |
 | `Refused …: too far away` | Hold the device within a meter of the bridge. A relay doesn't help here. If it is that close already, its signal is weak: turn it, and keep metal away from its antenna. A bridge no newer than 0.12.0 also refuses [some small boards](boards.md#small-boards) that are close enough, so update it |
-| `Refused …: the bridge is full` | The bridge holds 64 devices, or 32 before version 0.39.0. Update it, or press **Forget device** on one that you don't use |
+| `Refused …: the bridge is full` | The bridge holds 64 devices, or 32 before version 0.40.0. Update it, or press **Forget device** on one that you don't use |
 | `Refused …: the bridge has too little free memory left for it` | [Add another bridge](another-bridge.md) for the device. [How many devices a bridge can take](boards.md#limits-of-one-bridge) depends on its chip and on their sensors |
 | `Refused …: it is already paired` | The bridge has a device with this address. If it is yours and lost its key, press **Forget device** on its page, then pair it again |
 | `Refused …: it has another version` | Update the bridge and flash the device again, both with the same version of espnow2mqtt |
