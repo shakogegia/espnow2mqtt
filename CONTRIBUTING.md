@@ -71,7 +71,7 @@ If there is new firmware since the last release, first run the CI workflow by ha
 2. Run `tools/changelog.py 0.2.0`. It moves the files in `changes/` to `CHANGELOG.md`. Start the new section there with what the version brings and what people have to update.
 3. Merge that to `main`.
 
-When CI has passed on `main`, the release workflow creates the tag and the GitHub release, and updates the website and the PlatformIO registry. The registry needs the secret `PLATFORMIO_AUTH_TOKEN`, which is what `pio account token` prints. The device library also goes to the repository `espnow2mqtt-arduino`, for the Arduino Library Manager. That needs a deploy key with write access there, and its private part as the secret `ARDUINO_DEPLOY_KEY` here. Without a secret, its step does nothing. Only the commit that sets the version is released, and only if the changelog has a dated section for it. If CI fails on that commit and running it again doesn't help, fix the problem and release the next version.
+When CI has passed on `main`, the release workflow creates the tag and the GitHub release, and updates the website and the PlatformIO registry. The registry needs the secret `PLATFORMIO_AUTH_TOKEN`, which is what `pio account token` prints. The device library also goes to the repository `espnow2mqtt-arduino`, for the Arduino Library Manager. That needs a deploy key with write access there, and its private part as the secret `ARDUINO_DEPLOY_KEY` here. Without a secret, its step does nothing. The firmware of the bridge gets [a signature](#the-keys-of-the-bridges-updates). Only the commit that sets the version is released, and only if the changelog has a dated section for it. If CI fails on that commit and running it again doesn't help, fix the problem and release the next version.
 
 The title of that commit starts with `Release`. CI on `main` goes by it: it stops its older run on `main` and the CI runs of branches, so that the release gets the runners. When the release is out, or has failed, the release workflow starts the runs of branches again. It leaves a run alone if its branch got a newer commit in between, because that commit has a run of its own. It also leaves the run of a branch `release/...` alone, because the release checked the same.
 
@@ -83,6 +83,25 @@ git push origin 'v0.2.0^{commit}:refs/heads/stable'
 ```
 
 Never push anything else to `stable`, and never force it.
+
+### The keys of the bridge's updates
+
+A bridge that was installed from the browser takes only updates that one of the keys in `components/espnow2mqtt/update-keys.txt` signed. [The design](docs/design.md#updates-of-the-bridge) says why. There are two:
+
+| Key | Where its private part is |
+|---|---|
+| `bridge-signing-key.pem` | The secret `FIRMWARE_SIGNING_KEY` of the environment `firmware-signing` on GitHub, which only `main` can use. GitHub doesn't show it again, so the maintainer has a copy |
+| `bridge-spare-key.pem` | Only with the maintainer, away from GitHub |
+
+The job **Sign the firmware of the bridge** in the release workflow signs with the first one. A release without a right signature doesn't go out, because bridges would refuse it.
+
+**If the first key is lost or stolen**, make a new pair with `tools/sign_firmware.py keys`. Its first key becomes the new spare key. In `update-keys.txt`, replace the public part of the lost key with the public part of the new spare key. Put the old spare key into the secret, and release. The other new key isn't needed.
+
+**If the spare key is lost or stolen**, replace only its line in `update-keys.txt` with a new one, and release. After a theft, do that at once: bridges trust the stolen key until they have the update.
+
+Never replace both lines at once, and never publish a release that the key of an older one can't sign. The job compares the secret with the public keys of every release, and fails if bridges with one of them would refuse the new firmware.
+
+If you publish your own version of this project, put your own two keys there. Without any key in the file, releases aren't signed and bridges check nothing.
 
 ## License
 

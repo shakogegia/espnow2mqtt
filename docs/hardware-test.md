@@ -90,6 +90,7 @@ Each of these is separate, so pick what you need.
 | Let a button [control a light directly](direct-control.md), and stop Home Assistant | Each press still toggles the light at once |
 | Stop the MQTT server too, and wait a minute | The same. When the server is back, Home Assistant shows the right state |
 | Let a sensor turn on a light directly, and off again a minute after that ends. Restart the bridge while the light is on | The light goes off a minute after the sensor says that it is over |
+| Update a bridge from the browser twice, over Wi-Fi or USB, and read its log during the second time. The first update can still come from a version without the check | The log says that the signature of the new firmware is right, and the bridge restarts with it |
 | [Replace the bridge](backup.md#replace-a-broken-bridge) with another board | All devices come back without pairing |
 | [Add a second bridge](another-bridge.md) and pair a device with it | The device moves, and its entities stay the same |
 | [Move](another-bridge.md#move) a device that is always on, and one that sleeps, to the second bridge | Both report there, the first one within seconds, and their controls work |

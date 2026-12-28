@@ -735,6 +735,10 @@ The firmware is on the MQTT server. The Home Assistant integration or `tools/ota
 | `sha256` | 32 bytes | Of the firmware |
 | `signature` | 64 bytes | ECDSA with P-256 and SHA-256 over all fields before it. `r`, then `s`, each 32 bytes, big-endian |
 
+### Firmware of the bridge {#bridge-firmware}
+
+The bridge's own updates don't use the MQTT server. Each file is the firmware as ESP-IDF makes it, then one byte with the size of a manifest, and then that manifest, signed with [the project's key](design.md#updates-of-the-bridge). The `size` and the `sha256` are those of the firmware without the two. The `product` starts with `bridge`, such as `bridge_usb`, and no firmware for a device has such a name with this key. The `build` of version 1.2.3 is 1002003.
+
 ### Steps
 
 1. The bridge subscribes to the manifest of each `product` that its devices named. If its `build` is higher than the device's, Home Assistant shows an update.

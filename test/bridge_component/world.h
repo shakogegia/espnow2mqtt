@@ -14,6 +14,7 @@
 #include "ota/usb_update.h"
 #include "own_channel.h"
 #include "power_choice.h"
+#include "signed_updates.h"
 #include "usb_connection.h"
 
 using namespace e2m;

@@ -47,6 +47,26 @@ class Workflows(unittest.TestCase):
                         if "secrets." in step:
                             self.assertNotIn("pip install", step)
 
+    def test_the_signing_key_is_only_where_nothing_from_others_runs(self):
+        for workflow in WORKFLOWS.glob("*.yml"):
+            for name, job in jobs(workflow).items():
+                if (workflow.name, name) != ("release.yml", "sign"):
+                    self.assertNotRegex(job, r"SIGNING_KEY|environment: firmware-signing")
+        release = jobs(WORKFLOWS / "release.yml")
+        sign = release["sign"]
+        self.assertIsNone(FOREIGN.search(sign))
+        self.assertTrue(all(u.startswith("actions/") for u in re.findall(r"uses: (\S+)", sign)))
+        # Only main can use what is in this environment
+        self.assertIn("    environment: firmware-signing\n", sign)
+        self.assertEqual(sign.count("secrets."), 1)
+        self.assertIn("run: tools/sign_firmware.py sign firmware-to-sign\n", sign)
+        # The signed files are the ones that get published, and nobody changed them on the way
+        self.assertIn("          name: signed-firmware\n", sign)
+        self.assertIn("          name: signed-firmware\n", release["package"])
+        self.assertNotIn("firmware-*", release["package"])
+        before = release["release"].split("gh release create")[0]
+        self.assertIn("run: tools/sign_firmware.py check dist\n", before)
+
     def test_the_website_build_never_has_the_firmware(self):
         # The build runs npm packages. If the firmware were there, one of them could change what
         # every bridge installs as its next update.
@@ -105,7 +125,7 @@ class Workflows(unittest.TestCase):
         )
         # Also after a failure, and the release never fails because of it
         self.assertIn(
-            "    needs: [check, package, release]\n    if: >-\n      always() &&\n", resume
+            "    needs: [check, sign, package, release]\n    if: >-\n      always() &&\n", resume
         )
         self.assertIn("    continue-on-error: true\n", re.sub(r" +#.*", "", resume))
         self.assertIn("          run-id: ${{ github.event.workflow_run.id }}\n", resume)

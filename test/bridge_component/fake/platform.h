@@ -24,6 +24,7 @@ using nvs_handle_t = uint32_t;
 
 constexpr esp_err_t ESP_OK = 0;
 constexpr esp_err_t ESP_FAIL = -1;
+constexpr esp_err_t ESP_ERR_OTA_VALIDATE_FAILED = 0x1503;
 constexpr esp_err_t ESP_ERR_INVALID_STATE = 0x103;
 constexpr esp_err_t ESP_ERR_NVS_NOT_FOUND = 0x1102;
 constexpr esp_err_t ESP_ERR_NVS_NOT_ENOUGH_SPACE = 0x1105;
@@ -153,6 +154,8 @@ struct Chip {
   // A firmware is any text that starts with "firmware ", and then has its version
   std::string version = "1.2.3";
   std::string new_firmware;  // the last update, for after a restart
+  // What is in each app partition. The image of a firmware ends with its first line, if it has one
+  std::map<uint32_t, std::string> apps;
 
   // Which app partition runs, and which one starts next
   uint32_t app = 0x10, next_app = 0x10;
@@ -184,11 +187,24 @@ enum esp_partition_type_t { ESP_PARTITION_TYPE_APP };
 enum esp_partition_subtype_t : uint32_t { ESP_PARTITION_SUBTYPE_APP_OTA_0 = 0x10, ESP_PARTITION_SUBTYPE_APP_OTA_1 };
 struct esp_partition_t {
   esp_partition_subtype_t subtype;
+  uint32_t address = 0, size = 100000, erase_size = 4096;
 };
 const esp_partition_t *esp_partition_find_first(esp_partition_type_t type, esp_partition_subtype_t subtype,
                                                 const char *label);
+esp_err_t esp_partition_read(const esp_partition_t *partition, size_t offset, void *out, size_t size);
+esp_err_t esp_partition_erase_range(const esp_partition_t *partition, size_t offset, size_t size);
 const esp_partition_t *esp_ota_get_running_partition();
-esp_err_t esp_ota_set_boot_partition(const esp_partition_t *partition);
+extern "C" esp_err_t esp_ota_set_boot_partition(const esp_partition_t *partition);
+
+// esp_image_format.h
+
+struct esp_partition_pos_t {
+  uint32_t offset, size;
+};
+struct esp_image_metadata_t {
+  uint32_t image_len;
+};
+esp_err_t esp_image_get_metadata(const esp_partition_pos_t *position, esp_image_metadata_t *image);
 
 // nvs.h
 
@@ -599,6 +615,7 @@ class Scheduler {
 class Application {
  public:
   [[noreturn]] void safe_reboot();
+  void feed_wdt() {}
   Scheduler scheduler;
   void wake_loop_threadsafe() { this->wake_requested = true; }
   bool wake_requested{false};
@@ -661,6 +678,7 @@ class OTABackend {
   std::string md5_, written_;
 };
 using OTABackendPtr = std::unique_ptr<OTABackend>;
+std::string md5_of(const std::string &data);  // as hex
 inline OTABackendPtr make_ota_backend() { return std::make_unique<OTABackend>(); }
 
 }  // namespace ota

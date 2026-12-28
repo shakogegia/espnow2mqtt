@@ -21,6 +21,7 @@ from esphome.components.esp32 import (
     include_builtin_idf_component,
     request_wifi,
     require_mbedtls_curve25519,
+    require_mbedtls_ecp,
     require_mbedtls_sha512,
 )
 from esphome.components.esp32.const import VARIANT_ESP32, VARIANT_ESP32C2, VARIANT_ESP32C61
@@ -42,6 +43,7 @@ from esphome.const import (
     CONF_MQTT,
     CONF_NAME,
     CONF_NUMBER,
+    CONF_OTA,
     CONF_OUTPUT_POWER,
     CONF_PLATFORM,
     CONF_POWER_SAVE_MODE,
@@ -70,6 +72,7 @@ CONF_LONG_RANGE_ID = "long_range_id"
 CONF_MQTT_CONNECTION_ID = "mqtt_connection_id"
 CONF_NAME_ID = "name_id"
 CONF_OWN_CHANNEL_ID = "own_channel_id"
+CONF_SIGNED_UPDATES = "signed_updates"
 CONF_USB_CONNECTION_ID = "usb_connection_id"
 CONF_WIFI_POWER_ID = "wifi_power_id"
 CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT = "mqtt_login_from_home_assistant"
@@ -87,6 +90,9 @@ USB = "usb"
 ETHERNET = "ethernet"
 
 BACKUP_KEY_SIZE = 32
+
+# These get a firmware that somebody signed for the bridge
+SIGNED_OTA_PLATFORMS = ("espnow2mqtt", "http_request")
 MAX_NAME = 32
 
 espnow2mqtt_ns = cg.esphome_ns.namespace("espnow2mqtt")
@@ -131,6 +137,12 @@ def _backup_key(value: Any) -> str:
     return value
 
 
+def update_keys() -> list[bytes]:
+    """Return the public keys that sign the firmware of the releases. There can be none."""
+    lines = (Path(__file__).parent / "update-keys.txt").read_text().splitlines()
+    return [base64.b64decode(line) for line in lines if line and not line.startswith("#")]
+
+
 def _color_led_pin(value: ConfigType) -> ConfigType:
     if (variant := get_esp32_variant()) in WITHOUT_RMT:
         raise cv.Invalid(f"An {variant} can't control a color LED")
@@ -160,6 +172,8 @@ CONFIG_SCHEMA = cv.All(
             ),
             cv.Optional(CONF_MQTT_LOGIN_FROM_HOME_ASSISTANT, default=False): cv.boolean,
             cv.Optional(CONF_CHOOSE_CHANNEL, default=False): cv.boolean,
+            # For the firmware of the releases, which only takes updates with a signature of the project
+            cv.Optional(CONF_SIGNED_UPDATES, default=False): cv.boolean,
         }
     ).extend(cv.COMPONENT_SCHEMA),
     cv.only_on_esp32,
@@ -183,6 +197,14 @@ def _final_validate(config: ConfigType) -> ConfigType:
             f"espnow2mqtt needs 'max_payload_size: {MAX_FRAME_SIZE}' or more under 'espnow', "
             f"but it is {size}. Longer frames would get lost."
         )
+    if config[CONF_SIGNED_UPDATES]:
+        for ota in full_config.get(CONF_OTA, []):
+            if ota[CONF_PLATFORM] not in SIGNED_OTA_PLATFORMS:
+                raise cv.Invalid(
+                    f"With '{CONF_SIGNED_UPDATES}: true', the bridge would refuse what you install with "
+                    f"'{CONF_PLATFORM}: {ota[CONF_PLATFORM]}' under '{CONF_OTA}', because ESPHome doesn't sign it. "
+                    "Remove one of them."
+                )
     return config
 
 
@@ -328,6 +350,14 @@ async def to_code(config: ConfigType) -> None:
         request_console(USB_RECEIVE_BUFFER)
         await cg.register_component(connection, {})
         cg.add(connection.set_bridge(var, name))
+    if config[CONF_SIGNED_UPDATES] and (keys := update_keys()):
+        cg.add_define("USE_ESPNOW2MQTT_SIGNED_UPDATES")
+        require_mbedtls_ecp()  # to check the signature
+        # signed_updates.cpp has the function that takes its place
+        cg.add_build_flag("-Wl,--wrap=esp_ota_set_boot_partition")
+        cg.add_build_flag("-Wl,--undefined=__wrap_esp_ota_set_boot_partition")
+        for key in keys:
+            cg.add(espnow2mqtt_ns.trust_update_key(cg.ArrayInitializer(*key)))
     if CONF_BACKUP_KEY in config:
         cg.add(var.set_config_backup_key(config[CONF_BACKUP_KEY]))
     if CONF_LED_PIN in config:

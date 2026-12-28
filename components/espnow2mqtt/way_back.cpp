@@ -8,6 +8,8 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 
+#include "signed_updates.h"
+
 namespace esphome::espnow2mqtt {
 
 static const char *const TAG = "espnow2mqtt.way_back";
@@ -59,7 +61,7 @@ void WayBack::loop(bool is_connected) {
   this->connected_since_.reset();
   if (millis() - this->since_ < PATIENCE_MS)
     return;
-  const esp_err_t err = esp_ota_set_boot_partition(this->old_);
+  const esp_err_t err = start_again(this->old_);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "The firmware for %s is gone: %s", name(!this->on_cable_), esp_err_to_name(err));
     this->stay();

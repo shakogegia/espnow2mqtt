@@ -1,0 +1,4 @@
+# The public keys for the updates of the bridge, one in each line. A bridge that was installed from the browser takes a
+# new firmware only if one of these keys signed it. CONTRIBUTING.md says how to change them.
+#
+# As long as there is no key here, releases aren't signed, and the bridge checks nothing.

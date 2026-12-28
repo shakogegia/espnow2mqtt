@@ -3086,6 +3086,97 @@ TEST(an_update_over_the_cable) {
   CHECK(node.session->paired());
 }
 
+// The firmware as the website has it, with the project's signature
+std::string signed_firmware(const Signer &project, const std::string &version) {
+  const Bytes image = check::text("firmware " + version + " " + std::string(5000, 'x') + "\n");
+  const Bytes all = sealed(image, bridge_manifest(image, version), project);
+  return {all.begin(), all.end()};
+}
+
+// Returns what the bridge says at the end
+std::string install(World &world, const std::string &firmware) {
+  const std::string md5 = esphome::ota::md5_of(firmware);
+  Writer start(4 + md5.size());
+  start.u32(firmware.size());
+  start.bytes(check::text(md5));
+  CHECK_EQ(ask(world, UsbRequest::StartUpdate, *std::move(start).finish()), "");
+  for (size_t at = 0; at < firmware.size(); at += 4096) {
+    const std::string part = firmware.substr(at, 4096);
+    Writer write(4 + part.size());
+    write.u32(at);
+    write.bytes(Bytes(part.begin(), part.end()));
+    CHECK_EQ(ask(world, UsbRequest::WriteUpdate, *std::move(write).finish()), "");
+  }
+  return ask(world, UsbRequest::FinishUpdate, {});
+}
+
+TEST(a_bridge_with_a_signed_firmware_takes_only_signed_updates) {
+  if (!OVER_USB)
+    return;
+  const Signer project, stranger;
+  esphome::espnow2mqtt::trust_update_key(project.public_key());
+  const std::string unsigned_firmware = "firmware 9.0.0 " + std::string(5000, 'x') + "\n";
+  World world;
+  chip.apps[0x10] = signed_firmware(project, kLibraryVersion);
+
+  CHECK_EQ(ask(world, UsbRequest::LeaveUsb, {}), "");
+  CHECK_EQ(install(world, unsigned_firmware), "The firmware isn't signed, so the bridge doesn't install it");
+  CHECK_EQ(chip.flash.count("espnow2mqtt/way_back"), 0u);
+  CHECK_EQ(chip.next_app, 0x10u);
+  CHECK(!chip.apps[0x11].starts_with("firmware"));
+  CHECK_EQ(install(world, signed_firmware(stranger, "9.0.0")),
+           "The firmware isn't signed with a key that the bridge trusts");
+  std::string changed = signed_firmware(project, "9.0.0");
+  changed[100]++;
+  CHECK_EQ(install(world, changed), "Somebody changed the firmware after it was signed, or it arrived damaged");
+  CHECK_EQ(install(world, signed_firmware(project, "0.1.0")), "The firmware is older than the one on the bridge");
+  world.run(10000);
+  CHECK_EQ(world.restarts, 0);
+
+  // A refused one doesn't stand in the way of the next one, and that can get another one again
+  for (const char *version : {kLibraryVersion, "9.0.0", "9.0.1"}) {
+    const int restarts = world.restarts;
+    CHECK_EQ(install(world, signed_firmware(project, version)), "");
+    CHECK(world.run_until([&] { return world.restarts == restarts + 1; }, 2000));
+    world.run(5000);
+    CHECK(world.computer.info.find(std::string("\"version\":\"") + version + "\"") != std::string::npos);
+  }
+}
+
+TEST(a_bridge_without_a_signature_of_its_own_takes_any_firmware) {
+  if (!OVER_USB)
+    return;
+  const Signer project, stranger;
+  esphome::espnow2mqtt::trust_update_key(project.public_key());
+  // Somebody built it, or signed it with a key that it doesn't trust
+  for (const std::string &own : {std::string("firmware 1.2.3 x\n"), signed_firmware(stranger, "1.2.3")}) {
+    for (const std::string &next : {std::string("firmware 1.3.0 x\n"), signed_firmware(project, "1.3.0")}) {
+      World world;
+      chip.apps[0x10] = own;
+      CHECK_EQ(install(world, next), "");
+      CHECK(world.run_until([&] { return world.restarts == 1; }, 2000));
+      CHECK_EQ(chip.app, 0x11u);
+    }
+  }
+}
+
+TEST(a_bridge_goes_back_to_a_firmware_from_before_the_signatures) {
+  if (!OVER_USB)
+    return;
+  const Signer project;
+  esphome::espnow2mqtt::trust_update_key(project.public_key());
+  World world;
+  chip.apps[0x10] = "firmware 0.43.1 x\n";
+  CHECK_EQ(ask(world, UsbRequest::LeaveUsb, {}), "");
+  CHECK_EQ(install(world, signed_firmware(project, "9.0.0")), "");
+  chip.usb = false;  // the new one is for Wi-Fi
+  chip.broker_up = false;
+  CHECK(world.run_until([&] { return world.restarts == 1; }, 2000));
+  CHECK_EQ(chip.app, 0x11u);
+  CHECK(world.run_until([&] { return world.restarts == 2; }, 6 * 60 * 1000));
+  CHECK_EQ(chip.app, 0x10u);
+}
+
 TEST(devices_get_their_answers_at_once) {
   // The loop runs every 16 ms by itself, and a device on a battery keeps its radio on until the answer
   World world(5);

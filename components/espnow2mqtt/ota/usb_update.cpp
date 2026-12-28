@@ -5,6 +5,8 @@
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
 
+#include "../signed_updates.h"
+
 namespace esphome::espnow2mqtt {
 
 static const char *const TAG = "espnow2mqtt.ota";
@@ -15,6 +17,8 @@ static constexpr size_t MD5_DIGITS = 32;
 static constexpr uint32_t RESTART_DELAY_MS = 500;
 
 static const char *reason(ota::OTAResponseTypes error) {
+  if (const char *problem = signature_problem(); problem != nullptr)
+    return problem;
   switch (error) {
     case ota::OTA_RESPONSE_ERROR_MAGIC:
     case ota::OTA_RESPONSE_ERROR_UPDATE_END:
@@ -36,6 +40,7 @@ void UsbUpdate::dump_config() { ESP_LOGCONFIG(TAG, "Updates over USB: %s", this-
 
 std::string UsbUpdate::start(uint32_t size, const std::string &md5) {
   this->stop();  // the computer may have lost an earlier try
+  clear_signature_problem();
   if (size == 0 || md5.size() != MD5_DIGITS)
     return reason(ota::OTA_RESPONSE_ERROR_UNKNOWN);
   this->backend_ = ota::make_ota_backend();
