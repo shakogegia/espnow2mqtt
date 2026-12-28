@@ -1,0 +1,84 @@
+# A radio remote for Home Assistant: a transmitter for 433 MHz controls the sockets, the
+# blinds or the cooker hood in a room without Wi-Fi, and a receiver hears the buttons of
+# their old remotes. Leave out the one that you don't need.
+#
+# Home Assistant's own integrations, such as KlikAanKlikUit, then have the codes. The usual
+# modules have one pin for the data, such as a STX882 to send and a SRX882 to receive. Give
+# them 3.3 V, and each its antenna. For 868 or 315 MHz, take modules for it, and change the
+# frequency below.
+#
+# You can paste this file into ESPHome as it is. Set the chip of your board and the
+# pins below.
+#
+# A new device looks for a bridge until it finds one: turn on "Pair new devices" in
+# Home Assistant. Hold BOOT for 3 seconds to pair it again, with any bridge.
+
+esp32: &board
+  # Your board's chip: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6
+  # or esp32c61.
+  variant: esp32
+  framework:
+    type: esp-idf
+
+substitutions:
+  board: *board  # so that the BOOT button gets the pin that it has on this chip
+  boot_pin: ${ 'GPIO0' if board.variant in ['esp32', 'esp32s2', 'esp32s3'] else 'GPIO28' if board.variant == 'esp32c5' else 'GPIO9' }
+  transmitter_pin: GPIO4
+  receiver_pin: GPIO5
+  frequency: 433.92MHz
+  # Where ESPHome gets the code.
+  source: github://shakogegia/espnow2mqtt@stable
+
+esphome:
+  name: espnow-radio
+  friendly_name: ESP-NOW radio
+
+logger:
+
+external_components:
+  - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
+    components: [espnow2mqtt_device]
+
+espnow2mqtt_device:
+  radio_frequencies: [radio_transmitter, radio_receiver]
+
+radio_frequency:
+  - platform: ir_rf_proxy
+    id: radio_transmitter
+    name: Radio
+    icon: mdi:remote
+    frequency: ${frequency}
+    remote_transmitter_id: transmitter
+  - platform: ir_rf_proxy
+    id: radio_receiver
+    name: Radio receiver
+    icon: mdi:remote
+    frequency: ${frequency}
+    remote_receiver_id: receiver
+
+remote_transmitter:
+  - id: transmitter
+    pin: ${transmitter_pin}
+    carrier_duty_percent: 100%  # the module makes the radio wave
+    non_blocking: true  # leave this out on an ESP32-C2 or C61
+
+remote_receiver:
+  - id: receiver
+    pin: ${receiver_pin}
+    filter: 50us  # the receiver hears noise all the time
+    idle: 4ms  # a remote pauses for longer between the repeats of its code
+
+binary_sensor:
+  - platform: gpio
+    id: boot
+    pin:
+      number: ${boot_pin}
+      inverted: true
+      mode: INPUT_PULLUP
+      ignore_strapping_warning: true
+    on_click:
+      - min_length: 3s
+        max_length: 60s
+        then:
+          - espnow2mqtt_device.pair:

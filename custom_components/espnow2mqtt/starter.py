@@ -27,7 +27,7 @@ MAX_HOST_NAME: Final = 31  # what ESPHome allows
 EXAMPLES: Final = (
     *("climate-sensor", "soil-moisture", "pulse-meter", "tank-level"),
     *("battery", "motion", "room-presence", "leak", "tag-reader", "presence"),
-    *("button", "infrared"),
+    *("button", "infrared", "radio"),
     *("light", "cover", "timer"),
     *("thermostat", "water-heater", "fan", "humidifier"),
     *("state-display", "message-display", "alarm-panel", "siren"),

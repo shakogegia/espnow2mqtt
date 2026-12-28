@@ -157,6 +157,23 @@ struct Number : Named<number::Number> {
 struct Select : Named<select::Select> {
   void control(size_t index) override { this->publish_state(index); }
 };
+struct Radio : Named<radio_frequency::RadioFrequency> {
+  uint32_t frequency = 0;
+  uint32_t times = 0;
+  std::vector<int32_t> sent;
+  explicit Radio(uint32_t min_hz = 0, uint32_t max_hz = 0, bool hears = false) {
+    this->get_traits().set_frequency_min_hz(min_hz);
+    this->get_traits().set_frequency_max_hz(max_hz);
+    this->set_supports_transmitter(!hears);
+    this->set_supports_receiver(hears);
+  }
+  bool control(const radio_frequency::RadioFrequencyCall &call) override {
+    this->frequency = call.get_frequency().value_or(0);
+    this->times = call.get_repeat_count();
+    this->sent = call.get_raw_timings();
+    return true;
+  }
+};
 struct BinarySensor : Named<binary_sensor::BinarySensor> {
   // ESPHome sets it for every one whose YAML doesn't ask for something else
   BinarySensor() { this->set_trigger_on_initial_state(false); }
@@ -906,4 +923,53 @@ TEST(a_text_that_controls_home_assistant) {
 
   note.share("input_text/note/state", "Back soon");
   CHECK_EQ(note.entity.state, string("Back soon"));
+}
+
+TEST(a_radio_that_sends) {
+  Radio radio(433'920'000, 433'920'000);
+  Board device(&radio);
+  const Strings radios = world->on(PREFIX + "radio");
+  CHECK(!radios.empty() && radios.back().find(R"("min_frequency":433920000,"max_frequency":433920000)") != string::npos);
+  world->mqtt(PREFIX + "set/it", "OOK,433920000,5,350,-10850,1050,-350");
+  device.run(3000);
+  CHECK_EQ(radio.frequency, 433'920'000u);
+  CHECK_EQ(radio.times, 5u);
+  CHECK(radio.sent == std::vector<int32_t>{350, -10850, 1050, -350});
+}
+
+TEST(a_radio_has_a_range_of_whole_kilohertz) {
+  Radio radio(433'050'999, 434'790'001);
+  Board device(&radio);
+  const Strings radios = world->on(PREFIX + "radio");
+  CHECK(!radios.empty() && radios.back().find(R"("min_frequency":433050000,"max_frequency":434791000)") != string::npos);
+}
+
+TEST(a_radio_for_any_frequency) {
+  Radio radio;
+  Board device(&radio);
+  const Strings radios = world->on(PREFIX + "radio");
+  CHECK(!radios.empty() && radios.back().find("min_frequency") == string::npos);
+}
+
+TEST(a_radio_that_hears) {
+  Radio radio(0, 0, true);
+  Board device(&radio);
+  const Strings radios = world->on(PREFIX + "radio");
+  CHECK(!radios.empty() && radios.back().find(R"("schema":"receiver")") != string::npos);
+  std::vector<int32_t> code;
+  for (int bit = 0; bit < 12; ++bit)
+    code.insert(code.end(), {bit % 3 == 0 ? 1050 : 350, bit % 3 == 0 ? -350 : -1050});
+  const auto hear = [&] {
+    radio.on_receive(remote_base::RemoteReceiveData(code, 25, remote_base::TOLERANCE_MODE_PERCENTAGE));
+    device.run(100);
+  };
+  hear();
+  hear();  // the remote repeats its signal while its button is held
+  device.run(1000);
+  CHECK_EQ(world->on(PREFIX + "event/it").size(), 1u);
+  CHECK(world->on(PREFIX + "event/it").back().find(R"("modulation":"OOK","timings":[1050,-350,350,-1050,)") !=
+        string::npos);
+  hear();
+  device.run(1000);
+  CHECK_EQ(world->on(PREFIX + "event/it").size(), 2u);
 }

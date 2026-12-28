@@ -17,7 +17,7 @@ DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o
 ENTITIES := $(BUILD)/entities
 ENTITIES_OBJS := $(addprefix $(BUILD)/obj/entities/,component.o attributes.o test_entities.o check.o)
 # The parts of ESPHome that test-entities runs.
-ENTITIES_PARTS := core $(addprefix components/,binary_sensor button climate cover fan host light lock number select sensor switch text text_sensor valve water_heater)
+ENTITIES_PARTS := core $(addprefix components/,binary_sensor button climate cover fan host ir_rf_base light lock number radio_frequency remote_base select sensor switch text text_sensor valve water_heater)
 TEST_OBJS := $(patsubst test/host/%.cpp,$(BUILD)/obj/test/%.o,$(wildcard test/host/*.cpp))
 # What test-esp8266-flash starts from: a release that kept the pairing of an ESP8266 in one place. The two
 # after it, up to 0.30.0, have the same code for that.

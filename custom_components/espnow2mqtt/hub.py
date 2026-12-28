@@ -76,6 +76,7 @@ from .model import (
 from .moved_device import Before, async_find_before, async_find_replaced, async_keep_entities
 from .pictures import Pictures
 from .problems import Problem, Problems
+from .radios import RADIO_FREQUENCY, Radios
 from .run_actions import RunActions
 from .updates import FirmwareUpdates
 from .usb_bridges import UsbBridges
@@ -318,6 +319,7 @@ class Hub:
         self.installs = Installs(
             hass, entry, self.firmware, self._updates, self._online_device, self._changed
         )
+        self.radios = Radios(hass, entry, self._online_bridge_of, self._changed)
         self.usb = UsbBridges(hass, entry, self._changed, lambda: self.backup_key.async_send())
         self.bridge_actions = BridgeActions(
             hass,
@@ -365,6 +367,7 @@ class Hub:
             ],
             await Pictures(hass).async_subscribe(),
             await RunActions(hass, self._online_bridge_of).async_subscribe(),
+            await self.radios.async_subscribe(),
             await mqtt.async_subscribe(
                 hass, LEFTOVERS_TOPIC, self._leftovers.async_on_message, qos=1
             ),
@@ -558,11 +561,12 @@ class Hub:
                     "values": values_for(component),
                     "entity_id": entities.async_get_entity_id(
                         _text(component.get("platform")),
-                        mqtt.DOMAIN,
+                        # MQTT has no radios, so those are from here
+                        DOMAIN if component.get("platform") == RADIO_FREQUENCY else mqtt.DOMAIN,
                         _text(component.get("unique_id")),
                     ),
                 }
-                for key, component in device.components.items()
+                for key, component in (device.components | self.radios.configs(device.mac)).items()
                 if not key.startswith(LIBRARY_KEY_PREFIX)
             ],
         }
@@ -814,7 +818,7 @@ class Hub:
             *(topic for topic in topics if topic.startswith(prefix)),
             *(
                 f"{DOMAIN}/{mac}/{key}"
-                for key in ("update", "watch", "owner", "reachable", "actions")
+                for key in ("update", "watch", "owner", "reachable", "actions", "radio")
             ),
         )
 
@@ -1148,6 +1152,7 @@ class Hub:
         info = config.get("device")
         components = config.get("components")
         if not isinstance(info, dict) or not isinstance(components, dict):
+            self.radios.async_forget(mac)
             self._drop_device(mac)
             return
         # A component with only a platform is one that the bridge removes. It sends all of those
@@ -1156,6 +1161,7 @@ class Hub:
         if components and not stay:
             return
         sw_version, library = _versions(_text(info.get("sw_version")))
+        self.radios.async_welcome(mac)
         before = self._devices.get(mac)
         self._devices[mac] = Device(
             mac=mac,

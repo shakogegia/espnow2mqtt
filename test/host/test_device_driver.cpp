@@ -1497,6 +1497,55 @@ TEST(driver_sends_and_hears_signals) {
   CHECK_EQ(heard[1], std::string(R"({"timings":[500,-600,700]})"));
 }
 
+TEST(driver_sends_and_hears_radio_signals) {
+  Air air;
+  Chip chip(air);
+  DeviceOptions options;
+  options.name = "Node";
+  options.stays_awake = true;
+  DeviceDriver driver(chip, options);
+  std::vector<RadioSignal> sent;
+  const uint8_t sender =
+      driver.add(Node::entity(EntityKind::RadioTransmitter, "sender"), [&](const Value& value) {
+        sent.push_back(radio_signal_of(value).value_or(RadioSignal{}));
+      });
+  const uint8_t ear = driver.add(Node::entity(EntityKind::RadioReceiver, "ear"));
+  const uint8_t eye = driver.add(Node::entity(EntityKind::InfraredReceiver, "eye"));
+  auto run = [&](int ms) {
+    for (int i = 0; i < ms; ++i) {
+      driver.loop();
+      ++air.now;
+      air.keep(air.bridge->tick(air.now));
+    }
+  };
+  air.mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  driver.begin();
+  while (!driver.paired()) run(5);
+  run(100);
+  air.published.clear();
+
+  air.mqtt(kPrefix + "set/sender", "OOK,433920000,8,350,-1050,350");
+  run(1000);
+  REQUIRE(sent.size() == 1);
+  CHECK_EQ(sent[0].times, 8);
+  CHECK(sent[0].timings == (std::vector<int32_t>{350, -1050, 350}));
+
+  RadioSignal code;
+  for (int i = 0; i < 50; ++i) code.timings.push_back(i % 2 == 0 ? 350 : -1050);
+  CHECK(driver.hear_radio(ear, code));
+  CHECK(!driver.hear_radio(ear, code));  // a repeat
+  CHECK(!driver.hear_radio(ear, RadioSignal{0, Modulation::OnOff, 1, {350, -90}}));  // noise
+  CHECK(!driver.hear_radio(ear, RadioSignal{}));
+  CHECK(!driver.hear(ear, Signal{0, code.timings}));
+  CHECK(!driver.hear_radio(eye, code));
+  CHECK(!driver.hear_radio(sender, code));
+  run(1000);
+  CHECK(driver.hear_radio(ear, code));
+  run(1000);
+  CHECK_EQ(air.on(kPrefix + "event/ear").size(), 2u);
+  CHECK(air.on(kPrefix + "event/eye").empty());
+}
+
 TEST(driver_of_an_alarm_checks_the_code_and_says_the_state) {
   Air air;
   Chip chip(air);

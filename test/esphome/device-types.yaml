@@ -38,6 +38,7 @@ espnow2mqtt_device:
   datetimes: [filter_changed, wake_up, next_visit]
   water_heaters: [boiler, tank]
   alarm_control_panels: [house_alarm]
+  radio_frequencies: [radio, radio_remotes]
   humidifiers:
     - id: humidifier
       name: Humidifier
@@ -269,9 +270,15 @@ alarm_control_panel:
 
 remote_transmitter:
   - {id: infrared_led, pin: GPIO4, carrier_duty_percent: 50%}
+  - {id: radio_sender, pin: GPIO2, carrier_duty_percent: 100%}
 
 remote_receiver:
   - {id: infrared_sensor, pin: GPIO5}
+  - {id: radio_ear, pin: GPIO0}
+
+radio_frequency:
+  - {platform: ir_rf_proxy, id: radio, name: Radio, frequency: 433.92MHz, remote_transmitter_id: radio_sender}
+  - {platform: ir_rf_proxy, id: radio_remotes, name: Radio remotes, remote_receiver_id: radio_ear}
 
 time:
   - platform: espnow2mqtt_device

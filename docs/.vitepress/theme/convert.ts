@@ -53,6 +53,7 @@ const COMPONENT = [`- source: ${SOURCE}@stable`, '  refresh: 0s', `  components:
 const ENTITIES = [
   'sensor', 'binary_sensor', 'text_sensor', 'event', 'switch', 'number', 'select', 'button', 'light', 'cover',
   'valve', 'lock', 'fan', 'climate', 'text', 'datetime', 'water_heater', 'alarm_control_panel',
+  'radio_frequency',
 ]
 const MAX_ENTITIES = 64
 // The kinds of cover that let someone in

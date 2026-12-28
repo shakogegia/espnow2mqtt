@@ -19,6 +19,7 @@
 #include "espnow2mqtt/discovery.h"
 #include "espnow2mqtt/infrared.h"
 #include "espnow2mqtt/links.h"
+#include "espnow2mqtt/radio.h"
 
 using namespace e2m;
 
@@ -139,6 +140,9 @@ Description types() {
   // Home Assistant gets nothing for it
   add(EntityKind::Action, "show");
   d.entities.back().options = {"line:string", "seconds:int"};
+  // Home Assistant has them from the integration
+  add(EntityKind::RadioTransmitter, "sender", {}, Range{433920, 433920, 0});
+  add(EntityKind::RadioReceiver, "ear");
   return d;
 }
 
@@ -291,6 +295,8 @@ int main(int argc, char** argv) {
   print_types("types_unknown", unknown);
   print_types("types_scan", Report{{{14, std::string("04-A2-\"B3\"")}}});
   print_types("types_signal", Report{{{25, Part{0, 1, *encode(Signal{0, {9000, -4500, 560}})}}}});
+  print_types("types_radio_signal",
+              Report{{{40, Part{0, 1, *encode(RadioSignal{433920000, Modulation::OnOff, 1, {350, -1050, 350}})}}}});
   Description hints;
   hints.name = "Hints";
   const auto hint = [&](EntityKind kind, const char* key, uint8_t value) {

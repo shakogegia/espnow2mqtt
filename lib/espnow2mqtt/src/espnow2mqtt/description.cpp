@@ -22,6 +22,7 @@ constexpr uint8_t kOptionsBit = 1 << 5;
 constexpr uint8_t kRangeBit = 1 << 6;
 constexpr uint8_t kAttributesBit = 1 << 7;
 constexpr uint8_t kMaxDecimals = 9;
+constexpr float kMaxRadioKhz = 4290000;  // so that it fits a uint32_t in Hz
 // An id, a kind, the lengths of a key and a name, and the mask of its fields
 constexpr size_t kMinEntitySize = 5;
 
@@ -57,6 +58,8 @@ constexpr KindRule kKindRules[] = {
     {EntityKind::Presence, false, true},
     {EntityKind::Vacuum, false, false},     {EntityKind::LawnMower, false, false},
     {EntityKind::Picture, false, false},    {EntityKind::Action, false, false},
+    {EntityKind::RadioTransmitter, false, false},
+    {EntityKind::RadioReceiver, false, false},
 };
 
 const KindRule* find_kind(uint8_t kind) {
@@ -94,6 +97,11 @@ Result<void> check_rules(const Description& description) {
     }
     if (entity.kind == EntityKind::Presence &&
         !(entity.range->max >= kMinAwayAfter && entity.range->max <= kMaxAwayAfter)) {
+      return Error::MissingRange;
+    }
+    if (is_radio(entity.kind) && entity.range &&
+        !(entity.range->min > 0 && entity.range->min <= entity.range->max &&
+          entity.range->max <= kMaxRadioKhz)) {
       return Error::MissingRange;
     }
     if (entity.kind == EntityKind::AlarmPanel &&

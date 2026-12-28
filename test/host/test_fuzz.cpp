@@ -14,6 +14,7 @@
 #include "espnow2mqtt/infrared.h"
 #include "espnow2mqtt/links.h"
 #include "espnow2mqtt/pairing.h"
+#include "espnow2mqtt/radio.h"
 #include "usb_computer.h"
 
 using namespace rig;
@@ -109,7 +110,7 @@ Description every_kind() {
   Description d;
   d.name = "Fuzz \"node\"";
   d.model = "M";
-  for (uint8_t kind = 1; kind <= 31; ++kind) {
+  for (uint8_t kind = 1; kind <= 33; ++kind) {
     d.entities.push_back(make_entity(kind, static_cast<EntityKind>(kind),
                                      "k" + std::to_string(kind), "K"));
     Entity& e = d.entities.back();
@@ -118,6 +119,7 @@ Description every_kind() {
     if (e.kind == EntityKind::AlarmPanel) e.options = {"arm_away", "code"};
     if (e.kind == EntityKind::Presence) e.range = Range{0, 600, 0};
     if (e.kind == EntityKind::Action) e.options = {"line:string", "seconds:int"};
+    if (e.kind == EntityKind::RadioTransmitter) e.range = Range{300000, 928000, 0};
     if (e.kind == EntityKind::Light) {
       e.range = Range{153, 500, 1};
       e.attributes = {{Attr::Brightness}, {Attr::ColorTemp}, {Attr::Color}, {Attr::Effect, {"a", "b\"c"}}};
@@ -215,6 +217,12 @@ TEST(fuzz_infrared) {
   fuzz("signal", {*encode(Signal{38000, {9000, -4500, 560, -560, 560, -1690, 560}}),
                   *encode(Signal{0, {1000000, -1000000, 1}})},
        decode_signal);
+}
+
+TEST(fuzz_radio) {
+  fuzz("radio signal", {*encode(RadioSignal{433920000, Modulation::OnOff, 10, {350, -10850, 1050, -350, 350}}),
+                        *encode(RadioSignal{0, Modulation::OnOff, 255, {1000000, -1000000, 1}})},
+       decode_radio_signal);
 }
 
 TEST(fuzz_description) {
