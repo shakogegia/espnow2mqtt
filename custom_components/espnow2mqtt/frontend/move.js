@@ -69,8 +69,7 @@ export const Move = (Base) => class extends Base {
     return html`<form @submit=${save}>
       <h2 id="dialog-title">Move ${this._name(device)}</h2>
       <p>
-        The device changes to another bridge. You don't have to pair it again, and its entities, its
-        history and what it may do stay.
+        You don't have to pair it again. Its entities, its history and what it may do stay the same.
       </p>
       <label class="field">
         <span>New bridge</span>
