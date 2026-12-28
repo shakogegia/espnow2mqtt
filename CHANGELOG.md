@@ -6,6 +6,24 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-28
+
+The ESP-NOW page looks for a new version of the bridge by itself when you open it. It has one button for all changes of a device from ESPHome, and says more when an update fails. And the [config converter](https://shakogegia.github.io/espnow2mqtt/convert) keeps what a device does when the network comes or goes.
+
+You only need to update the Home Assistant integration. The bridge and your devices do the same as in 0.41.0.
+
+### Added
+
+- The [config converter](https://shakogegia.github.io/espnow2mqtt/convert) keeps what a device does when the network comes or goes, such as a status light ([#741](https://github.com/shakogegia/espnow2mqtt/issues/741)). The actions under `on_connect` and `on_disconnect` of `wifi`, and under `on_client_connected` and `on_client_disconnected` of `api`, move to `on_connect` and `on_disconnect` of `espnow2mqtt_device`. Before, they were removed with a to-do.
+
+### Changed
+
+- The config converter says what Home Assistant has in place of a `wifi_signal` sensor and a `status` binary sensor ([#741](https://github.com/shakogegia/espnow2mqtt/issues/741)): the sensors "Signal strength", "Packet loss" and "Last seen" that the bridge gives each device.
+- The ESP-NOW page looks for a new version of the bridge when you open it, so the button **Check for updates** on the bridge's card is gone.
+- If a device has changes in ESPHome and could also get a newer espnow2mqtt, its page has one button for both. Before, it had two that did the same.
+- If ESPHome can't build the firmware of a device, the page links to the device in ESPHome, where you see why. After an update that failed, it says what the device still runs.
+- The key for updates is in the **Settings** of a device.
+
 ## [0.41.0] - 2026-12-28
 
 **If you allowed a device to run actions or fire events, update the Home Assistant integration.** Templates that such a device sends could do more than the page said. This is about the versions 0.37.0 to 0.40.0.
@@ -1094,7 +1112,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.41.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.42.0...HEAD
+[0.42.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.38.0...v0.39.0
