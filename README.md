@@ -37,7 +37,7 @@ You need an ESP32 with Wi-Fi for the bridge, a second ESP32 or an ESP8266 to con
 2. [Add it to Home Assistant](docs/integration.md) with the ESP-NOW integration.
 3. Connect your devices [with ESPHome](docs/esphome.md) or [with Arduino](docs/arduino.md), and [pair](docs/pairing.md) them. To try the bridge first, [install the test device](https://shakogegia.github.io/espnow2mqtt/test-device) on a second board.
 
-Instead of Wi-Fi, the bridge can use [a USB cable](https://shakogegia.github.io/espnow2mqtt/usb) to the computer that runs Home Assistant, or [a network cable](https://shakogegia.github.io/espnow2mqtt/ethernet) on a board with a network socket. You can install the first two from the browser or with ESPHome. [Set up a bridge](docs/bridges.md) helps you choose.
+Instead of Wi-Fi, the bridge can use [a USB cable](https://shakogegia.github.io/espnow2mqtt/usb) to the computer that runs Home Assistant, or [a network cable](https://shakogegia.github.io/espnow2mqtt/ethernet-browser) on a board with a network socket. You can install the first two from the browser or with ESPHome. [Set up a bridge](docs/bridges.md) helps you choose.
 
 ## What it does
 

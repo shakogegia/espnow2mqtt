@@ -1,0 +1,19 @@
+# bridge-installer-ethernet.yaml for the LilyGO T-ETH-Lite
+
+packages:
+  bridge: !include bridge-installer-ethernet.yaml
+
+substitutions:
+  chip: esp32
+  # An update has to be this build again
+  update_manifest: https://shakogegia.github.io/espnow2mqtt/firmware/bridge/manifest-ethernet-lilygo-t-eth-lite.json
+
+ethernet:
+  type: RTL8201
+  mdc_pin: GPIO23
+  mdio_pin: GPIO18
+  clk:
+    mode: CLK_EXT_IN
+    pin: GPIO0
+  phy_addr: 0
+  power_pin: GPIO12

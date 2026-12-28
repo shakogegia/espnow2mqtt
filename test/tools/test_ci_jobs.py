@@ -90,11 +90,11 @@ class Jobs(unittest.TestCase):
         )
         self.assertEqual(builds(["custom_components/espnow2mqtt/hub.py"]), [])
         # The tool builds all of them
-        self.assertEqual(len(builds(["tools/firmware.py"])), 7)
+        self.assertEqual(len(builds(["tools/firmware.py"])), 8)
 
     def test_main_builds_a_bridge_for_each_chip_and_one_of_each_other_config(self):
         on_main = builds(LIBRARY, main=True)
-        self.assertEqual(len(on_main), 14)
+        self.assertEqual(len(on_main), 15)
         self.assertEqual(len([name for name in on_main if name.startswith("bridge-esp32")]), 9)
         self.assertEqual(
             builds(["components/espnow2mqtt_device/espnow2mqtt_device.cpp"], main=True),
@@ -119,7 +119,7 @@ class Jobs(unittest.TestCase):
         for file in (".github/workflows/ci.yml", "tools/ci_jobs.py"):
             self.assertEqual(len(targets(ci_jobs.FIRMWARE, [file])), len(ci_jobs.FIRMWARE))
             self.assertEqual(len(targets(ci_jobs.TESTS, [file])), 5)
-            self.assertEqual(len(builds([file])), 14)
+            self.assertEqual(len(builds([file])), 15)
         # The Makefile can break any job, but a branch still builds one chip
         self.assertIn("test-enclosure", targets(ci_jobs.TESTS, ["Makefile"]))
         self.assertEqual(len(builds(["Makefile"])), 7)
