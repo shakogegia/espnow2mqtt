@@ -22,11 +22,6 @@ DUMP = os.environ["DUMP_MESSAGES"]
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
-
-
 def dump(*args):
     run = subprocess.run([DUMP, *args], capture_output=True, text=True)
     return [line.split("\t") for line in run.stdout.splitlines()]

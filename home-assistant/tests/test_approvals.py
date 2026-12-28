@@ -27,11 +27,6 @@ TOGGLE = ["action", "light.toggle", "light.desk"]
 
 
 @pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
-
-
-@pytest.fixture
 async def entry(hass, enable_custom_integrations, mqtt_mock, hass_storage):
     entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN)
     entry.add_to_hass(hass)

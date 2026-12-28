@@ -19,7 +19,6 @@ from test_integration import (  # noqa: F401
     MAC,
     device,
     entry,
-    expected_lingering_timers,
     fast,
     messages,
     ready,

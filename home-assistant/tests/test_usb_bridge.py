@@ -51,11 +51,6 @@ MAC = "3485180d0e0f"
 TIMEOUT = 8  # seconds
 
 
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
-
-
 MANIFEST = "https://example.com/manifest-usb.json"  # as the program says
 
 

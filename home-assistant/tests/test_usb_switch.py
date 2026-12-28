@@ -27,7 +27,6 @@ from test_usb_bridge import (  # noqa: F401
     Board,
     broker,
     entry,
-    expected_lingering_timers,
     fast,
     until,
     usb,

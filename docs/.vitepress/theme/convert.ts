@@ -60,6 +60,15 @@ const TARGETS = ['device_id', 'area_id', 'floor_id', 'label_id', 'target']
 const OPTIONS: Link = { text: 'Options', page: 'esphome#options' }
 const ACTIONS: Link = { text: 'Actions with values', page: 'types#actions' }
 const STATES: Link = { text: 'Read a state', page: 'device-actions#read-a-state' }
+const CONTROL: Link = { text: 'Control an entity', page: 'device-actions#control-an-entity' }
+/** What an entity of the platform `espnow2mqtt_device` can control in Home Assistant. A light is not among them. */
+const CONTROLS: Record<string, string[]> = {
+  button: ['button', 'input_button', 'scene', 'script'],
+  number: ['input_number', 'number'],
+  select: ['input_select', 'select'],
+  switch: ['automation', 'fan', 'group', 'humidifier', 'input_boolean', 'light', 'remote', 'script', 'siren', 'switch'],
+  text: ['input_text', 'text'],
+}
 const DIRECT: Link = { text: 'Control without Home Assistant', page: 'direct-control' }
 
 const LEFT_ACTIONS: [RegExp, string, Link?][] = [
@@ -261,12 +270,18 @@ export function convert(input: string, key?: string): Result {
       entity.remove()
       change(`\`${platform}\` under \`${entity.domain}\` is gone, because it needs Wi-Fi.`)
     } else if (kind === 'control') {
-      entity.remove()
-      change(`${title(map)} is gone, because it controlled Home Assistant over Wi-Fi.`)
-      lost.push({
-        text: `${title(map)} controlled \`${textAt(map, 'entity_id')}\` in Home Assistant. Use the action \`${DEVICE}.call\` for that, and \`watch\` to see its state.`,
-        link: OPTIONS,
-      })
+      if (CONTROLS[entity.domain]) {
+        const problem = controlThroughBridge(entity)
+        if (problem) lost.push(problem)
+        left.push(entity)
+      } else {
+        entity.remove()
+        change(`${title(map)} is gone, because it controlled Home Assistant over Wi-Fi.`)
+        lost.push({
+          text: `${title(map)} controlled \`${textAt(map, 'entity_id')}\` in Home Assistant. A \`switch\` with the platform \`${DEVICE}\` turns it on and off, and the action \`${DEVICE}.call\` does the rest.`,
+          link: CONTROL,
+        })
+      }
     } else if (kind === 'messages') {
       entity.remove()
       change(`${title(map)} is gone, because it needs \`mqtt\`.`)
@@ -336,6 +351,34 @@ export function convert(input: string, key?: string): Result {
     replace(pairOf(map, 'platform')!.value!, DEVICE)
     change(`States from Home Assistant come through the bridge. Their sensors have the platform \`${DEVICE}\` now, and the rest of the config uses them as before.`)
     result.asks = true
+  }
+
+  /** Lets a `homeassistant` switch and the like run its action through the bridge. Returns what is left to do. */
+  function controlThroughBridge({ domain, map }: Entity): Todo | undefined {
+    const wanted = textAt(map, 'entity_id')
+    const domains = CONTROLS[domain]
+    const fits = wanted.includes('$') || (ENTITY_ID.test(wanted) && domains.includes(wanted.split('.')[0]))
+    if (!fits) {
+      return {
+        line: undefined,
+        text: `${title(map)} still controls \`${wanted || 'something'}\` over Wi-Fi. With the platform \`${DEVICE}\`, a \`${domain}\` takes ${list(domains)}. For anything else, use the action \`${DEVICE}.call\`.`,
+        link: CONTROL,
+      }
+    }
+    replace(pairOf(map, 'platform')!.value!, DEVICE)
+    change(`What controlled Home Assistant over Wi-Fi does it through the bridge, with the platform \`${DEVICE}\`.`)
+    result.asks = true
+    if (domain !== 'select') return
+    // ESPHome asked Home Assistant for the options, and these say how many it kept
+    for (const name of ['max_options', 'options_buffer_size']) {
+      const pair = pairOf(map, name)
+      if (pair) edits.push(cutPair(source, pair, map))
+    }
+    return {
+      line: undefined,
+      text: `${title(map)} needs its \`options\` in the config, such as \`options: [Day, Night]\`. Use the ones that \`${wanted}\` has in Home Assistant.`,
+      link: CONTROL,
+    }
   }
 
   // Options that need `mqtt` or `web_server`
