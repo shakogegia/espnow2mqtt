@@ -4,7 +4,6 @@
 #include <cstdlib>
 #include <utility>
 
-#include <mbedtls/md5.h>
 
 #include "../../host/topics.h"
 
@@ -85,7 +84,8 @@ esp_err_t nvs_set_blob(nvs_handle_t handle, const char *key, const void *data, s
   return ESP_OK;
 }
 
-static const esp_partition_t PARTITIONS[] = {{ESP_PARTITION_SUBTYPE_APP_OTA_0}, {ESP_PARTITION_SUBTYPE_APP_OTA_1}};
+static const esp_partition_t PARTITIONS[] = {{ESP_PARTITION_SUBTYPE_APP_OTA_0, 0x10000},
+                                            {ESP_PARTITION_SUBTYPE_APP_OTA_1, 0x1d0000}};
 
 const esp_partition_t *esp_partition_find_first(esp_partition_type_t, esp_partition_subtype_t subtype, const char *) {
   const auto found = std::find_if(std::begin(PARTITIONS), std::end(PARTITIONS),
@@ -95,6 +95,40 @@ const esp_partition_t *esp_partition_find_first(esp_partition_type_t, esp_partit
 
 const esp_partition_t *esp_ota_get_running_partition() {
   return esp_partition_find_first(ESP_PARTITION_TYPE_APP, static_cast<esp_partition_subtype_t>(chip.app), nullptr);
+}
+
+esp_err_t esp_partition_read(const esp_partition_t *partition, size_t offset, void *out, size_t size) {
+  chip.crashed = chip.crashes_on_read;
+  if (chip.crashes_on_read)
+    throw Restart{"crash"};
+  if (std::exchange(chip.loses_power_on_read, false))
+    throw Restart{"brownout"};
+  if (offset + size > partition->size)
+    return ESP_FAIL;
+  std::string part = offset < chip.apps[partition->subtype].size() ? chip.apps[partition->subtype].substr(offset, size) : "";
+  part.resize(size, '\xff');
+  memcpy(out, part.data(), size);
+  return ESP_OK;
+}
+
+esp_err_t esp_partition_erase_range(const esp_partition_t *partition, size_t offset, size_t size) {
+  chip.effect();
+  std::string &content = chip.apps[partition->subtype];
+  for (size_t at = offset; at < std::min(offset + size, content.size()); at++)
+    content[at] = '\xff';
+  return ESP_OK;
+}
+
+esp_err_t esp_image_get_metadata(const esp_partition_pos_t *position, esp_image_metadata_t *image) {
+  const auto partition = std::find_if(std::begin(PARTITIONS), std::end(PARTITIONS),
+                                      [&](const esp_partition_t &p) { return p.address == position->offset; });
+  const std::string &content = chip.apps[partition->subtype];
+  if (!content.starts_with("firmware "))
+    return ESP_FAIL;
+  image->image_len = std::min(content.find('\n') + 1, content.size());
+  if (image->image_len == 0)
+    image->image_len = content.size();
+  return ESP_OK;
 }
 
 esp_err_t esp_ota_set_boot_partition(const esp_partition_t *partition) {
@@ -421,25 +455,6 @@ void write_log(char level, const char *format, ...) {
 }
 
 namespace esphome {
-
-namespace ota {
-
-OTAResponseTypes OTABackend::write(uint8_t *data, size_t size) {
-  this->written_.append(reinterpret_cast<const char *>(data), size);
-  return this->written_.starts_with("firmware ") ? OTA_RESPONSE_OK : OTA_RESPONSE_ERROR_MAGIC;
-}
-
-OTAResponseTypes OTABackend::end() {
-  uint8_t digest[16];
-  mbedtls_md5(reinterpret_cast<const uint8_t *>(this->written_.data()), this->written_.size(), digest);
-  uint8_t expected[16];
-  if (!parse_hex(this->md5_.c_str(), expected, sizeof expected) || memcmp(digest, expected, sizeof digest) != 0)
-    return OTA_RESPONSE_ERROR_MD5_MISMATCH;
-  chip.new_firmware = this->written_;
-  return OTA_RESPONSE_OK;
-}
-
-}  // namespace ota
 
 Application App;
 

@@ -14,6 +14,7 @@
 #include "ota/usb_update.h"
 #include "own_channel.h"
 #include "power_choice.h"
+#include "signed_updates.h"
 #include "usb_connection.h"
 
 using namespace e2m;
@@ -212,6 +213,7 @@ class World {
     chip.pins.clear();
     chip.claimed = 0x3f000;
     this->guard_([this] {
+      esphome::espnow2mqtt::check_running_firmware();
       this->program_->antenna.setup();
       this->program_->name.setup();
       this->program_->long_range.setup();

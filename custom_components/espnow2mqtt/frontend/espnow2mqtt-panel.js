@@ -12,6 +12,7 @@ import { Overview } from "./overview.js";
 import { Devices } from "./devices.js";
 import { Permissions } from "./permissions.js";
 import { OnlyIf } from "./only-if.js";
+import { ListenAndBlink } from "./listen-and-blink.js";
 import { DirectControl } from "./direct-control.js";
 import { Automations } from "./automations.js";
 import { Device } from "./device.js";
@@ -24,8 +25,8 @@ import { BridgeSettings } from "./bridge-settings.js";
 
 // Each part adds its methods to the class before it
 const PARTS = [
-  Status, Firmware, Bridge, Overview, Devices, Permissions, OnlyIf, DirectControl, Automations, Device,
-  Activity, Place, Move, Pairing, RenameAndReplace, BridgeSettings,
+  Status, Firmware, Bridge, Overview, Devices, Permissions, OnlyIf, ListenAndBlink, DirectControl, Automations,
+  Device, Activity, Place, Move, Pairing, RenameAndReplace, BridgeSettings,
 ];
 
 class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitElement) {
@@ -48,6 +49,7 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
     _found: { state: true },
     _bridgesUpdating: { state: true },
     _trying: { state: true },
+    _blinking: { state: true },
     _upload: { state: true },
     _buildError: { state: true },
     _dragging: { state: true },
@@ -82,6 +84,7 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
 
   willUpdate(changed) {
     if (changed.has("hass") && this.isConnected) this._subscribe();
+    if (changed.get("hass") && this._dialog?.heard) this._hear(changed.get("hass"));
     const from = changed.get("route")?.path;
     // Before the new page is there, because a shorter one moves the window by itself
     if (from !== undefined && this._macIn(from) === undefined) this._listAt = window.scrollY;
@@ -164,7 +167,7 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
   _tick() {
     const pairing = this._data?.bridges?.some((b) => b.pairing.status === "open");
     // The other times on the page only show minutes
-    const live = pairing || this._dialog?.kind === "place";
+    const live = pairing || this._dialog?.kind === "place" || this._dialog?.heard?.length;
     if (live || Date.now() - this._now >= 20000) this._now = Date.now();
   }
 

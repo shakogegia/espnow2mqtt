@@ -11,7 +11,7 @@ MBEDCRYPTO := $(MBEDTLS_DIR)/library/libmbedcrypto.a
 LIB_SRC := lib/espnow2mqtt/src
 LIB_OUT := $(BUILD)/obj/lib
 LIB_OBJS := $(patsubst $(LIB_SRC)/espnow2mqtt/%.cpp,$(LIB_OUT)/%.o,$(wildcard $(LIB_SRC)/espnow2mqtt/*.cpp))
-BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o flash.o antenna.o board_pins.o cable_power.o channel_scan.o chip_temperature.o color_led.o led.o long_range.o mqtt_connection.o mqtt_login.o own_channel.o usb_connection.o usb_update.o way_back.o computer.o platform.o check.o)
+BRIDGE_SIM_OBJS := $(addprefix $(BUILD)/obj/bridge_sim/,component.o flash.o antenna.o board_pins.o cable_power.o channel_scan.o chip_temperature.o color_led.o led.o long_range.o mqtt_connection.o mqtt_login.o own_channel.o signed_updates.o usb_connection.o usb_update.o way_back.o computer.o platform.o ota_backend.o check.o)
 BRIDGE_SIM_MAINS := $(addprefix $(BUILD)/obj/bridge_sim/,test_component.o test_random.o usb_bridge.o)
 DEVICE_SIM_OBJS := $(addprefix $(BUILD)/obj/device_sim/,component.o attributes.o test_device.o check.o)
 ENTITIES := $(BUILD)/entities
@@ -280,6 +280,8 @@ $(BUILD)/esp8266_tests.elf: $(ESP8266_SRC) $(wildcard $(LIB_SRC)/espnow2mqtt/*.h
 $(BUILD)/sim: $(BUILD)/obj/sim/sim.o $(BUILD)/obj/test/signer.o $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -Wl,--wrap=$(SEAL) -o $@ $^
 
+# As in components/espnow2mqtt/__init__.py
+$(BUILD)/bridge_sim $(BUILD)/usb_bridge: private LDFLAGS += -Wl,--wrap=esp_ota_set_boot_partition
 $(BUILD)/bridge_sim: $(BUILD)/obj/bridge_sim/test_component.o $(BUILD)/obj/bridge_sim/test_random.o $(BUILD)/obj/test/signer.o $(BRIDGE_SIM_OBJS) $(LIB_OBJS) $(MBEDCRYPTO)
 	$(CXX) $(LDFLAGS) -o $@ $^
 
@@ -391,11 +393,11 @@ $(BUILD)/obj/sim/%.o: test/host/sim/%.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c $< -o $@
 
 # The simulated flash checks an update with MD5.
-$(BUILD)/obj/bridge_sim/platform.o: private EXTRA_CPPFLAGS := -I$(MBEDTLS_DIR)/include
-$(BUILD)/obj/bridge_sim/platform.o: | $(MBEDTLS_EXTRACTED)
+$(BUILD)/obj/bridge_sim/ota_backend.o: private EXTRA_CPPFLAGS := -I$(MBEDTLS_DIR)/include
+$(BUILD)/obj/bridge_sim/ota_backend.o: | $(MBEDTLS_EXTRACTED)
 
 # As ESPHome compiles it, but with exceptions, which stand for a restart.
-$(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS): private CPPFLAGS += -DUSE_ESP32 -DUSE_MQTT -DUSE_ESPNOW2MQTT_TEMPERATURE -DUSE_ESPNOW2MQTT_LONG_RANGE -Itest/bridge_component/fake -Icomponents/espnow2mqtt
+$(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS): private CPPFLAGS += -DUSE_ESP32 -DUSE_MQTT -DUSE_ESPNOW2MQTT_TEMPERATURE -DUSE_ESPNOW2MQTT_LONG_RANGE -DUSE_ESPNOW2MQTT_SIGNED_UPDATES -Itest/bridge_component/fake -Icomponents/espnow2mqtt
 $(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS): private CXXFLAGS := $(filter-out -std=c++17 -fno-exceptions,$(CXXFLAGS)) -std=c++20 \
 	-Wno-unused-parameter
 
@@ -412,6 +414,7 @@ $(BUILD)/obj/bridge_sim/long_range.o: components/espnow2mqtt/long_range.cpp
 $(BUILD)/obj/bridge_sim/mqtt_connection.o: components/espnow2mqtt/mqtt_connection.cpp
 $(BUILD)/obj/bridge_sim/mqtt_login.o: components/espnow2mqtt/mqtt_login.cpp
 $(BUILD)/obj/bridge_sim/own_channel.o: components/espnow2mqtt/own_channel.cpp
+$(BUILD)/obj/bridge_sim/signed_updates.o: components/espnow2mqtt/signed_updates.cpp
 $(BUILD)/obj/bridge_sim/usb_connection.o: components/espnow2mqtt/usb_connection.cpp
 $(BUILD)/obj/bridge_sim/usb_update.o: components/espnow2mqtt/ota/usb_update.cpp
 $(BUILD)/obj/bridge_sim/way_back.o: components/espnow2mqtt/way_back.cpp
@@ -420,6 +423,7 @@ $(BUILD)/obj/bridge_sim/test_random.o: test/bridge_component/test_random.cpp
 $(BUILD)/obj/bridge_sim/usb_bridge.o: test/bridge_component/usb_bridge.cpp
 $(BUILD)/obj/bridge_sim/computer.o: test/bridge_component/computer.cpp
 $(BUILD)/obj/bridge_sim/platform.o: test/bridge_component/fake/platform.cpp
+$(BUILD)/obj/bridge_sim/ota_backend.o: test/bridge_component/fake/ota_backend.cpp
 $(BUILD)/obj/bridge_sim/check.o: test/host/check.cpp
 $(BRIDGE_SIM_OBJS) $(BRIDGE_SIM_MAINS):
 	@mkdir -p $(@D)
