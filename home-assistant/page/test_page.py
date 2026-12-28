@@ -1050,7 +1050,7 @@ def test_a_sensor_controls_a_switch_without_home_assistant(page, bridge):
 
     links.get_by_role("button", name="Change").click()
     dialog.get_by_label("When this happens").select_option("Temperature goes below")
-    expect(dialog).to_contain_text(re.compile(r"Now [\d.]+ °C"))
+    expect(dialog).to_contain_text(re.compile(r"Now [\d.]+\s°C"))
     dialog.get_by_label("When this happens").select_option("Soil moisture goes below")
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).to_be_visible()  # it needs a number
