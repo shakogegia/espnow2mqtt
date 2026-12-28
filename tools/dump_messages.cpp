@@ -328,6 +328,12 @@ int main(int argc, char** argv) {
   print("update_none", update_message(kDevice, UpdateStatus{"garden_sensor", now, now}));
   print("update_ready", update_message(kDevice, UpdateStatus{"garden_sensor", now, "1.2.0 (build 5)"}));
   print("update_ready", update_message(kDevice, UpdateStatus{"garden_sensor", "build 9", "build 10"}));
+  // Numbered by their time, as ESPHome does: 19:24:42, 19:27:41 and 19:27:59 UTC
+  print("update_dated", update_message(kDevice, UpdateStatus{"garden_sensor", "build 1798485882", "1.3.0 (build 1798486061)"}));
+  print("update_same_minute", update_message(kDevice, UpdateStatus{"garden_sensor", "build 1798486061", "build 1798486079"}));
+  print("update_same", update_message(kDevice, UpdateStatus{"garden_sensor", "build 1798486061", "build 1798486061"}));
+  print("update_numbered", update_message(kDevice, UpdateStatus{"garden_sensor", "build 5", "build 4000000001"}));
+  print("update_waits", update_message(kDevice, UpdateStatus{"garden_sensor", now, "1.3.0 (build 5)", true}));
   print("update_runs", update_message(kDevice, UpdateStatus{"garden_sensor", now, "1.3.0 (build 5)", true, 40}));
   print("update_failed", update_message(kDevice, UpdateStatus{"garden_sensor", now, "1.3.0 (build 5)", false, {}, "No room"}));
   UpdateStatus risky{"garden_sensor", now, "1.3.0 (build 5)", false, {}, "No room"};

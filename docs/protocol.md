@@ -1356,6 +1356,8 @@ A device that takes updates has the component `e2m_update` on the platform `upda
 | `update_percentage` | A number, or `null` before the download |
 | `release_summary` | Why the last try failed, or empty. While a firmware is offered to an ESP8266, a warning comes first, in an `<ha-alert>` element. Home Assistant shows it before the install |
 
+The component has a `value_template` that changes three of these for people. A `build` that is a time in seconds since 1970, as ESPHome numbers its builds, shows as a date and time in Home Assistant's time zone. If two different builds would show the same minute, both also get the seconds. Other numbers stay as they are. From the install until the download starts, `release_summary` says that the update waits for the device. So read the topic and not the entity if you need the number of a build.
+
 ### Download message
 
 What a device says about its download, once, when it has the whole firmware. The device packs the three numbers into the `value` of its last [`Fetch`](#fetch).

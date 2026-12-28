@@ -666,13 +666,36 @@ std::string origin_info() {
   return JsonObject().string("name", "espnow2mqtt").string("sw_version", kLibraryVersion).str();
 }
 
+// How Home Assistant shows an update message. ESPHome numbers a build by its time, in seconds since
+// 1970, and only Home Assistant knows the time zone. Two builds of one minute get the seconds too,
+// because Home Assistant takes equal texts as the same version. A number that somebody chose stays,
+// such as 5 or 2026122801, which would be a time in the future. The message itself has the numbers,
+// for the integration.
+constexpr std::string_view kUpdateTemplate =
+    "{%- macro version(text, seconds='') -%}"
+    "{%- set build = text | regex_findall('build ([0-9]{10})[)]?$') | first | default(0) | int -%}"
+    "{%- if 1700000000 < build < as_timestamp(now()) + 86400 -%}"
+    "{{ text | replace('build ' ~ build, build | timestamp_custom('%-d %b %Y, %H:%M' ~ seconds)) }}"
+    "{%- else -%}{{ text }}{%- endif -%}"
+    "{%- endmacro -%}"
+    "{%- if value_json is defined -%}"
+    "{%- set u = value_json -%}"
+    "{%- set old, new = u.installed_version, u.latest_version -%}"
+    "{%- set s = ':%S' if old != new and version(old) == version(new) else '' -%}"
+    "{%- set waits = u.in_progress and u.update_percentage is none -%}"
+    "{{ dict(u, installed_version=version(old, s), latest_version=version(new, s), release_summary="
+    "'This waits for the device. If it sleeps, the update starts when it wakes up.' if waits "
+    "else u.release_summary) | to_json }}"
+    "{%- endif -%}";
+
 // Everything up to the components. A payload is up to 24 KB, a good part of the
 // bridge's free RAM, so it gets one buffer that rarely has to grow.
 JsonObject open_payload(const Mac& device, const BridgeId& bridge, const Description& description,
                         size_t components) {
   constexpr size_t kComponentSize = 350;
   JsonObject json;
-  json.reserve((components + std::size(kLibraryEntities) + 1) * kComponentSize);
+  json.reserve((components + std::size(kLibraryEntities) + 1) * kComponentSize +
+               (description.product.empty() ? 0 : kUpdateTemplate.size()));
   json.open("device")
       .raw("identifiers", string_array({device_id(device)}))
       .string("name", description.name)
@@ -700,6 +723,7 @@ std::string close_payload(const Mac& device, const BridgeId& bridge, const Descr
                              .string("name", "Firmware")
                              .string("unique_id", device_id(device) + "_" + kUpdateKey)
                              .string("state_topic", update_topic(device))
+                             .string("value_template", kUpdateTemplate)
                              .string("command_topic", command_topic(device, kUpdateKey))
                              .string("payload_install", "INSTALL")
                              .string("device_class", "firmware")
