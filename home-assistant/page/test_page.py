@@ -531,6 +531,79 @@ def test_it_says_what_needs_attention(page, bridge):
     expect(activity).not_to_contain_text("Hall button: Button, press")
 
 
+def test_it_says_why_a_device_started(page, bridge):
+    bridge("crash")
+    activity = card(page, "Recent activity")
+    expect(activity).to_contain_text("Desk panel crashed and started again")
+    expect(activity).to_contain_text("Its log says where it crashed.")
+    # A device that crashes at every start keeps one line
+    bridge("crash")
+    expect(activity).to_contain_text("2 times since")
+    expect(activity.get_by_text("Desk panel crashed and started again")).to_have_count(1)
+
+
+def test_it_lists_the_warnings_of_the_log_of_a_device(page, bridge):
+    bridge("warn")
+    activity = card(page, "Recent activity")
+    expect(activity).to_contain_text("Bedroom climate has a warning in its log")
+    expect(activity).to_contain_text("sht4x: Communication with the sensor failed")
+    # The same line again counts on
+    bridge("warn")
+    expect(activity).to_contain_text("(2 times since")
+    expect(activity.get_by_text("Bedroom climate has a warning in its log")).to_have_count(1)
+
+
+def test_it_shows_the_live_log_of_a_device(page, bridge):
+    open_device(page, "Desk panel")
+    expect(card(page, "Log")).to_be_hidden()  # only a device with the switch has one
+    bridge("live")
+    log = card(page, "Log")
+    expect(log).to_contain_text("without a cable")
+    expect(log.get_by_role("listitem")).to_have_count(0)
+    log.get_by_role("button", name="Show the log").click()
+    expect(log.get_by_role("button", name="Stop")).to_be_visible()
+    expect(log).to_contain_text("It stops by itself after 10 minutes")
+    lines = log.get_by_role("listitem")
+    expect(lines).to_have_count(4)
+    expect(lines.first).to_contain_text("app: Running through setup()")
+    expect(lines.last).to_contain_text("component: display was marked as failed")
+    expect(lines.last).to_have_attribute("data-level", "error")
+    # The lines stay to read after it stopped
+    log.get_by_role("button", name="Stop").click()
+    expect(log.get_by_role("button", name="Show the log")).to_be_visible()
+    expect(lines).to_have_count(4)
+
+
+def test_a_device_that_keeps_crashing_needs_attention(page):
+    with_data(
+        page,
+        """(data) => {
+            const { times, minutes, message } = (window.starts ??= { times: 2, minutes: 5, message: "crash" });
+            const mac = data.devices.find((d) => d.name === "Desk panel").mac;
+            const time = new Date(Date.now() - minutes * 60000).toISOString();
+            const since = new Date(Date.now() - 90 * 60000).toISOString();
+            data.activity.push({ type: "started", mac, name: "Desk panel", time, since, message, times });
+            return data;
+        }""",
+    )
+
+    def after(times, minutes=5, message="crash"):
+        starts = {"times": times, "minutes": minutes, "message": message}
+        page.evaluate("(starts) => { window.starts = starts; }", starts)
+        page.locator("espnow2mqtt-panel").evaluate("(panel) => panel.again()")
+        return card(page, "Needs attention").get_by_role("listitem").filter(has_text="Desk panel")
+
+    expect(card(page, "Recent activity")).to_contain_text("Desk panel crashed and started again")
+    expect(after(2)).to_have_count(0)
+    problem = after(4)
+    expect(problem).to_contain_text(re.compile(r"It crashed 4 times since \d.*\. If it happens"))
+    expect(problem).to_contain_text("Its log says where it crashed.")
+    expect(after(3, message="brownout")).to_contain_text("Its voltage fell too low 3 times since")
+    # Not when it is over, or when it was meant
+    expect(after(4, minutes=61)).to_have_count(0)
+    expect(after(4, message="restart")).to_have_count(0)
+
+
 def test_it_says_when_home_assistant_finds_no_devices(page, home):
     alert = page.get_by_role("alert").filter(has_text="Devices get no entities")
     expect(alert).to_be_hidden()
