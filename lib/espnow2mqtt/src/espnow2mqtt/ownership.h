@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "espnow2mqtt/crypto.h"
@@ -45,11 +46,17 @@ inline constexpr char kHealthPart[] = "health";
 inline constexpr char kPermitJoinPart[] = "set/permit_join";
 inline constexpr char kPairingCodePart[] = "set/pairing_code";
 inline constexpr char kLedPart[] = "set/led";
+inline constexpr char kLongRangePart[] = "set/long_range";
 inline constexpr char kBackupPart[] = "backup";  // encrypted
 inline constexpr char kOldBackupPart[] = "backup_old";
 inline constexpr char kLinksPart[] = "links";
+inline constexpr char kConnectionsPart[] = "connections";
+inline constexpr char kTryLinkPart[] = "set/try_link";  // a line of the links
+inline constexpr char kLinkResultPart[] = "link_result";
 inline constexpr char kTimePart[] = "set/time";  // in seconds since 1970
 inline constexpr char kClaimPart[] = "claim";
+inline constexpr char kMovePart[] = "move";  // from another bridge, about a device that moves
+inline constexpr char kMoveResultPart[] = "move_result";
 
 // A bridge says this on its claim topic after a connect, so that two with one name
 // notice each other. Not retained, so whoever says it is there now.
@@ -67,6 +74,11 @@ struct Owner {
   uint32_t epoch = 0;     // of the bridge
   uint64_t key_mark = 0;  // tells keys apart, but says nothing about them
 };
+
+// How somebody wants devices to reach the bridge: the device, and then the radio that its
+// packets should come from. That is a relay, or the device itself for the direct way.
+// As text, "246f28a1b2c3=direct 246f28a1b2c4=246f28a1b2c5". Skips what it can't read.
+std::vector<std::pair<Mac, Mac>> parse_connections(std::string_view text);
 
 std::string owner_topic(const Mac& device);
 std::optional<Mac> parse_owner_topic(std::string_view topic);

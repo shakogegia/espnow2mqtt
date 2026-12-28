@@ -20,6 +20,9 @@ SEARCH_PATH = os.environ["PATH"] + os.pathsep + "/usr/sbin"
 
 expect.set_options(timeout=10_000)
 
+# What the two devices of tools/simulate_bridge.py that sleep for long say, which the broker doesn't keep
+NOT_KEPT = {"sensor.garden_sensor_battery": "9", "sensor.bedroom_climate_battery": "78"}
+
 
 def free_port() -> int:
     with socket.socket() as s:
@@ -118,6 +121,10 @@ class HomeAssistant:
         assert response.ok, f"{path}: {response.status_code} {response.text}"
         return response.json()
 
+    def state(self, entity: str) -> str | None:
+        response = self.session.get(f"{self.url}/api/states/{entity}", timeout=60)
+        return response.json()["state"] if response.ok else None
+
     def onboard(self) -> None:
         client = {"client_id": f"{self.url}/"}
         user = {"name": "Test", "username": "test", "password": "test-password", "language": "en"}
@@ -183,6 +190,16 @@ def home(broker, bridge, tmp_path_factory) -> HomeAssistant:
             "mqtt", {"broker": "127.0.0.1", "port": broker, "other_settings": other}
         )
         home.add_integration("espnow2mqtt", {})
+        # The broker keeps neither the signals nor the values of a device that sleeps for long, and
+        # Home Assistant drops what arrives while it still adds the entities. So the bridge says
+        # them until they have arrived, or the first tests would depend on how fast this was.
+
+        def has_values() -> bool:
+            bridge("report")
+            time.sleep(0.5)
+            return all(home.state(entity) == value for entity, value in NOT_KEPT.items())
+
+        wait_until(has_values, "The values of the devices")
         yield home
 
 
@@ -214,3 +231,21 @@ def page(home, browser) -> Page:
     context.close()
     # Home Assistant's own scripts miss the integrations that this setup leaves out
     assert not [error for error in errors if "espnow2mqtt" in error]
+
+
+@pytest.fixture
+def lamps(page, bridge):
+    """Adds four lamps when the test calls this. They are gone again before the next test."""
+    panel = page.locator("espnow2mqtt-panel")
+
+    def wait_for(number: int) -> None:
+        count = "(panel) => panel._data?.devices.filter((d) => d.name.startsWith('Lamp ')).length"
+        wait_until(lambda: panel.evaluate(count) == number, f"{number} lamps")
+
+    def come() -> None:
+        bridge("more")
+        wait_for(4)
+
+    yield come
+    bridge("fewer")
+    wait_for(0)

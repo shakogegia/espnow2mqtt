@@ -1,5 +1,5 @@
 // Tests of the ESPHome component in a simulated world. E2M_TRACE=1 prints the component's log. With E2M_USB=1, the bridge
-// has a USB cable instead of Wi-Fi.
+// has a USB cable instead of Wi-Fi, and with E2M_ETHERNET=1 a network cable.
 
 #include "../host/signer.h"
 #include "espnow2mqtt/firmware.h"
@@ -8,6 +8,7 @@
 namespace {
 
 const bool OVER_USB = World::over_usb = getenv("E2M_USB") != nullptr;
+const bool OVER_ETHERNET = World::over_ethernet = getenv("E2M_ETHERNET") != nullptr;
 
 size_t count_published(const std::string &topic, const std::string &payload) {
   return std::count_if(chip.published.begin(), chip.published.end(), [&](const Chip::Message &message) {
@@ -908,7 +909,43 @@ TEST(all_devices_with_the_largest_descriptions_fit_the_flash) {
   for (uint8_t i = 0; i < kMaxDevices; i++)
     chip.flash["e2m_devices/" + mac_text({2, 0, 0, 0, 0, i})] = Bytes(16 + kMaxStoredDescription);
   chip.written = chip.flash;
-  CHECK(chip.used_entries() < chip.flash_entries / 4);
+  CHECK(chip.used_entries() < chip.flash_entries * 2 / 3);
+}
+
+TEST(a_device_with_64_usual_sensors_works) {
+  World world(0);
+  Description meter = describe("Energy meter");
+  for (uint8_t i = meter.entities.size(); i < kMaxStoredEntities; i++) {
+    Entity sensor;
+    sensor.id = i + 1;
+    sensor.kind = EntityKind::Sensor;
+    sensor.name = "Phase " + std::to_string(i) + " power";
+    sensor.key = "phase_" + std::to_string(i) + "_power";
+    sensor.unit = "W";
+    sensor.device_class = "power";
+    sensor.state_class = "measurement";
+    meter.entities.push_back(sensor);
+  }
+  const Result<Bytes> encoded = encode(meter);
+  REQUIRE(encoded.ok());
+  CHECK(encoded->size() > 3000);
+  Node &node = world.add(meter);
+  REQUIRE(world.pair(node));
+  world.run(3000);
+  const auto shows_all = [&] {
+    const std::string &shown = chip.retained[node.discovery()];
+    size_t found = 0;
+    for (const Entity &entity : meter.entities)
+      found += shown.find("\"" + entity.name + "\"") != std::string::npos;
+    return found == meter.entities.size();
+  };
+  CHECK(shows_all());
+  // The bridge has it in flash
+  chip.retained.erase(node.discovery());
+  world.start();
+  world.run(8000);
+  CHECK(shows_all());
+  CHECK(is_useful(world, node));
 }
 
 // Backup
@@ -996,6 +1033,129 @@ TEST(a_restore_that_can_not_be_saved_starts_over) {
   world.run(4500);
   CHECK(is_useful(world, world.node(0)));
   CHECK(is_useful(world, world.node(1)));
+}
+
+// Moves to another bridge
+
+namespace {
+
+std::string last_said(const std::string &topic) {
+  for (auto message = chip.published.rbegin(); message != chip.published.rend(); ++message) {
+    if (message->topic == topic)
+      return message->payload;
+  }
+  return "";
+}
+
+const std::string MOVE = "espnow2mqtt/bridge/move";
+
+}  // namespace
+
+TEST(a_device_leaves_for_another_bridge) {
+  World world(2, true, false, BACKUP_KEY);
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  REQUIRE(world.pair(world.node(1)));
+  world.from_home(node.topic("set/e2m_move"), "garage");
+  world.run(100);
+  CHECK_EQ(last_said("espnow2mqtt/garage/move"), "ask bridge " + node.id());
+  // Its epoch would be too close, and its message about it may never come
+  const Offer offer{{1, 2, 3}, node.config.mac, 9000, 9500};
+  const std::string backup = chip.retained[BACKUP];
+  world.from_home(MOVE, "ready garage " + node.id() + " " + *seal_offer(*parse_backup_key(BACKUP_KEY), offer));
+  world.run(4500);
+  const Result<Backup> with_epoch = open_backup(*parse_backup_key(BACKUP_KEY), chip.retained[BACKUP]);
+  REQUIRE(with_epoch.ok());
+  const std::string given = last_said("espnow2mqtt/garage/move");
+  const std::string start = "give bridge ";
+  REQUIRE(given.compare(0, start.size(), start) == 0);
+  const Result<Handover> handover = open_handover(*parse_backup_key(BACKUP_KEY), given.substr(start.size()));
+  REQUIRE(handover.ok());
+  CHECK(handover->mac == node.config.mac);
+  CHECK(handover->key.bytes == node.flash.key.bytes);
+  CHECK(handover->challenge == offer.challenge);
+  CHECK(handover->epoch >= offer.highest + (1u << 20));
+  CHECK(with_epoch->epoch == handover->epoch);
+  CHECK(chip.flash.count(node.record()) == 1);  // until the other one has it
+
+  std::optional<Owner> owner = parse_owner(chip.retained[node.topic("owner")]);
+  REQUIRE(owner.has_value());
+  owner->bridge = NEW_BOARD;
+  owner->epoch = handover->epoch;
+  world.from_home(node.topic("owner"), owner_text(*owner), true);
+  world.run(200);
+  CHECK_EQ(last_said("espnow2mqtt/bridge/move_result"), node.id() + " garage moved");
+  CHECK(chip.flash.count(node.record()) == 0);
+  CHECK(chip.client_topics.count(node.topic("set/+")) == 0);
+  CHECK(is_useful(world, world.node(1)));
+}
+
+TEST(the_epoch_of_a_move_without_an_answer_survives_a_restart) {
+  World world(1, true, false, BACKUP_KEY);
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  const BackupKey key = *parse_backup_key(BACKUP_KEY);
+  uint32_t before = 0;
+  for (int i = 0; i < 2; i++) {
+    world.from_home(node.topic("set/e2m_move"), "garage");
+    world.run(100);
+    world.from_home(MOVE, "ready garage " + node.id() + " " + *seal_offer(key, Offer{{1}, node.config.mac, 1, 9}));
+    world.run(10000);
+    CHECK_EQ(last_said("espnow2mqtt/bridge/move_result"), node.id() + " garage NoAnswer");
+    const std::string given = last_said("espnow2mqtt/garage/move");
+    const Result<Handover> handover = open_handover(key, given.substr(given.rfind(' ') + 1));
+    REQUIRE(handover.ok());
+    CHECK(handover->epoch >= before + (1u << 20));
+    before = handover->epoch;
+    world.start();
+    world.run(7000);
+  }
+  CHECK(is_useful(world, node));
+}
+
+TEST(a_device_of_another_bridge_arrives) {
+  World world(2, true, false, BACKUP_KEY);
+  Node &node = world.node();
+  REQUIRE(world.pair(node));
+  REQUIRE(world.pair(world.node(1)));
+  // What its bridge would say, which is this one with another flash
+  Handover handover;
+  handover.mac = node.config.mac;
+  handover.key = node.flash.key;
+  handover.stays_awake = true;
+  handover.description = *encode(node.config.description);
+  DeviceFlash flash = node.flash;
+  flash.bridge = NEW_BOARD;
+  world.forget(node);
+  CHECK(chip.flash.count(node.record()) == 0);
+  world.start();  // so that it doesn't tell the device that it forgot it
+  world.run(4000);
+  node.flash = flash;
+  node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
+
+  world.from_home(MOVE, "ask garage " + node.id());
+  world.run(100);
+  const std::string ready = last_said("espnow2mqtt/garage/move");
+  REQUIRE(ready.find("ready bridge " + node.id()) == 0);
+  const Result<Offer> offer = open_offer(*parse_backup_key(BACKUP_KEY), ready.substr(ready.rfind(' ') + 1));
+  REQUIRE(offer.ok());
+  CHECK(offer->mac == node.config.mac);
+  CHECK(offer->highest >= offer->epoch);
+  handover.challenge = offer->challenge;
+  handover.epoch = offer->highest + (1u << 20);
+  world.from_home(MOVE, "give garage " + *seal_handover(*parse_backup_key(BACKUP_KEY), handover));
+  world.run(200);
+  REQUIRE(chip.flash.count(node.record()) == 1);
+  const std::optional<Owner> owner = parse_owner(chip.retained[node.topic("owner")]);
+  REQUIRE(owner.has_value());
+  CHECK(owner->bridge == BRIDGE_MAC);
+  CHECK(owner->epoch == handover.epoch);
+  CHECK(is_useful(world, node));
+  CHECK(is_useful(world, world.node(1)));
+  // Everything is in the flash
+  world.start();
+  world.run(7000);
+  CHECK(is_useful(world, node));
 }
 
 TEST(a_forgotten_device_does_not_come_back_with_the_backup) {
@@ -1111,7 +1271,7 @@ TEST(a_bridge_makes_way_for_the_one_that_has_the_name) {
   const std::string own = "espnow2mqtt/bridge_0d0e0f/";
   CHECK_EQ(chip.retained[own + "availability"], std::string("online"));
   CHECK(chip.retained.count(own + "state") == 1);
-  CHECK(chip.retained[own + "health"].find(OVER_USB ? "\"channel\":1" : "\"channel\":6") != std::string::npos);
+  CHECK(chip.retained[own + "health"].find(OVER_USB || OVER_ETHERNET ? "\"channel\":1" : "\"channel\":6") != std::string::npos);
   CHECK(chip.client_topics.count(PERMIT_JOIN) == 0);
   // For good
   world.start();
@@ -1196,10 +1356,10 @@ TEST(health_has_the_chip_temperature) {
   const std::string topic = PREFIX + kHealthPart;
   const std::string &config = chip.retained[bridge_discovery_topic(BRIDGE_MAC)];
   CHECK(config.find("\"name\":\"Chip temperature\"") != std::string::npos);
-  CHECK(chip.retained[topic].find("\"temperature\":42}") != std::string::npos);
+  CHECK(chip.retained[topic].find("\"temperature\":42,") != std::string::npos);
   chip.temperature = -3.4f;
   world.run(60 * 1000);
-  CHECK(chip.retained[topic].find("\"temperature\":-3}") != std::string::npos);
+  CHECK(chip.retained[topic].find("\"temperature\":-3,") != std::string::npos);
   chip.temperature.reset();
   world.run(60 * 1000);
   CHECK(chip.retained[topic].find("temperature") == std::string::npos);
@@ -1262,7 +1422,7 @@ TEST(a_stalled_broker_repeats_no_event_and_loses_none_in_silence) {
 
 namespace {
 
-// 32 devices with 64 switches each
+// As many devices as it takes, with 64 switches each
 void fill_bridge() {
   Description large;
   large.name = "n";
@@ -1318,7 +1478,7 @@ TEST(a_full_bridge_listens_to_all_controls) {
   for (uint8_t id = 0; id < kMaxStoredEntities; id++)
     chip.retained["espnow2mqtt/" + mac_text({2, 0, 0, 0, 1, 0}) + "/set/k" + std::to_string(id)] = "ON";
   world.start();
-  world.run(60000);
+  world.run(120000);  // over a cable, the largest descriptions take most of that
   CHECK(chip.client_topics.count(PERMIT_JOIN) == 1);
   CHECK(chip.client_topics.size() < 4 * kMaxDevices);
   for (const auto &[topic, payload] : chip.retained)
@@ -1570,7 +1730,7 @@ TEST(the_computer_sets_up_a_bridge_without_wifi) {
 }
 
 TEST(a_bridge_that_leaves_wifi_for_a_cable_keeps_its_channel) {
-  if (OVER_USB)
+  if (OVER_USB || OVER_ETHERNET)
     return;
   const auto channel_on_a_cable = [](World &world) {
     chip.usb = true;
@@ -1819,8 +1979,88 @@ TEST(a_new_bridge_on_a_cable_takes_the_quietest_channel) {
   CHECK(!heard(world).empty());
 }
 
+TEST(a_bridge_on_a_network_cable_has_its_own_channel) {
+  if (!OVER_ETHERNET)
+    return;
+  const auto health_has = [](const std::string &part) {
+    return chip.retained[PREFIX + kHealthPart].find(part) != std::string::npos;
+  };
+  World world;
+  chip.networks = NEIGHBORS;
+  world.start();
+  world.run(SCAN_MS);
+  CHECK_EQ(chip.channel, 1);  // not without the option
+  CHECK(chip.scanned.empty());
+
+  world.chooses_channel = true;
+  world.start();
+  world.run(SCAN_MS + 61 * 1000);
+  CHECK_EQ(chip.scanned.size(), 13u);
+  CHECK(!chip.away);
+  CHECK_EQ(chip.channel, 6);
+  CHECK(health_has(R"("channel":6)"));
+  CHECK(!health_has("rssi"));
+  CHECK_EQ(chip.retained[AVAILABILITY], std::string("online"));
+
+  // Once is enough
+  chip.networks.push_back({{0x0A, 0, 0, 0, 0, 9}, 6, -30});
+  chip.scanned.clear();
+  world.start();
+  world.run(SCAN_MS);
+  CHECK_EQ(chip.channel, 6);
+  CHECK(chip.scanned.empty());
+  REQUIRE(world.pair(world.node()));
+  CHECK(is_useful(world, world.node()));
+
+  // What the page of Home Assistant asks for
+  auto &bridge = world.program().component;
+  world.from_home(PERMIT_JOIN, "OFF");
+  world.run(100);
+  bridge.scan_channels();
+  bridge.scan_channels();
+  CHECK(!bridge.scan_done());
+  CHECK(world.run_until([&] { return bridge.scan_done(); }, SCAN_MS));
+  CHECK_EQ(bridge.scan_error(), "");
+  const auto loads = bridge.channel_loads();
+  REQUIRE(loads.size() == 3);
+  CHECK_EQ(loads[0][0], 1);
+  CHECK_EQ(loads[0][1], 2);
+  CHECK_EQ(loads[1][1], 4);
+  CHECK(loads[1][2] > loads[0][2]);
+  for (const int32_t wrong : {-1, 0, 12, 257}) {
+    CHECK(!bridge.set_channel(wrong));
+    CHECK(bridge.channel_error().find("1 to 11") != std::string::npos);
+  }
+  CHECK_EQ(chip.channel, 6);
+  CHECK(bridge.set_channel(11));
+  CHECK_EQ(bridge.channel_error(), "");
+  CHECK_EQ(chip.channel, 11);
+  world.start();
+  world.run(8000);
+  CHECK_EQ(chip.channel, 11);
+  world.from_home(PERMIT_JOIN, "ON");
+  world.run(100);
+  world.program().component.scan_channels();
+  CHECK(world.run_until([&] { return world.program().component.scan_done(); }, SCAN_MS));
+  CHECK(world.program().component.scan_error().find("new device to pair") != std::string::npos);
+}
+
+TEST(a_bridge_that_gets_a_network_cable_keeps_the_channel_of_the_router) {
+  if (OVER_USB || OVER_ETHERNET)
+    return;
+  World world;
+  chip.router_channel = 11;
+  world.run(61 * 1000);
+  chip.networks = NEIGHBORS;
+  chip.ethernet = world.chooses_channel = true;
+  world.start();
+  world.run(SCAN_MS);
+  CHECK_EQ(chip.channel, 11);
+  CHECK(chip.scanned.empty());
+}
+
 TEST(a_bridge_with_devices_never_changes_its_channel_by_itself) {
-  if (!OVER_USB)
+  if (!OVER_USB && !OVER_ETHERNET)
     return;
   World world;
   chip.networks = NEIGHBORS;
@@ -1874,6 +2114,85 @@ TEST(packet_loss_on_another_channel_does_not_count) {
   world.run(61 * 1000);
   send(1);
   CHECK(last().find(R"("loss":null)") != std::string::npos);
+}
+
+TEST(long_range_mode_is_for_the_devices_that_use_it) {
+  const std::string topic = PREFIX + kLongRangePart;
+  const auto health_has = [](const std::string &part) {
+    const std::string *last = nullptr;
+    for (const Chip::Message &message : chip.published) {
+      if (message.topic == PREFIX + kHealthPart)
+        last = &message.payload;
+    }
+    return last && last->find(part) != std::string::npos;
+  };
+  World world(2);
+  Node &far = world.node(0), &near = world.node(1);
+  CHECK(world.pair(far));
+  CHECK(world.pair(near));
+  CHECK(health_has(R"("long_range":false)"));
+  CHECK(!chip.has_long_range());
+
+  world.from_home(topic, "ON");
+  world.run(5000);
+  CHECK_EQ(world.restarts, 1);
+  CHECK(chip.has_long_range());
+  CHECK(health_has(R"("long_range":true)"));
+  world.from_home(topic, "ON");
+  world.run(5000);
+  CHECK_EQ(world.restarts, 1);
+
+  far.config.long_range = true;
+  far.session.emplace(std::move(*DeviceSession::boot(far.config, far.flash)));
+  std::map<Mac, std::set<bool>> modes;
+  world.hears_bridge = [&](const Frame &frame) { modes[frame.to].insert(chip.sends_long_range(frame)); };
+  world.run(60000);
+  modes.clear();
+  far.commands.clear();
+  world.from_home(far.topic("set/relay"), "ON");
+  world.from_home(near.topic("set/relay"), "ON");
+  world.run(60000);
+  CHECK_EQ(far.commands.size(), 1u);
+  CHECK(modes[far.config.mac] == std::set<bool>{true});
+  CHECK(modes[near.config.mac] == std::set<bool>{false});
+
+  // Without it, the device finds the bridge in the normal mode
+  world.from_home(topic, "OFF");
+  world.run(60000);
+  CHECK_EQ(world.restarts, 2);
+  CHECK(!chip.has_long_range());
+  far.commands.clear();
+  world.from_home(far.topic("set/relay"), "OFF");
+  world.run(60000);
+  CHECK_EQ(far.commands.size(), 1u);
+}
+
+TEST(a_bridge_turns_long_range_mode_off_again_if_it_does_not_get_to_mqtt) {
+  constexpr uint32_t MINUTE = 60 * 1000;
+  const std::string topic = PREFIX + kLongRangePart;
+  World world;
+  bool &reaches_mqtt = OVER_USB ? chip.cable : chip.broker_up;
+  world.run_until([&] { return chip.client_topics.count(topic) > 0; }, 5000);
+  world.from_home(topic, "ON");
+  CHECK(world.run_until([&] { return world.restarts == 1; }, 5000));
+  reaches_mqtt = false;
+  world.start();
+  world.run(4 * MINUTE);
+  CHECK(chip.has_long_range());
+  world.run(2 * MINUTE);
+  CHECK_EQ(world.restarts, 2);
+  CHECK(!chip.has_long_range());
+  reaches_mqtt = true;
+  world.run(MINUTE);
+
+  // Once it worked, a broker that is away changes nothing
+  world.from_home(topic, "ON");
+  world.run(MINUTE);
+  CHECK_EQ(world.restarts, 3);
+  reaches_mqtt = false;
+  world.start();
+  world.run(10 * MINUTE);
+  CHECK(chip.has_long_range());
 }
 
 TEST(a_bridge_goes_back_to_wifi_if_nobody_reaches_it_over_its_new_cable) {
@@ -2089,7 +2408,7 @@ TEST(the_health_of_a_bridge_says_that_it_sends_with_low_power) {
   const auto says_low = [] { return chip.retained[PREFIX + kHealthPart].find(R"("low_power":true)") != std::string::npos; };
   world.run(61000);
   CHECK(!says_low());
-  if (OVER_USB) {
+  if (OVER_USB || OVER_ETHERNET) {
     chip.flash["espnow2mqtt/wifi_power"] = {2};
     world.start();
   } else {

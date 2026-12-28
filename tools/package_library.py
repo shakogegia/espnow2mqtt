@@ -43,16 +43,14 @@ def package(out: Path) -> Path:
     sketches = {"first": page.split("```cpp\n")[1].split("```")[0]}
     for sketch in sorted((ROOT / "examples").glob("*/src/main.cpp")):
         sketches[sketch.parent.parent.name] = sketch.read_text()
-    for name, text in sketches.items():
+    for name, code in sketches.items():
         folder = library / "examples" / name
         folder.mkdir(parents=True)
         # The Arduino IDE finds the library by the header at its top level.
-        text = re.sub(r'#include "espnow2mqtt/esp\d*_device\.h"', "#include <e2m.h>", text)
+        text = re.sub(r'#include "espnow2mqtt/esp\d*_device\.h"', "#include <e2m.h>", code)
         (folder / f"{name}.ino").write_text(text)
 
-    return Path(
-        shutil.make_archive(str(out / f"espnow2mqtt-{version}"), "zip", out, "espnow2mqtt")
-    )
+    return Path(shutil.make_archive(str(out / f"espnow2mqtt-{version}"), "zip", out, "espnow2mqtt"))
 
 
 if __name__ == "__main__":

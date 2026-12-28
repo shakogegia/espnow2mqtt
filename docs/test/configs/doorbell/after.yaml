@@ -14,6 +14,16 @@ external_components:
     components: [espnow2mqtt_device]
 
 espnow2mqtt_device:
+  actions:
+    - action: ring
+      variables:
+        times: int
+      then:
+        - switch.turn_on: chime
+  on_connect:
+    - switch.turn_off: chime
+  on_disconnect:
+    - logger.log: "No Wi-Fi"
 
 time:
   - platform: espnow2mqtt_device
@@ -24,6 +34,10 @@ switch:
     pin: GPIO5
     id: chime
     name: Chime
+  - platform: espnow2mqtt_device
+    id: hall_light
+    name: Hall light
+    entity_id: switch.hall
 
 binary_sensor:
   - platform: gpio
@@ -34,22 +48,24 @@ binary_sensor:
           condition:
             espnow2mqtt_device.connected:
           then:
-            - homeassistant.event:
+            - espnow2mqtt_device.event:
                 event: esphome.doorbell
                 data:
                   door: front
           else:
             - switch.turn_on: chime
-      - homeassistant.action:
+      - espnow2mqtt_device.call:
           action: notify.phone
           data_template:
             message: "Someone is at the {{ door }}"
           variables:
             door: return "front";
-      - homeassistant.action:
+      - espnow2mqtt_device.call:
           action: light.turn_on
-          data:
-            entity_id: light.hall, light.stairs
+          entity_id: light.hall
+      - espnow2mqtt_device.call:
+          action: light.turn_on
+          entity_id: light.stairs
       - lambda: |-
           ESP_LOGI("bell", "Signal: %.0f", id(signal_db).state);
           ESP_LOGI("bell", "Pressed");

@@ -7,8 +7,8 @@ import asyncio
 import json
 import os
 from pathlib import Path
-from types import SimpleNamespace
 import tty
+from types import SimpleNamespace
 
 from homeassistant.config_entries import SOURCE_USER, ConfigFlow
 from homeassistant.data_entry_flow import FlowResultType
@@ -22,13 +22,11 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.espnow2mqtt import improv, usb_bridge, usb_switch
-from custom_components.espnow2mqtt.const import DOMAIN
 from test_usb_bridge import (  # noqa: F401
     MAC,
     Board,
     broker,
     entry,
-    expected_lingering_timers,
     fast,
     until,
     usb,
@@ -65,7 +63,11 @@ class WifiBoard:
         self.heard += os.read(self.master, 4096)
         while DEVICE_INFO in self.heard:
             self.heard = self.heard.split(DEVICE_INFO, 1)[1]
-            for part in (b"[I][wifi:1]: IMPROV\x01 is on\r\n\x1b[0m", self.says[:20], self.says[20:]):
+            for part in (
+                b"[I][wifi:1]: IMPROV\x01 is on\r\n\x1b[0m",
+                self.says[:20],
+                self.says[20:],
+            ):
                 os.write(self.master, part)
 
     def unplug(self):

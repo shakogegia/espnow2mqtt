@@ -39,7 +39,7 @@ The 1-byte entity id keeps reports small. A device sends its full description on
 
 A CRC-16 of the encoded description goes in every packet header. If the bridge lost the description, or the device firmware changed it, the hashes differ. The bridge then doesn't use the report and asks the device to describe itself again. The device sends its description and then the report. A CRC-16 is enough here because the hash only detects change. The tag already stops forgery.
 
-The bridge decodes each description as untrusted input. It rejects bad keys, duplicate ids or keys, a `Select` or `Event` with no options, a `Number` with no range, and unknown kinds. Code after the decoder can then trust the description. The packet format allows a description of about 55 KB. The bridge refuses one over 2048 bytes or 64 entities, so that one device can't fill its memory. 32 devices fit at most.
+The bridge decodes each description as untrusted input. It rejects bad keys, duplicate ids or keys, a `Select` or `Event` with no options, a `Number` with no range, and unknown kinds. Code after the decoder can then trust the description. The packet format allows a description of about 55 KB. The bridge refuses one over 4096 bytes or 64 entities, so that one device can't fill its memory. 32 devices fit at most.
 
 ## Packets
 
@@ -129,7 +129,7 @@ An ESP8266 can be a device, and it uses the same packets, keys and pairing as an
 - **Crypto.** The ESP8266 has no mbedTLS. Its Arduino core has BearSSL, which has the same AES-CCM, X25519, HMAC-SHA256 and SHA-512. The encryption is not weaker. `make test-esp8266` runs the tests of the crypto and the packets on an emulated ESP8266 processor, with the library that the real chip gets.
 - **Random numbers.** Pairing needs a random private key. Espressif doesn't document how good the ESP8266's random numbers are. The library takes them with the radio on, takes 16 times as many as it needs, and hashes them. That is the one place where an ESP8266 rests on less evidence than an ESP32.
 - **Stack.** A sketch has 4 KB of stack. X25519 alone needs 2.7 KB, so it runs on the second stack that the core has for BearSSL. So do the hashes that a pairing needs. That takes 6 KB of heap while it runs. The rest of the library uses up to 2.3 KB. `make test-esp8266` measures that on an emulated processor, and fails above 2.7 KB, because ESPHome, the handlers and interrupts need the rest.
-- **Flash.** There is no NVS. A sketch keeps the epoch and the key in the sector of Arduino's EEPROM library, and writes each change to a new place in it. The sector is erased about once in 90 changes. A power loss in that moment loses the pairing. ESPHome erases its settings with every change, so there it can happen at any start or command. The key and the epoch are lost together, so no nonce can repeat.
+- **Flash.** There is no NVS. The epoch and the key are in two sectors of the flash, and each change goes to a new place in both. A sector is erased about once in 90 changes, and only while the other one has the value. So a power loss at any moment leaves the pairing as it was, or as it was about to be. An erase overwrites the old values first, because a power loss can leave some of them readable, and an old epoch must not come back. A sketch has one copy in the sector of Arduino's EEPROM library, where older versions look for it. The other one is in the last sector in front of the file system. ESPHome erases the EEPROM sector with every change of its own settings, so there both copies are in front of the file system. An update leaves these sectors alone. Until 0.30.0 there was one copy, and with ESPHome it was among the settings, so a power loss at the wrong moment made the device forget its bridge.
 - **Updates.** There is one place for a running firmware. A new one is written into the free flash behind it, and the bootloader copies it over the old one at the next start. So there is no way back if the new one doesn't work, or if the power fails during the copy. A bootloader of our own could change that, but it would need another first install, and a mistake in it would be worse. So updates are off, and the owner has to accept the risk: ESPHome refuses the config without `accept_risk`, and the library without `accept_update_risk`. The device checks all that it can before the copy: the signature, the SHA-256 of what it received, and then the checksum and the flash size of what it reads back from the flash.
 - **Deep sleep.** The timer wakes the chip only if GPIO16 is connected to RST. No other pin can wake it, but a contact from RST to GND can. The chip reports both as the same wake. It can sleep for about 3 hours at most.
 
@@ -187,7 +187,7 @@ Somebody who can write to the broker can replace the message with an older one, 
 
 ### More than one bridge
 
-Several bridges can use one MQTT server, for example one for the house and one for the garage. A device belongs to one of them, the one that paired it last. To move it, pair it with the other bridge. Bridges don't talk to each other over the radio, and a device doesn't change its bridge by itself.
+Several bridges can use one MQTT server, for example one for the house and one for the garage. A device belongs to one of them, the one that paired it, until the user [moves it](#move-a-device). Bridges don't talk to each other over the radio, and a device doesn't change its bridge by itself.
 
 **Names.** Each bridge has a name, which is a part of its topics. The first one is `bridge`. After every connect, a bridge asks on its claim topic whether another one has its name. If one answers, the new one takes the name `bridge_` plus the end of its MAC address and restarts. Names from the YAML never change. If two bridges have the same, the second one logs an error, can't pair devices and makes no backup.
 
@@ -200,6 +200,26 @@ Several bridges can use one MQTT server, for example one for the house and one f
 - If the other bridge has the same key, it got it from a backup. Two bridges with one key could repeat nonces, so the one with the lower epoch deletes its copy. The epoch jumps with a restore, so that is always the old board.
 
 The owner message has a mark that differs for each key. It is a part of an HMAC with the device key, which is random, so the mark tells nothing about the key.
+
+#### Move a device to another bridge {#move-a-device}
+
+The bridge of the device gives the key to the other one over the broker, encrypted with the [backup key](#backup) that both have from Home Assistant. For the device, it is as if a new board had restored a backup: it searches for the bridge that answers with its key. So a device needs no new firmware for it, and nobody has to press its button. The [protocol reference](protocol.md#move-to-another-bridge) has the messages.
+
+A new pairing would also move it, and the page could start one on both sides. But then a stranger nearby could take part for as long as pairing is on, a device with a pairing code would need it again, and a device that sleeps or whose firmware is older would need its button. A device that doesn't reach the new bridge would then have none.
+
+- **Only the bridge of the device can start it.** Its key is nowhere else. The other bridge takes a device only if it has just said that it is ready.
+- **Who reads the broker learns nothing new.** The message is encrypted as the backup is, and the broker has the same keys in there. It has another prefix, so neither one can be taken for the other.
+- **An old message is of no use.** Each one has the random number that the new bridge has just sent, counts once, and is too old after 15 seconds. A repeated one can't bring back a device that you forgot.
+- **Who writes to the broker can move devices, but only between your own bridges.** A bridge without the backup key can't read the message. That is less than such a person can do already, such as control or forget every device.
+- **Nonces don't repeat.** The old bridge is silent for the device before it gives the key away. If it doesn't hear that the move worked, it goes on, while the new bridge may have the key too. So the new one starts at least 2^20 epochs higher. The old one saves that epoch before it gives the key away, and the backup has it too. So if you then move the device to a third bridge, that one starts above both, and the last move wins. The old one deletes its copy as soon as it hears of the other. A move back works in the same way, so the epoch only goes up. There is room for at least 2000 moves of the devices of one bridge.
+- **The distance is large, but not endless.** An epoch lasts at least 3 seconds, also if somebody repeats old packets to use them up. So the old bridge needs more than 36 days or 4000 restarts without the broker to come to the epoch of the new one.
+- **The bridges trust only each other.** Both messages with the epochs are encrypted, so nobody else can use the epochs up with a high number. Only the first answer counts, and the old bridge is silent for at most 9 seconds, so nobody can keep it silent with more of them.
+- **A bridge that can't open its backup takes no device.** The first one would replace that backup, and the devices in it would be lost for somebody who still finds the key.
+- **An event counts once.** The old bridge waits until every packet that it has accepted is too old for the new one.
+- **It fails to the safe side.** The old bridge deletes its key only after the new one has saved it and says so. A power cut or a lost message at any moment leaves the device with one of them.
+- **A device that doesn't reach the new bridge goes back.** Its search passes the channel of the old bridge first. That one still has the key in RAM for this, hears that the device finds nobody, and asks for it. The new bridge agrees only if it has never heard the device, so a message from somebody else can't take it away.
+
+The key stays the same, and so does what you allowed the device in Home Assistant. If somebody else may know the key, pair the device again instead. Commands that wait for the device are lost with a move, but settings go along.
 
 ### Firmware updates
 
@@ -285,8 +305,10 @@ If the power or the broker connection fails between erasing a device and telling
 | `espnow2mqtt/<name>/backup_old` | bridge | yes | A backup that a new bridge couldn't read |
 | `espnow2mqtt/<name>/set/<key>` | HA to bridge | no | Pair new devices, the pairing code and the LED |
 | `espnow2mqtt/<name>/health` | bridge to HA | yes | Version, uptime, signal strength, free memory and chip temperature |
+| `espnow2mqtt/<name>/connections` | HA to bridge | yes | Which devices should use one relay or none, see [Relays](#relays) |
 | `espnow2mqtt/<name>/links` | HA to bridge | yes | What the bridge does by itself after an event or a measurement, see [Links between devices](#links-between-devices) |
 | `espnow2mqtt/<name>/claim` | bridge to bridges | no | Whether the [name](#more-than-one-bridge) is taken |
+| `espnow2mqtt/<name>/move`, `…/move_result` | bridge to bridges, bridge to HA | no | [A device that moves](#move-a-device) to another bridge, and what came of it |
 | `espnow2mqtt/<mac>/owner` | bridge to bridges | yes | Which bridge has the device |
 | `statestream/<domain>/<object_id>/…` | HA to bridge | yes | Entity states from `mqtt_statestream` |
 
@@ -373,6 +395,7 @@ A relay passes on the packets of devices that are out of the bridge's range. Any
 - **Silent when nobody needs it.** The first try of a device goes to the bridge's address, and no relay hears it. Only a device that gets no answer broadcasts. An [ESP8266](#esp8266-devices) always broadcasts, so a relay near it also passes on what the bridge already heard. The bridge ignores the copy, or answers it with one more small packet. During an update, it answers only one of them, because five more packets would hold up the next answer.
 - **No threshold for the signal.** An earlier version of this design ignored frames with a weak signal. But a far device may have only a weak link, and the devices that need no relay rarely broadcast.
 - **Both ways at once for a weak signal.** A device that needed a relay goes on with broadcasts until the bridge itself has answered eight packets in a row. The bridge and the relay can both hear a broadcast, so the device doesn't have to know which way is better, and nobody measures or sets anything. With a single answer as the limit, as it was at first, a device with a weak signal went back and forth. In a simulation where the bridge misses 50% to 70% of its broadcasts, it now has to send again only about a third to half as often, and is awake for up to 40% less time. The price is up to one more frame in the air per packet, because the relay passes on more of them. If the relay is off, one or a few packets are enough to go back.
+- **A choice is a wish.** Somebody can [choose](relay.md#choose) the bridge or a relay for a device. The device doesn't know about it, because it takes the way that its answers come on: the bridge uses the first copy of a packet, but answers only the one that came the chosen way. If that copy doesn't come, it answers the third try of the device on any way. So a relay that is off costs a little time and no packet.
 - **An update stays on one way.** Between two relays and a bridge that hears a device only now and then, the way of each packet is a matter of luck. When the bridge answered each one on the way that it came, an update kept going back to the weak direct way, and lost most answers there. A device needed 40 seconds for 3% of a firmware like that, and other tries failed. Now the bridge keeps to one way until it has trouble there. It begins with the direct one, because only that can be fast. In a simulation where 90% of the direct packets get lost, the update takes about a quarter of the time.
 - **A device that sleeps is never a relay.**
 
@@ -388,4 +411,11 @@ A relay passes on the packets of devices that are out of the bridge's range. Any
 
 ## ESP-NOW Long Range mode
 
-The ESP32-C3 and ESP32-S3 support Espressif's Long Range mode, at about 2 to 2.5 times the range of 802.11b. Both ends must enable it. ESPHome's `long_range` option is not in a release yet (it is on the development branch as of 2026-12-22). The protocol doesn't depend on it.
+Every ESP32 with Wi-Fi but the ESP32-C2 has Espressif's Long Range mode. Espressif says that it reaches [2 to 2.5 times as far](https://docs.espressif.com/projects/esp-idf/en/v5.3/esp32/api-guides/wifi.html) as 802.11b. Both ends must turn it on. [Extend the range](range.md#long-range-mode) shows how to use it, and the [protocol](protocol.md#long-range-mode) says who sends in which mode.
+
+- **It is off until somebody turns it on**, for the bridge and for each device. Packets are in the air for about four times as long, so it costs battery and air time, and it is only useful for a device that is out of range otherwise.
+- **The bridge hears both modes at once**, so all other devices stay as they are. Its Wi-Fi stays 802.11b/g/n for the router.
+- **A bridge that can't come back turns it off.** Some routers may not like a station with this mode. The bridge keeps it only after it has reached MQTT with it, and otherwise turns it off after 5 minutes.
+- **The frame says its mode**, in a bit that isn't signed. What the radio says about a frame differs from chip to chip, so the bridge can't always get the mode from there. Somebody who changes the bit can only make one answer go out in the wrong mode, which is the same as disturbing the radio.
+- **The device finds out by itself which mode works.** So the order of the steps doesn't matter, and turning it off for the bridge doesn't lose a device that is close enough.
+- **An update stays in the mode of the device.** Long and fast frames don't exist in Long Range mode, so it takes several times as long.

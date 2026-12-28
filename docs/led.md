@@ -25,7 +25,7 @@ If your board isn't in the tables, look in its pinout picture for `LED`, `LED_BU
 
 The bridge has to be [added to Home Assistant](integration.md) with the integration. [Update](bridge.md#updates) both if they are older than 0.8.2.
 
-1. On the **ESP-NOW** page, click the pencil on the bridge's card, and then **Set up** next to **Built-in LED**.
+1. On the **ESP-NOW** page, select **[Settings](bridge.md#settings)** on the bridge's card, and then **Set up** next to **Built-in LED**.
 2. Enter the number from the table. For a color LED, select **It is a color LED**, which needs a bridge that is newer than 0.11.0.
 3. Click **Blink and save**. The LED blinks three times.
 4. The page asks if the LED is off now. If it is on, click **No, it's on**, and the bridge turns the switch around.

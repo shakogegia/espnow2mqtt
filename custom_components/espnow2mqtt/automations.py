@@ -95,7 +95,7 @@ def _number(value: Any) -> str | None:
     """Return a limit as a link has it. Nothing for an entity that has the limit."""
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
     return str(int(number)) if number.is_integer() else str(number)
 
@@ -233,7 +233,9 @@ def _read_all[Part](
     """Return what could be read of a list, and if that is all of it."""
     found = [
         # A template can turn a part off, and only Home Assistant knows when
-        read(hass, part) if isinstance(part, Mapping) and part.get("enabled", True) is True else None
+        read(hass, part)
+        if isinstance(part, Mapping) and part.get("enabled", True) is True
+        else None
         for part in _turned_on(value)
     ]
     return tuple(part for part in found if part is not None), None not in found

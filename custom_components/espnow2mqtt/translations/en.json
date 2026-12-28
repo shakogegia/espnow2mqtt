@@ -29,7 +29,7 @@
       "unknown": "Something went wrong. The Home Assistant log says what."
     },
     "abort": {
-      "mqtt_missing": "Add the MQTT integration first. It can install a broker for you. Then add ESP-NOW again.",
+      "mqtt_missing": "Add the MQTT integration first. It can install a broker for you. [Show how]({guide})\n\nThen add ESP-NOW again.",
       "no_bridge": "The message that Home Assistant found is not from a running bridge.",
       "already_configured": "ESP-NOW is already set up. Its page is in the sidebar.",
       "add_wifi_bridge": "ESP-NOW is already set up, and its page is in the sidebar. You only need this for another bridge:\n\n1. [Install the bridge from your browser]({guide}) on an ESP32, and connect it to your Wi-Fi.\n2. Home Assistant finds it. Under **Settings > Devices & services**, select **Add** on it.\n\nFor a bridge on a USB cable, close this and select **Add a USB bridge**.",
@@ -191,6 +191,15 @@
     "bridge_offline": {
       "message": "The bridge is offline, so it can't do this now"
     },
+    "values_too_long": {
+      "message": "The values have {size} bytes together, and {most} are the limit. Use a shorter text"
+    },
+    "radio_too_long": {
+      "message": "This radio signal has {count} times, which is more than a device can send"
+    },
+    "radio_modulation": {
+      "message": "The devices can't send a radio signal with the modulation {modulation}"
+    },
     "unknown_device": {
       "message": "There is no paired device with the address {mac}"
     },
@@ -218,9 +227,6 @@
     "usb_unreachable": {
       "message": "The bridge doesn't answer on its USB port. Try again in a minute"
     },
-    "bridge_cant_look": {
-      "message": "Version {version} is available, but the bridge couldn't look for it. Check that it reaches the internet, then try again"
-    },
     "no_update_entity": {
       "message": "The Firmware entity of this bridge is disabled. Enable it first"
     },
@@ -236,8 +242,44 @@
     "links_unsupported": {
       "message": "The bridge can't do this yet. Install its update first, and then press a button of the device once"
     },
+    "connections_unsupported": {
+      "message": "The bridge can't do this yet. Install its update first"
+    },
+    "invalid_connection": {
+      "message": "This device can't be a relay for the other one"
+    },
+    "move_unsupported": {
+      "message": "{name} can't do this yet. Install its update first"
+    },
+    "move_no_answer": {
+      "message": "{name} didn't answer, so the device stays where it is. Check that both bridges are online, then try again"
+    },
+    "move_other_key": {
+      "message": "Both bridges need the same backup key for this. Home Assistant gives them its own, unless a bridge has another one in its YAML. The device stays where it is"
+    },
+    "move_full": {
+      "message": "{name} has no room for another device, so this one stays where it is"
+    },
+    "move_elsewhere": {
+      "message": "Another bridge has this device now. Look which one, then move it from there"
+    },
+    "move_unreadable_backup": {
+      "message": "{name} found a backup of earlier devices that it can't open. Enter the key of that backup first. The device stays where it is"
+    },
+    "move_running": {
+      "message": "The bridge is moving a device already. Try again in a few seconds"
+    },
+    "move_failed": {
+      "message": "The bridge couldn't move the device, so it stays where it is. The reason is {reason}"
+    },
+    "move_unconfirmed": {
+      "message": "The bridge didn't say if the device has moved. Look again in a minute"
+    },
     "invalid_link": {
       "message": "This can't control that. Both devices need the same bridge, and it must be a light, a switch, a fan or a cover that is no door"
+    },
+    "unknown_link": {
+      "message": "The bridge doesn't do this by itself yet. Wait a moment, and try again"
     },
     "too_many_links": {
       "message": "The bridge has room for {max} of these. Remove another one first"

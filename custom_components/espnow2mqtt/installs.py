@@ -27,7 +27,7 @@ from .firmware import FirmwareError, Updates, chip, versions
 from .updates import FirmwareUpdates
 
 if TYPE_CHECKING:
-    from .hub import Device, Update
+    from .model import Device, Update
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -177,9 +177,7 @@ class Installs:
             mac, lambda u: u.in_progress or (u is not offered and bool(u.problem)), START_TIMEOUT
         )
 
-    async def _async_await(
-        self, mac: str, is_it: Callable[[Update], bool], seconds: float
-    ) -> bool:
+    async def _async_await(self, mac: str, is_it: Callable[[Update], bool], seconds: float) -> bool:
         """Wait until the bridge says something about the firmware of a device. Returns if it did."""
         said = self._hass.loop.create_future()
         self._awaited[mac] = is_it, said

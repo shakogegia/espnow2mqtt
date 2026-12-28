@@ -3,176 +3,16 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <deque>
 #include <map>
-#include <memory>
 #include <random>
 #include <set>
 
-#include "bridge_rig.h"
-#include "espnow2mqtt/backup.h"
-#include "topics.h"
+#include "broker_rig.h"
 
 using namespace e2m;
 using namespace rig;
 
 namespace {
-
-const Mac kLow = {0x34, 0x85, 0x18, 0x00, 0x00, 0x01};
-const Mac kHigh = {0x34, 0x85, 0x18, 0x00, 0x00, 0x02};
-const BackupKey kKey = {1, 2, 3, 4};
-
-// The program that a board runs, and its flash.
-struct Board {
-  BridgeId id;
-  bool may_rename = true;
-  bool backup = false;
-  uint32_t epoch = 10;  // the highest that a boot has reserved
-  std::map<Mac, SavedDevice> devices{};
-
-  std::unique_ptr<Bridge> bridge{};
-  bool connected = false;
-  std::set<std::string> subscribed{};
-  std::deque<std::pair<std::string, std::string>> inbox{};
-  std::vector<std::string> news{};
-  int restarts = 0;
-};
-
-struct Broker {
-  std::map<std::string, std::string> retained;
-  std::vector<Publish> log;
-  std::deque<Board> boards;
-  uint64_t now = kNow;
-
-  Board& add(const Mac& mac, const std::vector<rig::Device>& devices = {},
-             const std::string& name = kDefaultBridgeName) {
-    Board& board = boards.emplace_back(Board{BridgeId(mac, name)});
-    for (const rig::Device& d : devices) board.devices[d.mac] = {d.key, d.description};
-    return board;
-  }
-
-  void boot(Board& board) {
-    board.bridge = std::make_unique<Bridge>(board.id, board.epoch + 1, now, board.may_rename);
-    board.epoch += kEpochBlock;
-    for (const auto& [mac, saved] : board.devices) board.bridge->restore({mac, saved});
-    if (board.backup) board.bridge->enable_backup(kKey, board.devices.empty());
-    board.connected = false;
-    connect(board);
-  }
-
-  void connect(Board& board) {
-    if (board.connected) board.bridge->on_mqtt_disconnected();
-    board.subscribed.clear();
-    board.inbox.clear();
-    board.connected = true;
-    publish({board.id.topic(kAvailabilityPart), "online", true, true});
-    carry_out(board, board.bridge->on_mqtt_connected(now));
-  }
-
-  // The broker notices that the board is gone.
-  void cut(Board& board) {
-    board.connected = false;
-    board.bridge->on_mqtt_disconnected();
-    publish({board.id.topic(kAvailabilityPart), "offline", true, true});
-  }
-
-  void publish(const Publish& p) {
-    log.push_back(p);
-    if (p.retain) p.payload.empty() ? void(retained.erase(p.topic)) : void(retained[p.topic] = p.payload);
-    for (Board& board : boards) {
-      if (board.connected && listens_to(board.subscribed, p.topic)) {
-        board.inbox.emplace_back(p.topic, p.payload);
-      }
-    }
-  }
-
-  void carry_out(Board& board, const Effects& effects) {
-    if (effects.epoch) board.epoch = *effects.epoch;
-    board.news.insert(board.news.end(), effects.news.begin(), effects.news.end());
-    for (const DeviceRecord& record : effects.save) board.devices[record.mac] = record.saved;
-    for (const Mac& mac : effects.erase) board.devices.erase(mac);
-    for (const std::string& topic : effects.unsubscribe) board.subscribed.erase(topic);
-    clear_retained(retained, board.subscribed, effects.clear);
-    for (const std::string& topic : effects.subscribe) {
-      board.subscribed.insert(topic);
-      each_retained(retained, topic, [&](const auto& found, const auto& payload) {
-        board.inbox.emplace_back(found, payload);
-      });
-    }
-    for (const Publish& p : effects.publish) publish(p);
-    if (effects.rename) {
-      board.id.name = *effects.rename;
-      ++board.restarts;
-      boot(board);
-    } else if (effects.restore) {
-      board.epoch = *epoch_after_restore(effects.restore->epoch, board.epoch, 1);
-      for (const Backup::Device& d : effects.restore->devices) board.devices[d.mac] = {d.key, {}};
-      ++board.restarts;
-      boot(board);
-    }
-  }
-
-  void run(uint32_t ms) {
-    for (const uint64_t end = now + ms; now < end; now += 10) {
-      for (Board& board : boards) {
-        if (!board.connected) continue;
-        if (!board.inbox.empty()) {
-          const auto message = board.inbox.front();
-          board.inbox.pop_front();
-          carry_out(board, board.bridge->on_mqtt_message(message.first, message.second, now));
-        } else {
-          carry_out(board, board.bridge->tick(now));
-        }
-      }
-    }
-  }
-
-  // The device sends a report. Returns whether the bridge used it.
-  bool hears(Board& board, rig::Device& device, float value = 1) {
-    auto report = [&] { return device.report(Report{{{1, value}}}); };
-    Effects effects = exchange(*board.bridge, device, report, now);
-    const Result<rig::Answer> answer = opened(device, effects);
-    carry_out(board, effects);
-    if (answer && answer->ack().describe_again) {
-      carry_out(board, exchange(*board.bridge, device, [&] { return device.describe()[0]; }, now));
-      effects = exchange(*board.bridge, device, report, now);
-      carry_out(board, effects);
-    }
-    return !effects.refused;
-  }
-
-  // Returns the device with its new key, or nothing if it keeps the old one.
-  std::optional<rig::Device> try_to_pair(Board& board, const rig::Device& device,
-                                         bool answer_gets_lost = false) {
-    Joiner joiner{device};
-    carry_out(board, board.bridge->on_mqtt_message(board.id.topic(kPermitJoinPart), "ON", now));
-    const Effects answer = board.bridge->receive(joiner.request(), kClose, now);
-    if (answer_gets_lost || !joiner.accept(answer)) return std::nullopt;
-    // The first one only tells it the epoch
-    for (int i = 0; i < 2; ++i) {
-      carry_out(board, exchange(*board.bridge, joiner.device,
-                                [&] { return joiner.device.describe()[0]; }, now));
-    }
-    return joiner.device;
-  }
-
-  rig::Device pair(Board& board, const rig::Device& device) {
-    const std::optional<rig::Device> paired = try_to_pair(board, device);
-    CHECK(paired.has_value());
-    return paired.value_or(device);
-  }
-
-  std::string owner_of(const rig::Device& device) {
-    const std::optional<Owner> owner = parse_owner(retained[owner_topic(device.mac)]);
-    return owner ? mac_text(owner->bridge) : "nobody";
-  }
-
-  // Which bridge Home Assistant asks whether the device is available
-  bool shown_by(const rig::Device& device, const Board& board) {
-    return retained[discovery_topic(device.mac)].find(board.id.topic(kAvailabilityPart)) !=
-           std::string::npos;
-  }
-};
 
 constexpr uint32_t kLong = 10000;
 
@@ -559,8 +399,8 @@ TEST(health_has_what_a_support_question_needs) {
   CHECK_EQ(message.payload,
            std::string(R"({"version":")") + kLibraryVersion +
                R"(","mac":"3485180d0e0f","uptime":90,"boots":7,"wifi_rssi":-61,"channel":6,)"
-               R"("free_heap":120000,"devices":3,"max_devices":32,"max_links":64,"links_version":2})");
-  CHECK(health_message(kBridge, {90, 7, -61, 6, 120000, 3, 42}).payload.find(R"("links_version":2,"temperature":42})") !=
+               R"("free_heap":120000,"devices":3,"max_devices":64,"max_links":64,"links_version":4,"connections":true,"moves":true})");
+  CHECK(health_message(kBridge, {90, 7, -61, 6, 120000, 3, 42}).payload.find(R"("connections":true,"moves":true,"temperature":42})") !=
         std::string::npos);
   BridgeHealth low;
   low.low_power = true;
@@ -579,6 +419,7 @@ struct RandomHome {
   std::vector<rig::Device> devices{};
   std::vector<size_t> home = std::vector<size_t>(kDevices, kNobody);  // the bridge that paired it last
   std::vector<bool> has_power{};
+  std::set<size_t> moved{};  // since they paired, so home may not be right
   bool heard_all = true;  // no bridge was ever away, so each knows which devices were forgotten
 
   RandomHome(uint32_t number, bool tells) : random(number), tells(tells) {}
@@ -621,7 +462,7 @@ struct RandomHome {
   void something_happens() {
     const size_t d = below(kDevices), b = below(static_cast<uint32_t>(broker.boards.size()));
     Board& board = broker.boards[b];
-    switch (below(9)) {
+    switch (below(10)) {
       case 0:
       case 1:
         if (!is_online(b) || !board.bridge->has_name()) break;
@@ -634,13 +475,14 @@ struct RandomHome {
           tell("  pairs with bridge", b);
           devices[d] = *paired;
           home[d] = b;
+          moved.erase(d);
         }
         break;
       case 2:
       case 3:
         if (home[d] == kNobody || !has_power[home[d]]) break;
         tell("report of device", d);
-        broker.hears(broker.boards[home[d]], devices[d]);
+        report(d, 1);
         break;
       case 4:
         if (!is_online(b)) break;
@@ -675,12 +517,39 @@ struct RandomHome {
           }
         } else if (one_in(3)) {
           tell("somebody forgets device", d);
+          for (size_t i = 0; i < broker.boards.size(); ++i) {
+            if ((home[d] == i || moved.count(d)) && listens_for(broker.boards[i], d)) home[d] = kNobody;
+          }
           broker.publish({forget_topic(d), "PRESS", false, true});
-          if (home[d] != kNobody && listens_for(broker.boards[home[d]], d)) home[d] = kNobody;
         }
+        break;
+      case 9:
+        // Either bridge can have it when something goes wrong meanwhile
+        if (home[d] == kNobody || home[d] == b || !board.backup) break;
+        tell("order for device", d);
+        tell("  to move to bridge", b);
+        broker.publish({"espnow2mqtt/" + mac_text(devices[d].mac) + "/set/e2m_move", board.id.name, false, true});
+        moved.insert(d);
         break;
     }
     broker.run(one_in(3) ? below(12000) : below(400));
+  }
+
+  // A device that moved takes the bridge that answers
+  void report(size_t d, float value) {
+    if (moved.count(d) == 0) {
+      broker.hears(broker.boards[home[d]], devices[d], value);
+      return;
+    }
+    for (size_t i = 0; i < broker.boards.size(); ++i) {
+      const size_t b = (home[d] + i) % broker.boards.size();
+      const Board& board = broker.boards[b];
+      const auto saved = board.devices.find(devices[d].mac);
+      const bool has_key = saved != board.devices.end() && saved->second.key.bytes == devices[d].key.bytes;
+      if (!has_power[b] || !has_key || !broker.hears(broker.boards[b], devices[d], value)) continue;
+      home[d] = b;
+      return;
+    }
   }
 
   // From then on, all is well
@@ -692,9 +561,20 @@ struct RandomHome {
     broker.run(20000);
     for (int i = 0; i < 3; ++i) {
       for (size_t d = 0; d < kDevices; ++d) {
-        if (home[d] != kNobody) broker.hears(broker.boards[home[d]], devices[d], 42);
+        if (home[d] != kNobody) report(d, 42);
       }
       broker.run(4000);
+    }
+  }
+
+  void check_nonces(const rig::Device& device) {
+    std::map<std::pair<uint32_t, uint32_t>, const Bytes*> sealed;
+    for (const Frame& frame : broker.sent) {
+      const Result<Packet> packet = open(device.key, frame.bytes);
+      if (!packet) continue;
+      const Seq& seq = packet->header.seq;
+      const auto [known, is_new] = sealed.try_emplace({seq.epoch, seq.counter}, &frame.bytes);
+      CHECK(is_new || *known->second == frame.bytes);
     }
   }
 
@@ -724,6 +604,7 @@ struct RandomHome {
       CHECK_EQ(broker.retained["espnow2mqtt/" + mac_text(devices[d].mac) + "/state/temperature"],
                std::string("42"));
       for (const Board& board : broker.boards) CHECK_EQ(listens_for(board, d), &board == &its);
+      check_nonces(devices[d]);
     }
   }
 };

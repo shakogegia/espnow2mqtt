@@ -15,6 +15,12 @@ export interface Todo {
   text: string
   link?: Link
 }
+/** A trigger of a network section that moves to the device: as a whole, or as the actions of a list */
+interface Carried {
+  pair: MapPair
+  to: string
+  items?: Node[]
+}
 export interface Link {
   text: string
   /** A page of the docs */
@@ -43,8 +49,28 @@ const DEVICE = 'espnow2mqtt_device'
 const SOURCE = 'github://shakogegia/espnow2mqtt'
 const COMPONENT = [`- source: ${SOURCE}@stable`, '  refresh: 0s', `  components: [${DEVICE}]`]
 
+// The kinds of entity that a device can have, and how many of them
+const ENTITIES = [
+  'sensor', 'binary_sensor', 'text_sensor', 'event', 'switch', 'number', 'select', 'button', 'light', 'cover',
+  'valve', 'lock', 'fan', 'climate', 'text', 'datetime', 'water_heater', 'alarm_control_panel',
+  'radio_frequency',
+]
+const MAX_ENTITIES = 64
+// The kinds of cover that let someone in
+const DOORS = /^(door|garage|gate)$/
+
+// The sections that say when the network comes or goes, in the order in which that happens, and their triggers
+const LINKS = ['wifi', 'ethernet', 'api', 'mqtt']
+const LINK_TRIGGERS: Record<string, string> = {
+  on_connect: 'on_connect',
+  on_client_connected: 'on_connect',
+  on_disconnect: 'on_disconnect',
+  on_client_disconnected: 'on_disconnect',
+}
+
 const CHIPS = ['esp32', 'esp8266']
-const OTHER_CHIPS = ['bk72xx', 'host', 'libretiny', 'ln882x', 'nrf52', 'rp2', 'rp2040', 'rtl87xx']
+// `libretuya` is how older configs name `libretiny`
+const OTHER_CHIPS = ['bk72xx', 'host', 'libretiny', 'libretuya', 'ln882x', 'nrf52', 'rp2', 'rp2040', 'rtl87xx']
 const NO_WIFI = /esp32-?(h2|h4|h21|p4)/i
 
 /** A package can have these too, and removing one that isn't there does no harm. */
@@ -58,15 +84,23 @@ const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/
 const TARGETS = ['device_id', 'area_id', 'floor_id', 'label_id', 'target']
 
 const OPTIONS: Link = { text: 'Options', page: 'esphome#options' }
-const TYPES: Link = { text: 'Device types', page: 'types' }
+const ACTIONS: Link = { text: 'Actions with values', page: 'types#actions' }
+const STATES: Link = { text: 'Read a state', page: 'device-actions#read-a-state' }
+const CONTROL: Link = { text: 'Control an entity', page: 'device-actions#control-an-entity' }
+/** What an entity of the platform `espnow2mqtt_device` can control in Home Assistant. A light is not among them. */
+const CONTROLS: Record<string, string[]> = {
+  button: ['button', 'input_button', 'scene', 'script'],
+  number: ['input_number', 'number'],
+  select: ['input_select', 'select'],
+  switch: ['automation', 'fan', 'group', 'humidifier', 'input_boolean', 'light', 'remote', 'script', 'siren', 'switch'],
+  text: ['input_text', 'text'],
+}
+const TEMPLATES = 'Home Assistant still fills in the templates of an action or an event, with the variables of the device.'
+const EVENTS: Link = { text: 'Fire an event', page: 'device-actions#fire-an-event' }
+const CODE: Link = { text: 'Use a pairing code', page: 'pairing#code' }
 const DIRECT: Link = { text: 'Control without Home Assistant', page: 'direct-control' }
 
 const LEFT_ACTIONS: [RegExp, string, Link?][] = [
-  [
-    /^homeassistant\.event$/,
-    'A device can’t send its own events to Home Assistant. Give it an `event` entity, and let an automation start from that.',
-    { text: 'Start an automation', page: 'button-automation' },
-  ],
   [/^mqtt\./, 'The device can’t send MQTT messages. A sensor or a text sensor with a name reaches Home Assistant by itself.', OPTIONS],
   [/^http_request\./, 'The device can’t reach the internet. Home Assistant can do it, and the device can ask for that with an action.', OPTIONS],
   [/^espnow\./, 'The bridge needs the radio for itself, so ESPHome’s own ESP-NOW can’t run next to it.', DIRECT],
@@ -137,13 +171,8 @@ export function convert(input: string, key?: string): Result {
 
   const edits: Edit[] = []
   const lost: Todo[] = []
-  const watches: string[] = []
   const removedIds = new Set<string>()
   const removedNodes = new Set<Node>()
-  const usedIds = new Set<string>()
-  walk(root, (node) => {
-    if (isScalar(node) && typeof node.value === 'string') usedIds.add(node.value)
-  })
   const change = (text: string) => {
     if (!result.changes.includes(text)) result.changes.push(text)
   }
@@ -157,7 +186,11 @@ export function convert(input: string, key?: string): Result {
   const packages = top.filter((pair) => keyOf(pair) === 'packages' || (keyOf(pair) === '<<' && tagOf(pair.value) === '!include'))
   const isPart = isSeq(root) || !(packages.length || ['esphome', ...CHIPS].some(find))
   const device = find(DEVICE)
-  const deviceIsEmpty = !!device && isEmpty(device.value)
+
+  // The actions that Home Assistant can call move to the bridge's own section, if this page writes it
+  const api = find('api')?.value
+  const called = isMap(api) && !api.flow ? pairsOf(api).find((pair) => /^(actions|services)$/.test(keyOf(pair))) : undefined
+  const moved = !device && !isPart && called && canMove(called.value) ? called : undefined
 
   // Sections
 
@@ -165,9 +198,50 @@ export function convert(input: string, key?: string): Result {
   const only = (kind: Kind) => gone.map(keyOf).filter((name) => PARTS[name] === kind)
   if (only('network').length) change(`${sentence(only('network'))} gone, because the device has no Wi-Fi anymore.`)
   if (only('update').length) change(`${sentence(only('update'))} gone, because it waits for an update over Wi-Fi.`)
+  // What a config does when the network comes or goes, it does for the bridge from now on, if this page writes its section
+  const carried: Carried[] = []
+  if (!device && !isPart) {
+    for (const name of LINKS) {
+      const section = gone.find((pair) => keyOf(pair) === name)?.value
+      if (!isMap(section) || section.flow) continue
+      for (const pair of pairsOf(section)) {
+        const to = LINK_TRIGGERS[keyOf(pair)]
+        // The API says who connected, and the bridge has no such thing
+        if (!to || !pair.value || /\bclient_(info|address)\b/.test(rawOf(source, pair.value))) continue
+        const value = pair.value
+        const actions = isSeq(value) ? value : isMap(value) && value.items.length === 1 ? pairOf(value, 'then')?.value : undefined
+        if (isSeq(actions) && !actions.flow && actions.items.length && actions.items.every((item) => isMap(item) || isScalar(item))) {
+          carried.push({ pair, to, items: actions.items as Node[] })
+        } else if (isMap(value) && !value.flow && value.items.length) {
+          carried.push({ pair, to })
+        }
+      }
+    }
+    // Only lists of actions can become one list
+    for (const to of ['on_connect', 'on_disconnect']) {
+      const these = carried.filter((one) => one.to === to)
+      if (these.length > 1 && these.some((one) => !one.items)) these.forEach((one) => carried.splice(carried.indexOf(one), 1))
+    }
+  }
+  const stays = (pair: MapPair) => pair === moved || carried.some((one) => one.pair === pair)
+
   for (const pair of gone) {
     drop(pair, root as YAMLMap)
     describeSection(keyOf(pair), pair.value)
+  }
+  if (carried.length) {
+    const names = [...new Set(carried.map((one) => one.to))].map((name) => `\`${name}\``).join(' and ')
+    change(`What the device did when the network came or went, it does for the bridge now. It is under ${names} of \`${DEVICE}\`.`)
+  }
+  for (const section of gone) {
+    // The rest of the section is gone, but these stay, so the page still changes what is inside them
+    if (!isMap(section.value) || !pairsOf(section.value).some(stays)) continue
+    removedNodes.delete(section.value)
+    for (const pair of pairsOf(section.value)) if (!stays(pair) && pair.value) removedNodes.add(pair.value)
+  }
+  if (moved && isMap(api)) {
+    idsIn(moved.value).forEach((id) => removedIds.delete(id))
+    for (const pair of pairsOf(api)) if (pair !== moved) idsIn(pair.value).forEach((id) => removedIds.add(id))
   }
 
   function describeSection(name: string, value: Node | null) {
@@ -186,13 +260,19 @@ export function convert(input: string, key?: string): Result {
     const services = pairsOf(value).find((pair) => /^(actions|services)$/.test(keyOf(pair)))
     if (name === 'api' && isSeq(services?.value)) {
       const names = services.value.items.flatMap((item) => (isMap(item) ? textAt(item, 'action') || textAt(item, 'service') || [] : []))
-      lost.push({
-        text: `Home Assistant could call ${list(names)} on this device. Make a button, a number or a text with a name for that, and change the automations that use it.`,
-        link: TYPES,
-      })
+      const them = names.length > 1 ? 'them' : 'it'
+      if (services === moved) {
+        change(`Home Assistant can still call ${list(names)}. ${names.length > 1 ? 'They are' : 'It is'} under \`actions\` of \`${DEVICE}\` now.`)
+        lost.push({ text: `In Home Assistant, ${list(names)} ${names.length > 1 ? 'have new names' : 'has a new name'}. Change the automations that use ${them}.`, link: ACTIONS })
+      } else {
+        lost.push({
+          text: `Home Assistant could call ${list(names)} on this device. Put ${them} under \`actions\` of \`${DEVICE}\`, and change the automations that use ${them}. For a single value, a button, a number or a text with a name is easier.`,
+          link: ACTIONS,
+        })
+      }
     }
     if (['ota', 'safe_mode'].includes(name)) return
-    const triggers = pairsOf(value).map(keyOf).filter((key) => key.startsWith('on_'))
+    const triggers = pairsOf(value).filter((pair) => !stays(pair)).map(keyOf).filter((key) => key.startsWith('on_'))
     if (!triggers.length) return
     lost.push(
       name === 'mqtt' && triggers.some((trigger) => /message/.test(trigger))
@@ -235,6 +315,11 @@ export function convert(input: string, key?: string): Result {
 
   const left: Entity[] = []
   let clock: Entity | undefined
+  // The id that the first clock gets from the second, if it has none of its own
+  let clockId = ''
+  let clockZone = false
+  /** The ids of what is gone, with the id of what took its place */
+  const renamed = new Map<string, string>()
   for (const entity of entities) {
     const kind = kindOf(entity)
     const { platform, map } = entity
@@ -248,11 +333,29 @@ export function convert(input: string, key?: string): Result {
       // Two of them would both be the bridge's.
       entity.remove()
       change('The second clock is gone, because both would get their time from the bridge.')
+      // What used it uses the first one from now on, in the same time zone
+      const more: string[] = []
+      const id = textAt(map, 'id')
+      if (id) {
+        removedIds.delete(id)
+        const kept = textAt(clock.map, 'id') || clockId
+        if (kept) renamed.set(id, kept)
+        else {
+          more.push(`id: ${id}`)
+          clockId = id
+        }
+      }
+      const zone = pairOf(map, 'timezone')
+      if (zone && !clock.map.has('timezone') && !clockZone) {
+        more.push(blockOf(source, zone))
+        clockZone = true
+      }
+      if (more.length) insertAfter(pairOf(clock.map, 'platform')!, clock.map, more)
       if (map.has('on_time') || map.has('on_time_sync')) {
         lost.push({ text: `The clock \`${platform}\` had its own actions, and they are gone too. Put them under the first clock.` })
       }
     } else if (kind === 'state') {
-      const problem = watchState(entity)
+      const problem = followState(entity)
       if (problem) lost.push(problem)
       left.push(entity)
     } else if (kind === 'signal') {
@@ -260,18 +363,28 @@ export function convert(input: string, key?: string): Result {
       change(
         platform === 'safe_mode'
           ? 'The restart in safe mode is gone, because it waits for an update over Wi-Fi.'
-          : `\`${platform}\` is gone. The ESP-NOW page shows the signal, and if the device is there.`,
+          : platform === 'wifi_signal'
+            ? '`wifi_signal` is gone. In Home Assistant, the bridge gives each device the sensors “Signal strength”, “Packet loss” and “Last seen”.'
+            : platform === 'status'
+              ? '`status` is gone. In Home Assistant, the entities of a device are unavailable while it is away, and “Last seen” says since when.'
+              : `\`${platform}\` is gone, because the device is in no network anymore.`,
       )
     } else if (kind === 'update') {
       entity.remove()
       change(`\`${platform}\` under \`${entity.domain}\` is gone, because it needs Wi-Fi.`)
     } else if (kind === 'control') {
-      entity.remove()
-      change(`${title(map)} is gone, because it controlled Home Assistant over Wi-Fi.`)
-      lost.push({
-        text: `${title(map)} controlled \`${textAt(map, 'entity_id')}\` in Home Assistant. Use the action \`${DEVICE}.call\` for that, and \`watch\` to see its state.`,
-        link: OPTIONS,
-      })
+      if (CONTROLS[entity.domain]) {
+        const problem = controlThroughBridge(entity)
+        if (problem) lost.push(problem)
+        left.push(entity)
+      } else {
+        entity.remove()
+        change(`${title(map)} is gone, because it controlled Home Assistant over Wi-Fi.`)
+        lost.push({
+          text: `${title(map)} controlled \`${textAt(map, 'entity_id')}\` in Home Assistant. A \`switch\` with the platform \`${DEVICE}\` turns it on and off, and the action \`${DEVICE}.call\` does the rest.`,
+          link: CONTROL,
+        })
+      }
     } else if (kind === 'messages') {
       entity.remove()
       change(`${title(map)} is gone, because it needs \`mqtt\`.`)
@@ -321,62 +434,54 @@ export function convert(input: string, key?: string): Result {
     change(`The clock gets its time from the bridge, not from ${textOf(platform.value) === 'sntp' ? 'the internet' : 'Home Assistant'}.`)
   }
 
-  /** Makes a `homeassistant` sensor a template that `watch` fills. Returns why it can't. */
-  function watchState({ domain, map }: Entity): Todo | undefined {
+  /** Lets a `homeassistant` sensor get its state from the bridge. Returns why it can't. */
+  function followState({ map }: Entity): Todo | undefined {
     const entity = pairOf(map, 'entity_id')
     const attribute = pairOf(map, 'attribute')
     const wanted = textOf(entity?.value)
     const problem = (why: string) => ({
       line: undefined,
       text: `${title(map)} still reads \`${wanted || 'a state'}\` over Wi-Fi. ${why}`,
-      link: OPTIONS,
+      link: STATES,
     })
-    if (device && !deviceIsEmpty) return problem(`Your config has \`${DEVICE}\` already, so add it to \`watch\` there.`)
-    if (!entity || !(ENTITY_ID.test(wanted) || wanted.includes('$'))) return problem('Use `watch` for it.')
+    if (!entity || !(ENTITY_ID.test(wanted) || wanted.includes('$'))) {
+      return problem(`Give it the platform \`${DEVICE}\` and an \`entity_id\` such as \`light.desk\`.`)
+    }
     const detail = textOf(attribute?.value)
     if (attribute && !(/^[a-z0-9_]+$/.test(detail) || detail.includes('$'))) {
-      return problem(`\`watch\` can’t read the attribute \`${detail}\`, because its name has other characters than a-z, 0-9 and _.`)
+      return problem(`The bridge can’t read the attribute \`${detail}\`, because its name has other characters than a-z, 0-9 and _.`)
     }
-
-    const platform = pairOf(map, 'platform')!
-    replace(platform.value!, 'template')
-    const added: string[] = []
-    let id = textAt(map, 'id')
-    if (!id) {
-      id = freeId(wanted.split('.').pop()!.replace(/\W/g, '') || domain)
-      added.push(`id: ${id}`)
-    }
-    // Entities from Home Assistant are internal by default, and those of a template are not.
-    if (map.has('name') && !map.has('internal')) added.push('internal: true')
-    if (added.length) insertAfter(platform, map, added)
-
-    const comment = map.flow ? '' : commentAfter(source, entity.value!)
-    edits.push(cutPair(source, entity, map))
-    if (attribute) edits.push(cutPair(source, attribute, map))
-    const on = attribute ? 'true' : 'on'
-    const off = attribute ? 'false' : 'off'
-    const publish =
-      domain === 'sensor'
-        ? `id(${id}).publish_state(parse_number<float>(x).value_or(NAN));`
-        : domain === 'text_sensor'
-          ? `id(${id}).publish_state(x);`
-          : `if (x == "${on}" || x == "${off}") id(${id}).publish_state(x == "${on}");`
-    watches.push(
-      `    - entity_id: ${rawOf(source, entity.value!)}${comment}`,
-      ...(attribute ? [`      attribute: ${rawOf(source, attribute.value!)}`] : []),
-      '      on_value:',
-      `        - lambda: ${publish}`,
-    )
-    change('States from Home Assistant come through `watch`. The sensors for them are templates now, and the rest of the config uses them as before.')
+    replace(pairOf(map, 'platform')!.value!, DEVICE)
+    change(`States from Home Assistant come through the bridge. Their sensors have the platform \`${DEVICE}\` now, and the rest of the config uses them as before.`)
     result.asks = true
   }
 
-  function freeId(wanted: string): string {
-    // The prefix also keeps it apart from the names that ESPHome uses itself, such as `time`.
-    let id = `ha_${wanted}`
-    for (let n = 2; usedIds.has(id); n++) id = `ha_${wanted}_${n}`
-    usedIds.add(id)
-    return id
+  /** Lets a `homeassistant` switch and the like run its action through the bridge. Returns what is left to do. */
+  function controlThroughBridge({ domain, map }: Entity): Todo | undefined {
+    const wanted = textAt(map, 'entity_id')
+    const domains = CONTROLS[domain]
+    const fits = wanted.includes('$') || (ENTITY_ID.test(wanted) && domains.includes(wanted.split('.')[0]))
+    if (!fits) {
+      return {
+        line: undefined,
+        text: `${title(map)} still controls \`${wanted || 'something'}\` over Wi-Fi. With the platform \`${DEVICE}\`, a \`${domain}\` takes ${list(domains)}. For anything else, use the action \`${DEVICE}.call\`.`,
+        link: CONTROL,
+      }
+    }
+    replace(pairOf(map, 'platform')!.value!, DEVICE)
+    change(`What controlled Home Assistant over Wi-Fi does it through the bridge, with the platform \`${DEVICE}\`.`)
+    result.asks = true
+    if (domain !== 'select') return
+    // ESPHome asked Home Assistant for the options, and these say how many it kept
+    for (const name of ['max_options', 'options_buffer_size']) {
+      const pair = pairOf(map, name)
+      if (pair) edits.push(cutPair(source, pair, map))
+    }
+    return {
+      line: undefined,
+      text: `${title(map)} needs its \`options\` in the config, such as \`options: [Day, Night]\`. Use the ones that \`${wanted}\` has in Home Assistant.`,
+      link: CONTROL,
+    }
   }
 
   // Options that need `mqtt` or `web_server`
@@ -397,6 +502,19 @@ export function convert(input: string, key?: string): Result {
 
   // Actions
 
+  /** Lets what named something that is gone name what took its place: as an id, and as `id(...)` in code */
+  function rename(node: Scalar, key: string | undefined) {
+    const text = node.value as string
+    for (const [old, kept] of renamed) {
+      if (text === old && !NO_ID.test(key ?? '')) replace(node, kept)
+      const from = start(node)
+      const raw = source.slice(from, end(source, node))
+      for (const use of raw.matchAll(new RegExp(`\\bid\\(\\s*${escape(old)}\\s*\\)`, 'g'))) {
+        edits.push({ from: from + use.index, to: from + use.index + use[0].length, text: `id(${kept})` })
+      }
+    }
+  }
+
   const askBridge = (node: Node) => {
     replace(node, `${DEVICE}.connected`)
     change('Conditions that asked for the network ask if the bridge answers.')
@@ -404,6 +522,7 @@ export function convert(input: string, key?: string): Result {
   walk(root, (node, key) => {
     if (removedNodes.has(node)) return false
     if (isScalar(node) && CONNECTED.test(textOf(node)) && !/name$/.test(key ?? '')) askBridge(node)
+    if (isScalar(node) && typeof node.value === 'string') rename(node, key)
     if (!isMap(node)) return
     for (const pair of pairsOf(node)) {
       if (CONNECTED.test(keyOf(pair))) {
@@ -413,23 +532,37 @@ export function convert(input: string, key?: string): Result {
       } else if (keyOf(pair) === 'homeassistant.tag_scanned') {
         replace(pair.key, `${DEVICE}.tag_scanned`)
         change('The device tells the bridge about a scanned tag.')
-      } else if (isCall(pair) && !whyNoCall(pair.value)) {
+      } else if (isCall(pair) && !whyNoCall(pair.value, isOnlyInItem(pair, node))) {
         convertCall(pair, pair.value as YAMLMap)
+      } else if (isEvent(pair) && !whyNoEvent(pair.value)) {
+        replace(pair.key, `${DEVICE}.event`)
+        change('Events in Home Assistant go through the bridge. The automations that start from them stay as they are.')
+        if (hasTemplates(pair.value as YAMLMap)) change(TEMPLATES)
+        result.asks = true
       }
     }
   })
 
+  /** True if an action is all that its item of a list has, so that more items can follow it */
+  function isOnlyInItem(pair: MapPair, map: YAMLMap): boolean {
+    const at = start(pair.key)
+    return map.items.length === 1 && !map.flow && /^ *- +$/.test(source.slice(lineStart(source, at), at))
+  }
+
   function convertCall(pair: MapPair, call: YAMLMap) {
+    const first = edits.length
     replace(pair.key, `${DEVICE}.call`)
     const service = pairOf(call, 'service')
     if (service) replace(service.key, 'action')
     const data = pairOf(call, 'data')
     const target = isMap(data?.value) ? pairOf(data.value, 'entity_id') : undefined
+    const several = entitiesOfCall(target?.value)
     if (target && isMap(data?.value)) {
       const only = data.value.items.length === 1
-      const lines = blockOf(source, target)
+      // One of several entities takes this place later
+      const lines = several ? `entity_id: ${ONE_ENTITY}` : blockOf(source, target)
       if (call.flow || data.value.flow) {
-        const raw = `entity_id: ${rawOf(source, target.value!)}`
+        const raw = several ? lines : `entity_id: ${rawOf(source, target.value!)}`
         if (only) edits.push({ from: start(data.key), to: end(source, data.value), text: raw })
         else {
           edits.push(cutPair(source, target, data.value))
@@ -445,8 +578,59 @@ export function convert(input: string, key?: string): Result {
         }
       }
     }
+    if (several) {
+      // The item as it is now, once for each entity
+      const from = start(pair.key)
+      const to = lineEnd(source, pairEnd(source, pair))
+      const inner = edits.splice(first).map((edit) => ({ ...edit, from: edit.from - from, to: edit.to - from }))
+      const item = apply(source.slice(from, to), inner)
+      const dash = `\n${' '.repeat(dashOf(source, pair.key))}- `
+      edits.push({ from, to, text: several.map((entity) => item.replace(ONE_ENTITY, entity)).join(dash) })
+    }
     change('Actions in Home Assistant run through the bridge.')
+    if (hasTemplates(call)) change(TEMPLATES)
+    if (several) change('An action for several entities is one action for each of them now, because the bridge takes one entity at a time.')
     result.asks = true
+  }
+
+  /** The lines of the actions of `api`, as they go under the device, with all that this page changed in them */
+  function movedActions(pair: MapPair): string[] {
+    replace(pair.key, 'actions')
+    for (const item of (pair.value as YAMLSeq).items) {
+      const service = pairOf(item as YAMLMap, 'service')
+      if (service) replace(service.key, 'action')
+    }
+    return movedLines(start(pair.key), lineEnd(source, pairEnd(source, pair)), 2)
+  }
+
+  /** The lines of the triggers for the network, as they go under the device */
+  function movedTriggers(): string[] {
+    const lines: string[] = []
+    for (const to of ['on_connect', 'on_disconnect']) {
+      const these = carried.filter((one) => one.to === to)
+      if (!these.length) continue
+      if (!these[0].items) {
+        const { pair } = these[0]
+        replace(pair.key, to)
+        lines.push(...movedLines(start(pair.key), lineEnd(source, pairEnd(source, pair)), 2))
+        continue
+      }
+      lines.push(`  ${to}:`)
+      for (const item of these.flatMap((one) => one.items!)) {
+        const from = lineStart(source, start(item)) + dashOf(source, item)
+        lines.push(...movedLines(from, lineEnd(source, end(source, item)), 4))
+      }
+    }
+    return lines
+  }
+
+  /** A part of the config at another place, with all that this page changed in it */
+  function movedLines(from: number, to: number, column: number): string[] {
+    const inner = edits
+      .filter((edit) => from <= edit.from && edit.to <= to)
+      .map((edit) => ({ ...edit, from: edit.from - from, to: edit.to - from }))
+    const text = shift(apply(source.slice(from, to), inner), column - columnOf(source, from))
+    return text.split('\n').map((line, index) => (index ? line : ' '.repeat(column) + line))
   }
 
   function replace(node: Node, text: string) {
@@ -485,15 +669,11 @@ export function convert(input: string, key?: string): Result {
     }
     result.changes.unshift(`\`${DEVICE}\` is new. It connects the device to the bridge.`)
   }
-  const watch = watches.length ? ['  watch:', ...watches] : []
-  if (device && watch.length) {
-    const at = lineEnd(source, device.value ? end(source, device.value) : end(source, device.key))
-    edits.push({ from: at, to: at, text: `\n${watch.join('\n')}` })
-  } else if (!device && (!isPart || watch.length)) {
+  if (!device && !isPart) {
     // An ESP8266 can't go back to its old firmware, so its owner has to decide that
     const updates = key && !isPart && find('esp32') ? ['  updates:', `    public_key: "${key}"`] : []
     if (updates.length) change('`updates` is new. With the key of your Home Assistant, new versions come over ESP-NOW and need no cable.')
-    block.push(`${DEVICE}:`, ...updates, ...watch, '')
+    block.push(`${DEVICE}:`, ...updates, ...(moved ? movedActions(moved) : []), ...movedTriggers(), '')
   }
   if (packages.length) {
     const own = top.filter((pair) => !PARTS[keyOf(pair)] || removes(pair.value)).map(keyOf)
@@ -526,6 +706,14 @@ export function convert(input: string, key?: string): Result {
       { text: 'Change the config', page: 'esphome#change' },
     )
   }
+  const count = isMap(after.doc.contents) ? entityCount(after.doc.contents) : 0
+  if (count > MAX_ENTITIES) {
+    lost.push({
+      text: `This config has ${count} entities for Home Assistant, and a device can have ${MAX_ENTITIES}. Give \`internal: true\` to ${count - MAX_ENTITIES} that you don’t need there. A device that needs all of them has to stay on Wi-Fi.`,
+      link: OPTIONS,
+    })
+  }
+  if (isMap(after.doc.contents)) lost.push(...codeTodo(after.doc.contents, after.lineOf))
   result.todos = [
     ...lost,
     ...packageTodos(after.doc.contents, after.lineOf),
@@ -535,6 +723,41 @@ export function convert(input: string, key?: string): Result {
     result.todos.push({ text: 'This is only a part of a config. Change the file that includes it too. If a device on Wi-Fi also uses this part, work on a copy of it.' })
   }
   return result
+}
+
+/** The to-do for a device that opens a door or belongs to an alarm: on Wi-Fi the password kept strangers out, here a pairing code does */
+function codeTodo(root: YAMLMap, lineOf: (at: number) => number): Todo[] {
+  const device = pairOf(root, DEVICE)?.value
+  if (isMap(device) && device.has('pairing_code')) return []
+  const shown = (pair: MapPair | undefined) =>
+    (isSeq(pair?.value) ? pair.value.items : [pair?.value]).filter(
+      (item): item is YAMLMap => isMap(item) && !!textAt(item, 'name') && textAt(item, 'internal') !== 'true',
+    )
+  const door = shown(pairOf(root, 'lock'))[0] ?? shown(pairOf(root, 'cover')).find((cover) => DOORS.test(textAt(cover, 'device_class')))
+  const alarm = shown(pairOf(root, 'alarm_control_panel'))[0]
+  const entity = door ?? alarm
+  if (!entity) return []
+  const what = door ? 'can open a door' : 'belongs to an alarm'
+  return [
+    {
+      line: lineOf(start(entity)),
+      text: `This device ${what}. On Wi-Fi, the password kept strangers out. Here, give it a \`pairing_code\`, so that only a bridge with the same code can pair with it.`,
+      link: CODE,
+    },
+  ]
+}
+
+/** How many entities Home Assistant gets: all that have a name and are not internal, as the device counts them */
+function entityCount(root: YAMLMap): number {
+  let count = 0
+  for (const pair of pairsOf(root)) {
+    if (!ENTITIES.includes(keyOf(pair))) continue
+    walk(pair.value as Node, (node, key) => {
+      if (key && /^(on_.*|then|filters|effects|lambda|.*_action)$/.test(key)) return false
+      if (isMap(node) && textAt(node, 'name') && textAt(node, 'internal') !== 'true') count++
+    })
+  }
+  return count
 }
 
 /** The to-dos for files that this page can't see */
@@ -585,6 +808,7 @@ function leftovers(source: string, root: Node, lineOf: (at: number) => number, r
     if (isMap(node)) {
       for (const pair of pairsOf(node)) {
         if (isCall(pair)) add(pair.key, `\`${keyOf(pair)}\`: ${whyNoCall(pair.value)}`, OPTIONS)
+        else if (isEvent(pair)) add(pair.key, `\`${keyOf(pair)}\`: ${whyNoEvent(pair.value)}`, EVENTS)
         else action(pair.key, keyOf(pair))
       }
     }
@@ -604,27 +828,66 @@ function leftovers(source: string, root: Node, lineOf: (at: number) => number, r
     }
     for (const id of ids) {
       const inCode = new RegExp(`\\bid\\(\\s*${escape(id)}\\s*\\)`).exec(text)?.[0]
-      const asId = text === id && !/^(name|friendly_name|comment|platform|icon|entity_id|text|format)$/.test(key ?? '')
+      const asId = text === id && !NO_ID.test(key ?? '')
       if (inCode || asId) add(node, `This still uses \`${id}\`, which is gone. Remove this part, or give it another value.`, undefined, inCode)
     }
   })
   return todos
 }
 
+/** Keys with a text of their own, which is no id even if it reads like one */
+const NO_ID = /^(name|friendly_name|comment|platform|icon|entity_id|text|format)$/
+
+const ACTION_NAME = /^(?!e2m_)[a-z0-9_]{1,32}$/
+const VALUE_NAME = /^[A-Za-z0-9_]+$/
+const VALUE_TYPES = ['bool', 'int', 'float', 'string']
+const MAX_VALUES = 16
+
+/** If the actions of `api` can go under the device as they are: names and types that it takes, and nothing that answers */
+function canMove(actions: Node | null): boolean {
+  if (!isSeq(actions) || actions.flow || !actions.items.length) return false
+  const names = new Set<string>()
+  return actions.items.every((item) => {
+    if (!isMap(item) || !pairsOf(item).every((pair) => /^(action|service|variables|then)$/.test(keyOf(pair)))) return false
+    const name = textAt(item, 'action') || textAt(item, 'service')
+    if (!ACTION_NAME.test(name) || names.has(name) || !item.has('then')) return false
+    names.add(name)
+    const variables = pairOf(item, 'variables')?.value
+    if (isEmpty(variables)) return true
+    return (
+      isMap(variables) &&
+      variables.items.length <= MAX_VALUES &&
+      pairsOf(variables).every((pair) => VALUE_NAME.test(keyOf(pair)) && VALUE_TYPES.includes(textOf(pair.value)))
+    )
+  })
+}
+
 const isCall = (pair: MapPair) => /^homeassistant\.(action|service)$/.test(keyOf(pair))
 
+/** Stands for one of the entities of an action, until the action is written once for each */
+const ONE_ENTITY = '\u0000entity\u0000'
+
+/** The entities of an action that names several, as `light.a, light.b` or as a list */
+function entitiesOfCall(node: Node | null | undefined): string[] | undefined {
+  const names = isSeq(node)
+    ? node.items.map((item) => (isScalar(item) ? textOf(item) : ''))
+    : isScalar(node) && !tagOf(node) && /,/.test(textOf(node))
+      ? textOf(node).split(',').map((name) => name.trim())
+      : []
+  return names.length > 1 && names.every((name) => ENTITY_ID.test(name)) ? names : undefined
+}
+
 /** Says why an action in Home Assistant can't run through the bridge as it is. */
-function whyNoCall(call: Node | null): string | undefined {
+function whyNoCall(call: Node | null, canRepeat = false): string | undefined {
   const by = `Use \`${DEVICE}.call\`.`
   if (!isMap(call)) return by
   const keys = pairsOf(call).map(keyOf)
-  if (keys.some((key) => /^(data_template|variables)$/.test(key))) {
-    return `The bridge passes on no templates. ${by} Use a lambda for the value, or a script in Home Assistant with the template in it.`
-  }
   if (keys.some((key) => /^(capture_response|response_template|on_success|on_error)$/.test(key))) {
     return `The device gets no answer from an action. ${by} Use \`watch\` to see what happened.`
   }
-  if (keys.some((key) => !/^(action|service|data)$/.test(key))) return by
+  if (keys.some((key) => !/^(action|service|data|data_template|variables)$/.test(key))) return by
+  const templates = whyNoTemplates(call, by, 'a script in Home Assistant with the template in it')
+  if (templates) return templates
   const action = pairOf(call, 'action') ?? pairOf(call, 'service')
   if (!isDotted(action?.value)) return by
   const data = pairOf(call, 'data')
@@ -633,7 +896,53 @@ function whyNoCall(call: Node | null): string | undefined {
   const names = pairsOf(data.value).map(keyOf)
   if (names.some((name) => TARGETS.includes(name))) return `The bridge takes one entity, and no areas, labels or devices. ${by}`
   const entity = pairOf(data.value, 'entity_id')
-  if (entity && !isDotted(entity.value)) return `The bridge takes one entity at a time. ${by} Do it once for each entity.`
+  if (entity && !isDotted(entity.value) && !(canRepeat && entitiesOfCall(entity.value))) {
+    return `The bridge takes one entity at a time. ${by} Do it once for each entity.`
+  }
+}
+
+/** What a template can’t use through the bridge, because it reads from Home Assistant */
+const READS_STATES = /\b(states|state_attr|is_state|is_state_attr|has_value|expand)\b/
+
+const hasTemplates = (action: YAMLMap) => isMap(pairOf(action, 'data_template')?.value)
+
+/** Says why the templates of an action or an event can’t stay as they are. Home Assistant still fills them in. */
+function whyNoTemplates(action: YAMLMap, by: string, other: string): string | undefined {
+  const templates = pairOf(action, 'data_template')
+  const variables = pairOf(action, 'variables')
+  if (variables && !isEmpty(variables.value) && !isMap(variables.value)) return by
+  if (!templates || isEmpty(templates.value)) return
+  if (!isMap(templates.value)) return by
+  const pairs = pairsOf(templates.value)
+  if (pairs.some((pair) => !isScalar(pair.value))) return by
+  if (pairs.some((pair) => TARGETS.includes(keyOf(pair)) || keyOf(pair) === 'entity_id')) {
+    return `Through the bridge, a template can’t say what the action is for. ${by} Give \`entity_id\` a value or a lambda.`
+  }
+  if (pairs.some((pair) => tagOf(pair.value) !== '!lambda' && READS_STATES.test(textOf(pair.value as Scalar)))) {
+    return `Through the bridge, a template can use the variables, but it can’t read states of Home Assistant. ${by} Read the state on the device with \`platform: espnow2mqtt_device\`, or ${other}.`
+  }
+}
+
+const isEvent = (pair: MapPair) => keyOf(pair) === 'homeassistant.event'
+const EVENT_NAME = /^esphome\.[a-z0-9_]+$/
+
+/** Says why an event can't go through the bridge as it is. */
+function whyNoEvent(event: Node | null): string | undefined {
+  const by = `Use \`${DEVICE}.event\`.`
+  if (!isMap(event)) return by
+  const keys = pairsOf(event).map(keyOf)
+  if (keys.some((key) => !/^(event|data|data_template|variables)$/.test(key))) return by
+  const templates = whyNoTemplates(event, by, 'let the automation in Home Assistant work it out')
+  if (templates) return templates
+  const name = pairOf(event, 'event')?.value
+  if (!isScalar(name)) return by
+  // A lambda or a substitution has its name only later
+  const known = tagOf(name) !== '!lambda' && !/\$/.test(textOf(name))
+  if (known && !EVENT_NAME.test(textOf(name))) {
+    return `Through the bridge, the name of an event has only small letters, digits and \`_\` after \`esphome.\`. ${by} Give it such a name, and change the automations that start from it.`
+  }
+  const data = pairOf(event, 'data')
+  if (data && !isEmpty(data.value) && !isMap(data.value)) return by
 }
 
 /** True for `light.desk`, a lambda or something with a substitution */
@@ -720,11 +1029,6 @@ const columnOf = (source: string, at: number) => at - lineStart(source, at)
 const dashOf = (source: string, item: Node) => source.lastIndexOf('-', start(item) - 1) - lineStart(source, start(item))
 
 const rawOf = (source: string, node: Node) => source.slice(...rangeOf(source, node))
-
-function commentAfter(source: string, node: Node): string {
-  const to = end(source, node)
-  return /^\s+#.*/.exec(source.slice(to, lineEnd(source, to)))?.[0] ?? ''
-}
 
 const pairEnd = (source: string, pair: MapPair) => end(source, isEmpty(pair.value) ? pair.key : pair.value!)
 

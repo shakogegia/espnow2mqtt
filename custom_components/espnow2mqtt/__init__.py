@@ -1,8 +1,8 @@
 """The ESP-NOW page for an espnow2mqtt bridge.
 
 The bridge's devices and entities come from Home Assistant's MQTT integration. This
-integration listens to the same messages and shows them on one page. It adds only two entities,
-for the updates of a bridge on a USB cable, which has no other way to get them.
+integration listens to the same messages and shows them on one page. It adds only the entities
+that MQTT can't have: two for the updates of a bridge on a USB cable, and the radios of devices.
 """
 
 from homeassistant.components import mqtt
@@ -17,7 +17,9 @@ from homeassistant.helpers.typing import ConfigType
 from . import panel, websocket
 from .approvals import async_forget_who_reads, stored_decisions, stored_keys
 from .const import DOMAIN, SIGNAL_CHANGED
-from .hub import Hub, stored_activity, stored_contacts, stored_paused_links
+from .direct_control import stored_paused_links
+from .hub import Hub, stored_activity, stored_contacts
+from .radios import RADIO_FREQUENCY
 from .upload import FirmwareUploadView
 from .visit import async_add_links
 
@@ -54,7 +56,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
 
 async def async_unload_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
     """Remove the page."""
-    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+    radio = [RADIO_FREQUENCY] if entry.runtime_data.radios.has_platform else []
+    if not await hass.config_entries.async_unload_platforms(entry, [*PLATFORMS, *radio]):
         return False
     await entry.runtime_data.async_save()
     panel.async_remove(hass)

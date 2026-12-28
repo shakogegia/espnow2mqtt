@@ -4,8 +4,8 @@ import asyncio
 import base64
 from types import SimpleNamespace
 
-import pytest
 from homeassistant.config_entries import ConfigFlow
+import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     MockModule,
@@ -21,11 +21,6 @@ from custom_components.espnow2mqtt.const import DOMAIN
 
 MAC = "b1:02:03:04:05:06"
 OLD_KEY = base64.b64encode(bytes(range(32))).decode()
-
-
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
 
 
 @pytest.fixture(autouse=True)
@@ -190,6 +185,22 @@ async def test_what_the_bridge_says(hass, entry):
     assert bridge.keys[0] not in str(data)
     file = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
     assert bridge.keys[0] not in str(file)
+
+
+async def test_a_bridge_with_its_own_yaml(hass, entry):
+    """Another project can have an action with that name, so it has to be a bridge on MQTT."""
+    bridge, other = Bridge(project=""), Bridge(project="", mac="b1:02:03:04:05:07")
+    await bridge.add(hass)
+    await other.add(hass)
+    assert bridge.keys == other.keys == []
+    async_fire_mqtt_message(
+        hass,
+        "homeassistant/device/espnow2mqtt_bridge_b10203040506/config",
+        '{"components": {"a": {"availability_topic": "espnow2mqtt/bridge/availability"}}}',
+    )
+    await settle(hass)
+    assert bridge.keys == [entry.data["backup_key"]]
+    assert other.keys == []
 
 
 async def test_only_for_administrators(hass, entry, hass_ws_client, hass_read_only_access_token):

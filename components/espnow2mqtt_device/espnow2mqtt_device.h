@@ -4,9 +4,11 @@
 
 #if defined(USE_ESP32) || defined(USE_ESP8266) || defined(USE_HOST)
 
+#include <array>
 #include <functional>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -16,6 +18,7 @@
 #include "esphome/core/entity_base.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/preferences.h"
+#include "espnow2mqtt/action.h"
 #include "espnow2mqtt/esp_device.h"
 
 #ifdef USE_ALARM_CONTROL_PANEL
@@ -84,6 +87,9 @@
 #ifdef USE_WATER_HEATER
 #include "esphome/components/water_heater/water_heater.h"
 #endif
+#ifdef USE_RADIO_FREQUENCY
+#include "esphome/components/radio_frequency/radio_frequency.h"
+#endif
 
 #ifdef USE_ESPNOW2MQTT_INFRARED
 #include "esphome/components/remote_base/remote_base.h"
@@ -93,6 +99,13 @@
 #endif
 
 namespace esphome::espnow2mqtt_device {
+
+/// Something that follows a state of Home Assistant, such as a sensor of the platform espnow2mqtt_device
+class StateListener {
+ public:
+  /// Nothing if Home Assistant has no such state, or doesn't share it
+  virtual void on_state(const std::optional<std::string> &state) = 0;
+};
 
 /// ESPHome has no sirens. The actions of this one say how it makes its noise.
 class Siren final : public Component {
@@ -231,6 +244,59 @@ class Infrared final : public remote_base::RemoteReceiverListener {
 };
 #endif
 
+/// Something that Home Assistant runs on the device with values, as an action of ESPHome's API
+class ActionEntity {
+ public:
+  /// Each value with its type, as the description of the device names them
+  virtual std::vector<std::string> variables() const = 0;
+  /// False if a value is missing or of another type than the YAML says
+  virtual bool run(const e2m::ActionValues &values) = 0;
+
+ protected:
+  static constexpr const char *type_of_(bool * /*unused*/) { return "bool"; }
+  static constexpr const char *type_of_(int32_t * /*unused*/) { return "int"; }
+  static constexpr const char *type_of_(float * /*unused*/) { return "float"; }
+  static constexpr const char *type_of_(std::string * /*unused*/) { return "string"; }
+  static void read_(const e2m::ActionValues &values, const char *name, std::optional<bool> &to) {
+    to = values.flag(name);
+  }
+  static void read_(const e2m::ActionValues &values, const char *name, std::optional<int32_t> &to) {
+    to = values.whole_number(name);
+  }
+  static void read_(const e2m::ActionValues &values, const char *name, std::optional<float> &to) {
+    if (const std::optional<double> number = values.number(name))
+      to = static_cast<float>(*number);
+  }
+  static void read_(const e2m::ActionValues &values, const char *name, std::optional<std::string> &to) {
+    to = values.text(name);
+  }
+};
+
+template<typename... Ts> class ActionTrigger final : public ActionEntity, public Trigger<Ts...> {
+ public:
+  explicit ActionTrigger(std::array<const char *, sizeof...(Ts)> names) : names_(names) {}
+
+  std::vector<std::string> variables() const override {
+    return this->variables_(std::index_sequence_for<Ts...>{});
+  }
+  bool run(const e2m::ActionValues &values) override { return this->run_(values, std::index_sequence_for<Ts...>{}); }
+
+ protected:
+  template<size_t... I> std::vector<std::string> variables_(std::index_sequence<I...> /*unused*/) const {
+    return {(std::string(this->names_[I]) + ":" + ActionEntity::type_of_(static_cast<Ts *>(nullptr)))...};
+  }
+  template<size_t... I> bool run_(const e2m::ActionValues &values, std::index_sequence<I...> /*unused*/) {
+    std::tuple<std::optional<Ts>...> found;
+    (ActionEntity::read_(values, this->names_[I], std::get<I>(found)), ...);
+    if (!(std::get<I>(found).has_value() && ...))
+      return false;
+    this->trigger(*std::get<I>(found)...);
+    return true;
+  }
+
+  std::array<const char *, sizeof...(Ts)> names_;
+};
+
 /// Gets the messages that Home Assistant sends to people
 class Notifier final {
  public:
@@ -268,8 +334,18 @@ class Espnow2MqttDevice final : public Component {
   Espnow2MqttDevice();
 #endif
   void set_pairing_code(const char *pairing_code) { this->pairing_code_ = pairing_code; }
+  void set_area(const char *area) { this->area_ = area; }
   void set_expire_after(uint16_t seconds) { this->expire_after_s_ = seconds; }
   void set_relay(bool relay) { this->relay_ = relay; }
+  /// Sends in Espressif's Long Range mode if the bridge hears that
+  void set_long_range(bool long_range) { this->long_range_ = long_range; }
+  /// Lets Home Assistant flash the lights. Older bridges refuse the device then
+  void set_flash_lights(bool flash_lights) { this->flash_lights_ = flash_lights; }
+#ifdef USE_ESPNOW2MQTT_LOG
+  /// Call it before any setup(), so that Home Assistant also gets what goes wrong there. With
+  /// live_log, the device has a switch that sends every line while it is on
+  void listen_to_log(bool send_warnings, bool live_log);
+#endif
 #ifdef USE_SWITCH
   /// The device is a relay only while it is on. A change restarts the device
   void set_relay_switch(switch_::Switch *relay_switch) { this->relay_switch_ = relay_switch; }
@@ -352,6 +428,9 @@ class Espnow2MqttDevice final : public Component {
 #ifdef USE_ESPNOW2MQTT_INFRARED
   void add(const char *key, Infrared *infrared);
 #endif
+#ifdef USE_RADIO_FREQUENCY
+  void add(const char *key, radio_frequency::RadioFrequency *radio);
+#endif
 #ifdef USE_ALARM_CONTROL_PANEL
   void add(const char *key, alarm_control_panel::AlarmControlPanel *alarm);
 #endif
@@ -361,10 +440,12 @@ class Espnow2MqttDevice final : public Component {
   /// The entity of the last add() stays out of Home Assistant until it has had a value
   void make_optional() { this->entries_.back().is_optional = true; }
   void add(const char *key, Notifier *notifier);
+  void add(const char *key, ActionEntity *action);
   void add(const char *key, Presence *presence);
   void add(const char *key, Robot *robot);
   void add(const char *key, Siren *siren);
   void add_watch(const char *path, Trigger<std::string> *on_value);
+  void add_watch(const char *path, StateListener *listener);
   void set_on_connect(Trigger<> *trigger) { this->on_connect_ = trigger; }
   void set_on_disconnect(Trigger<> *trigger) { this->on_disconnect_ = trigger; }
 #ifdef USE_ESPNOW2MQTT_TIME
@@ -411,7 +492,8 @@ class Espnow2MqttDevice final : public Component {
   };
   struct Watch {
     const char *path;
-    Trigger<std::string> *on_value;
+    Trigger<std::string> *on_value;  // of an automation, or
+    StateListener *listener;         // an entity
   };
 
   template<typename E> void add_stateful_(const char *key, E *entity, Entry entry);
@@ -444,9 +526,12 @@ class Espnow2MqttDevice final : public Component {
 #endif
 
   const char *pairing_code_{""};
+  const char *area_{""};
   uint16_t expire_after_s_{0};
   const e2m::Updates *updates_{nullptr};
   bool relay_{false};
+  bool long_range_{false};
+  bool flash_lights_{false};
 #ifdef USE_SWITCH
   void follow_switches_();
   /// A switch that says what the device is from its start on, and its state at the start
@@ -488,6 +573,13 @@ class Espnow2MqttDevice final : public Component {
   BridgeTime *time_{nullptr};
 #endif
   std::vector<e2m::Call> early_calls_;  // from automations that ran before setup()
+  bool says_packets_ = false;  // a line about packets or the bridge, which is no reason for a packet
+#ifdef USE_ESPNOW2MQTT_LOG
+  void on_log_(uint8_t level, const char *line, size_t size);
+  std::vector<e2m::LogLine> early_lines_;  // the same, of the log
+  bool send_warnings_ = false;
+  bool live_log_ = false;
+#endif
   std::optional<e2m::DeviceDriver> device_;
   HighFrequencyLoopRequester high_freq_;
   /// An event, a tag or a call waits, which must not wait for the readings
@@ -519,21 +611,44 @@ template<typename... Ts> class CallAction : public Action<Ts...>, public Parente
     this->data_.push_back([key, json](JsonObject root, const Ts &...x) { root[key] = serialized(json); });
   }
 
+  /// A value that Home Assistant fills in, such as "It is {{ humidity }} %", as data_template on Wi-Fi
+  template<typename V> void add_template(const char *key, V text) {
+    TemplatableValue<std::string, Ts...> value = text;
+    this->templates_.push_back([key, value](JsonObject root, const Ts &...x) { root[key] = value.value(x...); });
+  }
+  /// What a template can use by its name
+  template<typename F> void add_variable(const char *key, F value) {
+    this->variables_.push_back([key, value](JsonObject root, const Ts &...x) { root[key] = value(x...); });
+  }
+
   void play(const Ts &...x) override {
     e2m::Call call;
     call.action = this->action_.value(x...);
     call.entity_id = this->entity_id_.value(x...);
-    if (!this->data_.empty()) {
+    if (!this->data_.empty() || !this->templates_.empty()) {
       call.data = json::build_json([&](JsonObject root) {
         for (const auto &add : this->data_)
           add(root, x...);
+        if (this->templates_.empty())
+          return;
+        // The templates and then their variables, which docs/protocol.md describes
+        JsonArray both = root["data_template"].to<JsonArray>();
+        JsonObject templates = both.add<JsonObject>();
+        for (const auto &add : this->templates_)
+          add(templates, x...);
+        JsonObject variables = both.add<JsonObject>();
+        for (const auto &add : this->variables_)
+          add(variables, x...);
       });
     }
     this->parent_->call(std::move(call));
   }
 
  protected:
-  std::vector<std::function<void(JsonObject, const Ts &...)>> data_;
+  using Part = std::function<void(JsonObject, const Ts &...)>;
+  std::vector<Part> data_;
+  std::vector<Part> templates_;
+  std::vector<Part> variables_;
 };
 
 template<typename... Ts> class ConnectedCondition : public Condition<Ts...>, public Parented<Espnow2MqttDevice> {

@@ -115,6 +115,13 @@ const std::string kLibraryEntities =
     R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_last_seen",)" kBridgeThere
     R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
     R"("value_template":"{{ now().isoformat() }}","device_class":"timestamp",)"
+    R"("entity_category":"diagnostic"},)"
+    R"("e2m_start":{"platform":"event","name":"Start",)"
+    R"("unique_id":"espnow2mqtt_246f28a1b2c3_e2m_start",)" kBridgeThere
+    R"("state_topic":"espnow2mqtt/246f28a1b2c3/diagnostics",)"
+    R"("value_template":"{% if value_json.start is defined %})"
+    R"({{ {'event_type': value_json.start} | tojson }}{% endif %}",)"
+    R"("event_types":["power","reset","restart","crash","watchdog","brownout","other"],)"
     R"("entity_category":"diagnostic"})";
 
 }  // namespace
@@ -123,7 +130,7 @@ TEST(discovery_payload_maps_every_kind) {
   std::string expected =
       R"({"device":{"identifiers":["espnow2mqtt_246f28a1b2c3"],"name":"Hall node","model":"HN-1",)"
       R"("sw_version":"1.2.0","via_device":"espnow2mqtt_bridge_3485180d0e0f"},)"
-      R"("origin":{"name":"espnow2mqtt","sw_version":"0.32.0"},)"
+      R"("origin":{"name":"espnow2mqtt","sw_version":"0.44.0"},)"
       R"("availability":[{"topic":"espnow2mqtt/bridge/availability"},{"topic":)"
       R"("espnow2mqtt/246f28a1b2c3/reachable","value_template":)"
       R"("{{ 'offline' if value == 'offline' else 'online' }}"}],"availability_mode":"all",)"
@@ -166,6 +173,43 @@ TEST(discovery_payload_maps_every_kind) {
       R"("device_class":"identify","entity_category":"config"},)" +
       kLibraryEntities + "}}";
   CHECK_EQ(discovery_payload(kDevice, kBridge, every_kind()), expected);
+}
+
+TEST(discovery_payload_suggests_the_area_of_the_device) {
+  Description d;
+  d.name = "Lamp";
+  d.entities.push_back(make_entity(1, EntityKind::Sensor, "it", "It"));
+  const auto device = [&] {
+    const std::string all = discovery_payload(kDevice, kBridge, d);
+    const size_t start = all.find("\"via_device\"");
+    return all.substr(start, all.find('}', start) - start);
+  };
+  CHECK(device().find("suggested_area") == std::string::npos);
+  d.area = "Living \"room\"";
+  CHECK(device().find(R"(,"suggested_area":"Living \"room\"")") != std::string::npos);
+}
+
+TEST(discovery_payload_passes_hints_on) {
+  const auto with = [](EntityKind kind, uint8_t hints) {
+    Description d;
+    Entity e = make_entity(1, kind, "it", "It");
+    e.hints = hints;
+    if (kind == EntityKind::Number) e.range = Range{0, 10, 1};
+    d.entities.push_back(e);
+    const std::string all = discovery_payload(kDevice, kBridge, d);
+    const size_t start = all.find("/set/it");
+    return all.substr(start, all.find('}', start) - start);
+  };
+  CHECK_EQ(with(EntityKind::Text, kHintPassword | kHintDisabled),
+           std::string(R"(/set/it","min":0,"max":63,"enabled_by_default":false,"mode":"password")"));
+  CHECK_EQ(with(EntityKind::Number, kHintBox),
+           std::string(R"(/set/it","min":0,"max":10,"step":1,"mode":"box")"));
+  CHECK_EQ(with(EntityKind::Number, kHintSlider),
+           std::string(R"(/set/it","min":0,"max":10,"step":1,"mode":"slider")"));
+  CHECK_EQ(with(EntityKind::Switch, kHintAssumed),
+           std::string(R"(/set/it","optimistic":true)"));
+  // What doesn't fit, and what a later version adds
+  CHECK_EQ(with(EntityKind::Switch, kHintPassword | kHintBox | 0xE0), std::string(R"(/set/it")"));
 }
 
 TEST(home_assistant_takes_a_sensor_with_the_wrong_unit) {
@@ -361,8 +405,8 @@ TEST(bridge_discovery_lists_the_bridge_entities) {
            std::string(
                R"({"device":{"identifiers":["espnow2mqtt_bridge_3485180d0e0f"],)"
                R"("connections":[["mac","34:85:18:0d:0e:0f"]],)"
-               R"("name":"ESP-NOW Bridge","model":"espnow2mqtt","sw_version":"0.32.0"},)"
-               R"("origin":{"name":"espnow2mqtt","sw_version":"0.32.0"},)"
+               R"("name":"ESP-NOW Bridge","model":"espnow2mqtt","sw_version":"0.44.0"},)"
+               R"("origin":{"name":"espnow2mqtt","sw_version":"0.44.0"},)"
                R"("components":{"connectivity":{"platform":"binary_sensor",)"
                R"("name":"Connection",)"
                R"("unique_id":"espnow2mqtt_bridge_3485180d0e0f_connectivity",)"
@@ -460,6 +504,15 @@ TEST(diagnostics_message_has_signal_and_loss) {
                        R"("relays":2,"first_relay":"010203040506","first_relay_rssi":-61})"));
   CHECK_EQ(diagnostics_message(kDevice, -57, 3, {}, false, {420, 600}).payload,
            std::string(R"({"rssi":-57,"loss":3,"route":"Bridge","awake_ms":420,"wakes_every_s":600})"));
+  CHECK_EQ(diagnostics_message(kDevice, -57, 3, {}, true, {}, StartReason::Watchdog).payload,
+           std::string(R"({"rssi":-57,"loss":3,"route":"Bridge","awake":true,"start":"watchdog"})"));
+  // Each of them is an event type of the entity "Start"
+  for (uint8_t reason = 1; reason <= 7; ++reason) {
+    const std::string name = start_name(StartReason{reason});
+    CHECK(discovery_payload(kDevice, kBridge, every_kind()).find("\"" + name + "\"") !=
+          std::string::npos);
+  }
+  CHECK(start_name(StartReason::None) == nullptr);
 }
 
 TEST(command_topics_cover_the_controls_and_forget) {

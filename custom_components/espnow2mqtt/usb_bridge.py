@@ -8,6 +8,7 @@ import asyncio
 from collections.abc import Callable
 from contextlib import suppress
 import logging
+import os
 import re
 import secrets
 import struct
@@ -29,7 +30,9 @@ BAUD_RATE = 115200
 TICK = 0.25  # seconds
 ASK_EVERY = 1.0  # seconds
 RETRY_AFTER = 2.0  # seconds
-CLOSE_TIMEOUT = 2.0  # seconds
+LOOK_EVERY = 10.0  # seconds, for the bridge on other ports
+CLOSE_TIMEOUT = 2.0  # seconds, for all of it
+WRITE_TIMEOUT = 1.0  # seconds, for the last bytes if nothing reads them
 ANSWER_TIMEOUT = 30.0  # seconds. The LED blinks before the bridge answers.
 # A board that has just got power needs a few seconds before it answers
 NO_ANSWER_AFTER = 10.0
@@ -82,6 +85,7 @@ async def async_open_port(
             rts_on_open=serialx.PinState.HIGH,
             dtr_on_close=serialx.PinState.UNDEFINED,
             rts_on_close=serialx.PinState.UNDEFINED,
+            close_timeout=WRITE_TIMEOUT,
         )
     except (serialx.SerialException, ValueError, TimeoutError) as err:
         raise OSError(str(err)) from err
@@ -94,6 +98,30 @@ def _serialx() -> Any:
     return serialx
 
 
+def _device_number(port: str) -> int | None:
+    try:
+        return os.stat(port).st_rdev
+    except OSError:
+        return None  # a container doesn't have all ports that it lists
+
+
+def _find_port(mac: str, port: str) -> str:
+    """Return where a board is now, or the same port again if it isn't on another one.
+
+    A chip with USB built in has its MAC address as the serial number. Nothing tells which board is
+    behind a serial chip.
+    """
+    ports = {
+        number: info.device
+        for info in _serialx().list_serial_ports()
+        if (info.serial_number or "").replace(":", "").lower() == mac
+        and (number := _device_number(info.device)) is not None
+    }
+    if _device_number(port) in ports:
+        return port
+    return next(iter(ports.values()), port)
+
+
 class UsbBridge(asyncio.Protocol):
     """Keeps the connection to one bridge until async_stop."""
 
@@ -104,22 +132,29 @@ class UsbBridge(asyncio.Protocol):
         changed: Callable[[], None],
         found: Callable[[], None] = lambda: None,
         *,
+        mac: str = "",
+        moved: Callable[[str], None] = lambda _: None,
         with_broker: bool = True,
     ) -> None:
         """Call "found" when the bridge answers, also after each restart of it.
 
-        Without a broker, this only finds out what is on the port.
+        With its MAC address, this also looks on other ports, and calls "moved" with the one where
+        it answers. Without a broker, this only finds out what is on the port.
         """
         self._hass = hass
         self.port = port
         self._changed = changed
         self._found = found
+        self._moved = moved
         self._with_broker = with_broker
         self.state = CONNECTING
         self.detail = ""  # why, in the words of the computer
         self.info: dict[str, Any] = {}
         self.channels: list[Load] = []  # how busy they were when the bridge listened
 
+        self._known_mac = mac
+        self._open_port = port  # which is another one while this looks for the bridge
+        self._looked_at = 0.0
         self._transport: asyncio.Transport | None = None
         self._link = UsbLink(1)
         self._lost: asyncio.Future[None] | None = None  # until the port has to be opened again
@@ -188,20 +223,40 @@ class UsbBridge(asyncio.Protocol):
         while True:
             self._lost = self._hass.loop.create_future()
             try:
-                self._transport = await async_open_port(self._hass, self.port, self)
+                self._transport = await async_open_port(self._hass, self._open_port, self)
             except OSError as err:
                 self._set_state(NO_PORT, str(err))
+                await self._async_look_elsewhere()
                 await asyncio.sleep(RETRY_AFTER)
                 continue
-            _LOGGER.debug("Opened %s", self.port)
+            _LOGGER.debug("Opened %s", self._open_port)
             self._new_link()
             try:
                 while not self._lost.done():
                     self._tick(self._hass.loop.time())
+                    if self.state == NO_ANSWER and await self._async_look_elsewhere():
+                        break
                     await asyncio.wait([self._lost], timeout=TICK)
             finally:
                 await self._async_close()
             await asyncio.sleep(RETRY_AFTER)
+
+    async def _async_look_elsewhere(self) -> bool:
+        """Choose the port to open next. Returns if it is another one.
+
+        The next time, it is the port of the user again: a board can have two, and answer on one.
+        """
+        now = self._hass.loop.time()
+        if not self._known_mac or now - self._looked_at < LOOK_EVERY:
+            return False
+        self._looked_at = now
+        before = self._open_port
+        self._open_port = (
+            await self._hass.async_add_executor_job(_find_port, self._known_mac, self.port)
+            if before == self.port
+            else self.port
+        )
+        return self._open_port != before
 
     async def _async_close(self) -> None:
         if self._link.is_open:
@@ -217,7 +272,7 @@ class UsbBridge(asyncio.Protocol):
     def _tick(self, now: float) -> None:
         if self._link.is_open:
             if self._link.is_silent(now):
-                _LOGGER.warning("The bridge on %s doesn't answer any more", self.port)
+                _LOGGER.warning("The bridge on %s doesn't answer any more", self._open_port)
                 self._new_link()
             elif self._broker and self._broker.config != self._broker_config():
                 self._stop_broker()
@@ -225,7 +280,9 @@ class UsbBridge(asyncio.Protocol):
                 self._start_broker()
         elif now - self._asked_at >= ASK_EVERY:
             self._asked_at = now
-            self._write(self._link.question())
+            # The questions would pile up if nothing reads them
+            if self._transport and not self._transport.get_write_buffer_size():
+                self._write(self._link.question())
             if self.state != OTHER_VERSION and now - self._asks_since >= NO_ANSWER_AFTER:
                 self._set_state(NO_ANSWER)
         self._write_frames()
@@ -256,7 +313,7 @@ class UsbBridge(asyncio.Protocol):
                 case usb_link.Opened(version) if version != usb_link.VERSION:
                     self._set_state(OTHER_VERSION)
                 case usb_link.Closed():
-                    _LOGGER.debug("The bridge on %s starts a new session", self.port)
+                    _LOGGER.debug("The bridge on %s starts a new session", self._open_port)
                     self._new_link()
                     self._write(self._link.question())
                     break
@@ -267,14 +324,14 @@ class UsbBridge(asyncio.Protocol):
     @override
     def connection_lost(self, exc: Exception | None) -> None:
         if exc:
-            _LOGGER.debug("Lost %s: %s", self.port, exc)
+            _LOGGER.debug("Lost %s: %s", self._open_port, exc)
         if self._lost and not self._lost.done():
             self._lost.set_result(None)
 
     def _log(self, text: bytes) -> None:
         for line in COLORS.sub(b"", SECRETS.sub(b"(hidden)", text)).splitlines():
             if line.strip():
-                _LOGGER.debug("%s: %s", self.port, line.decode(errors="replace").strip())
+                _LOGGER.debug("%s: %s", self._open_port, line.decode(errors="replace").strip())
 
     # The bridge
 
@@ -322,11 +379,15 @@ class UsbBridge(asyncio.Protocol):
         try:
             info = json_loads_object(body)
             topic = info["availability_topic"]
-        except (ValueError, KeyError):
-            _LOGGER.warning("The bridge on %s says something that is no JSON", self.port)
+        except ValueError, KeyError:
+            _LOGGER.warning("The bridge on %s says something that is no JSON", self._open_port)
             return
         if not _is_of_a_bridge(topic):
             return
+        self._known_mac = info.get("mac", "")
+        if self._open_port != self.port:
+            self.port = self._open_port
+            self._moved(self.port)
         is_new = not self.info
         moved = not is_new and self.info["availability_topic"] != topic
         self.info = info
@@ -374,7 +435,9 @@ class UsbBridge(asyncio.Protocol):
             return
         self._send(ToBridge.DISCONNECTED)
         # Another bridge has the topic if this one is quiet
-        task = self._hass.async_create_task(broker.async_stop(None if self._is_quiet else "offline"))
+        task = self._hass.async_create_task(
+            broker.async_stop(None if self._is_quiet else "offline")
+        )
         self._stopping.add(task)
         task.add_done_callback(self._stopping.discard)
 

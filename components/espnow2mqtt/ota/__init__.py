@@ -22,7 +22,9 @@ UsbUpdate = espnow2mqtt_ns.class_("UsbUpdate", OTAComponent)
 def _manifest(value: Any) -> str:
     value = cv.url(value)
     if not value.startswith("https://"):
-        raise cv.Invalid("The address must start with https://, so that nobody on the way can change the firmware")
+        raise cv.Invalid(
+            "The address must start with https://, so that nobody on the way can change the firmware"
+        )
     return value
 
 

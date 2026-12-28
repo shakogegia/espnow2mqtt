@@ -27,7 +27,10 @@ DIRECTION = {
 
 
 def check_frame(f):
-    number = {name: int(f[name]) for name in ("type", "epoch", "counter", "peer_epoch", "desc_hash", "ttl")}
+    number = {
+        name: int(f[name])
+        for name in ("type", "epoch", "counter", "peer_epoch", "desc_hash", "ttl")
+    }
     header = (
         b"E2"
         + bytes([1, number["type"]])
@@ -87,7 +90,10 @@ def check_code_pairing(f):
     """Takes the bridge's side, while the C++ code takes the device's."""
     f = {name: bytes.fromhex(value) for name, value in f.items()}
     session = f["session"]
-    device, bridge = (X25519PrivateKey.from_private_bytes(f[side]) for side in ("device_private", "bridge_private"))
+    device, bridge = (
+        X25519PrivateKey.from_private_bytes(f[side])
+        for side in ("device_private", "bridge_private")
+    )
     point = cpace_generator(f["code"], b"espnow2mqtt pair v2" + f["device"], session)
     generator = X25519PublicKey.from_public_bytes(point)
     device_public, bridge_public = device.exchange(generator), bridge.exchange(generator)

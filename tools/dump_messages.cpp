@@ -19,6 +19,7 @@
 #include "espnow2mqtt/discovery.h"
 #include "espnow2mqtt/infrared.h"
 #include "espnow2mqtt/links.h"
+#include "espnow2mqtt/radio.h"
 
 using namespace e2m;
 
@@ -58,6 +59,8 @@ Description every_kind() {
 }
 
 constexpr Mac kTypes = {0xa2, 0x02, 0x03, 0x04, 0x05, 0x06};
+constexpr Mac kHints = {0xa3, 0x02, 0x03, 0x04, 0x05, 0x06};
+constexpr Mac kPlaced = {0xa4, 0x02, 0x03, 0x04, 0x05, 0x06};
 
 // Every kind with attributes, once with all of them and once with as few as possible.
 Description types() {
@@ -134,6 +137,12 @@ Description types() {
   add(EntityKind::Number, "factor", {}, Range{0, 2, 0.0001f});
   add(EntityKind::Button, "main");
   d.entities.back().name = d.name;  // name: None in ESPHome
+  // Home Assistant gets nothing for it
+  add(EntityKind::Action, "show");
+  d.entities.back().options = {"line:string", "seconds:int"};
+  // Home Assistant has them from the integration
+  add(EntityKind::RadioTransmitter, "sender", {}, Range{433920, 433920, 0});
+  add(EntityKind::RadioReceiver, "ear");
   return d;
 }
 
@@ -273,6 +282,8 @@ int main(int argc, char** argv) {
   print("removals", state_removals(kDevice, all));
   print("diagnostics", diagnostics_message(kDevice, -61, 3, {"Hall \"plug\"", kRelay}, true));
   print("diagnostics_early", diagnostics_message(kDevice, -61, std::nullopt, {}, true));
+  print("diagnostics_start",
+        diagnostics_message(kDevice, -61, 3, {}, true, {}, StartReason::Crash));
   print("types", device_discovery(kTypes, kBridge, types()));
   print("types_reachable", kTypes, Reachable::Unknown);
   print_types("types_state", types_state());
@@ -284,6 +295,30 @@ int main(int argc, char** argv) {
   print_types("types_unknown", unknown);
   print_types("types_scan", Report{{{14, std::string("04-A2-\"B3\"")}}});
   print_types("types_signal", Report{{{25, Part{0, 1, *encode(Signal{0, {9000, -4500, 560}})}}}});
+  print_types("types_radio_signal",
+              Report{{{40, Part{0, 1, *encode(RadioSignal{433920000, Modulation::OnOff, 1, {350, -1050, 350}})}}}});
+  Description hints;
+  hints.name = "Hints";
+  const auto hint = [&](EntityKind kind, const char* key, uint8_t value) {
+    Entity e = entity(static_cast<uint8_t>(hints.entities.size() + 1), kind, key);
+    e.hints = value;
+    if (kind == EntityKind::Number) e.range = Range{0, 10, 1};
+    hints.entities.push_back(std::move(e));
+  };
+  hint(EntityKind::Text, "secret", kHintPassword);
+  hint(EntityKind::Sensor, "rare", kHintDisabled);
+  hint(EntityKind::Number, "box", kHintBox);
+  hint(EntityKind::Number, "slider", kHintSlider);
+  hint(EntityKind::Switch, "blind", kHintAssumed);
+  hint(EntityKind::Light, "lamp", kHintFlash);
+  print("hints", device_discovery(kHints, kBridge, hints));
+  print("hints", kHints, Reachable::Unknown);
+  // A device that says where it is
+  Description placed;
+  placed.name = "Meter";
+  placed.area = "Kitchen";
+  placed.entities.push_back(entity(1, EntityKind::Sensor, "power"));
+  print("placed", device_discovery(kPlaced, kBridge, placed));
   Description updating = all;
   updating.product = "test";
   updating.build = 4;

@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "espnow2mqtt/pairing.h"
+#include "espnow2mqtt/state_cache.h"
 
 namespace e2m {
 namespace {
@@ -34,7 +35,7 @@ constexpr uint8_t kChannels[] = {1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10, 12, 13};
 constexpr uint32_t kPairReqWaitMs = 120;
 // In one search. Each is a code that somebody could try.
 constexpr size_t kMaxWrongCodes = 3;
-constexpr uint32_t kNudgedHelloGapMs = 1000;
+constexpr uint32_t kNudgedHelloGapMs = 500;
 // A sensor can have a new value many times per second, and all devices share the radio.
 constexpr uint32_t kMeasurementGapMs = 250;
 constexpr uint32_t kAskAgainMs = 150;
@@ -70,6 +71,9 @@ constexpr uint8_t kMaxUntoldWakes = 16;
 // In a row, until a device that needed a relay sends to the bridge's address first again. A
 // bridge that misses a third of the broadcasts seldom gives so many.
 constexpr uint8_t kDirectAnswers = 8;
+// After so many answers in the normal mode, one try goes out in Long Range mode again. It costs
+// a device 50 ms if the bridge doesn't hear that.
+constexpr uint8_t kNormalAnswers = 32;
 
 constexpr uint32_t kRtcMark = 0xE2D1;
 
@@ -163,6 +167,7 @@ Result<DeviceSession> DeviceSession::boot(const DeviceConfig& config, const Devi
   const std::unique_ptr<DeviceSession> session(
       new DeviceSession(config, std::move(*description), raised, Seq{raised.epoch, 0}));
   session->unsaved_ = true;
+  session->start_ = config.start;
   return std::move(*session);
 }
 
@@ -179,12 +184,19 @@ Result<DeviceSession> DeviceSession::wake(const DeviceConfig& config, DeviceRtc&
   session->searches_to_skip_ = saved.searches_to_skip;
   session->relayed_ = saved.relayed != 0;
   session->relay_first_ = saved.relay_first;
+  session->normal_answers_ = saved.normal_answers;
   session->low_power_wins_ = saved.low_power_wins;
   session->late_sleeps_ = saved.late_sleeps;
   session->woke_ = true;
   session->wakes_ = Wakes{saved.wakes, saved.awake_ms};
   session->untold_wakes_ = saved.untold_wakes;
   session->tell_after_ = saved.tell_after;
+  // From a newer firmware, before the old one came back
+  const bool known = saved.start <= static_cast<uint8_t>(StartReason::Other);
+  session->start_ = known ? StartReason{saved.start} : StartReason::Other;
+  for (const uint16_t hash : saved.told_lines) {
+    if (hash) session->told_lines_.insert(session->told_lines_.begin(), ToldLine{hash});
+  }
   return std::move(*session);
 }
 
@@ -203,6 +215,7 @@ DeviceRtc DeviceSession::sleep(uint32_t awake_ms) {
   rtc.searches_to_skip = searches_to_skip_;
   rtc.relayed = relayed_;
   rtc.relay_first = relay_first_;
+  rtc.normal_answers = normal_answers_;
   rtc.low_power_wins = low_power_wins_;
   // The time after a reset can be long, such as for pairing, and says nothing about a wake
   const bool counts = woke_ && awake_ms > 0;
@@ -210,6 +223,12 @@ DeviceRtc DeviceSession::sleep(uint32_t awake_ms) {
   rtc.awake_ms = wakes_.awake_ms + (counts ? awake_ms : 0);
   rtc.untold_wakes = std::min<uint8_t>(untold_wakes_ + (counts ? 1 : 0), kMaxUntoldWakes);
   rtc.tell_after = tell_after_;
+  rtc.start = static_cast<uint8_t>(start_);
+  // A line that this wake didn't have is gone, so the device says it when it comes back
+  size_t kept = 0;
+  for (auto told = told_lines_.rbegin(); told != told_lines_.rend() && kept < kToldLines; ++told) {
+    if (told->seen) rtc.told_lines[kept++] = told->hash;
+  }
   if (late_after_ms()) {
     rtc.late_sleeps = std::min<uint8_t>(late_sleeps_ + 1, kMaxLateSleeps);
   }
@@ -312,15 +331,15 @@ Result<void> DeviceSession::check_room(size_t events) const {
 }
 
 Result<void> DeviceSession::watch(const std::vector<std::string>& paths) {
-  // Every Hello must have room for all of them and a confirm.
-  if (Result<Bytes> encoded = encode(Hello{true, Seq{}, paths}); !encoded) return encoded.error();
-  watched_.clear();
+  // An answer reaches the first one only, and the second would wait forever.
+  std::vector<std::string> once;
   for (const std::string& path : paths) {
-    // An answer reaches the first one only, and the second would wait forever.
-    const bool twice = std::any_of(watched_.begin(), watched_.end(),
-                                   [&](const Watched& w) { return w.path == path; });
-    if (!twice) watched_.push_back(Watched{path});
+    if (std::find(once.begin(), once.end(), path) == once.end()) once.push_back(path);
   }
+  // Every Hello must have room for all of them and a confirm.
+  if (Result<Bytes> encoded = encode(Hello{true, Seq{}, once}); !encoded) return encoded.error();
+  watched_.clear();
+  for (std::string& path : once) watched_.push_back(Watched{std::move(path)});
   ask_at_ = 0;
   unknown_after_.reset();
   stalled_ = false;
@@ -404,6 +423,7 @@ DeviceEffects DeviceSession::receive(ByteView frame, const Mac& from, uint64_t n
     } else if (to && relay_) {
       if (rssi) relay_->hear(*header, from, *rssi);
       out.pass_on = relay_->pass_on(frame, from, config_.mac, to->bridge, !relayed_, now);
+      if (out.pass_on && !down) set_long_range(*out.pass_on, uses_long_range());
     }
   }
   if (!request_) start(now, out);
@@ -492,11 +512,101 @@ bool DeviceSession::wants_hello(uint64_t now) const {
                                       [](const Watched& w) { return !w.answered; });
   if (unanswered && now >= ask_at_) return true;
   if (!config_.listening) return false;
+  if (live_log_ && !lines_.empty() && takes_extras_ && !updating() && last_hello_ &&
+      now - *last_hello_ >= kLiveLogGapMs) {
+    return true;
+  }
   return !last_hello_ || now - *last_hello_ >= (nudged_ ? kNudgedHelloGapMs : hello_gap_ms_);
 }
 
 // Something that only a Hello can say, and that is worth one more packet. Older bridges refuse it.
 bool DeviceSession::has_news() const {
+  if (takes_extras_ && (start_ != StartReason::None || has_lines_to_tell())) return true;
+  return has_wakes_to_tell();
+}
+
+// A device that is always on says them with its next Hello, which is a minute away at most
+bool DeviceSession::has_lines_to_tell() const {
+  return !config_.listening && !lines_.empty() && !lines_sent_;
+}
+
+namespace {
+
+uint16_t line_hash(LogLevel level, std::string_view text) {
+  const ByteView bytes(reinterpret_cast<const uint8_t*>(text.data()), text.size());
+  const uint16_t hash = description_hash(bytes) ^ static_cast<uint16_t>(level);
+  return hash ? hash : 1;
+}
+
+}  // namespace
+
+void DeviceSession::set_live_log(bool on) {
+  live_log_ = on && config_.listening;
+  if (live_log_) return;
+  left_out_ = 0;
+  for (size_t i = lines_.size(); i-- > 0;) {
+    if (lines_[i].level > LogLevel::Warning) drop_line(i);
+  }
+}
+
+// The Hello on its way can have it. Its answer is only about the ones that stay.
+void DeviceSession::drop_line(size_t index) {
+  lines_.erase(lines_.begin() + index);
+  if (request_ && index < request_->lines) --request_->lines;
+}
+
+void DeviceSession::add_log(LogLevel level, std::string_view text, uint64_t now) {
+  text = cut(text, kMaxLogText);
+  if (text.empty()) return;
+  if (live_log_) {
+    // Somebody reads along, so every line counts. lines_told() says where some are missing.
+    if (left_out_ || lines_.size() >= kMaxLiveLines) {
+      ++left_out_;
+    } else {
+      lines_.push_back({level, std::string(text)});
+    }
+    return;
+  }
+  if (level > LogLevel::Warning) return;
+  if (config_.listening) {
+    const auto old = [&](const ToldLine& told) { return now - told.at >= kSameLineMs; };
+    told_lines_.erase(std::remove_if(told_lines_.begin(), told_lines_.end(), old),
+                      told_lines_.end());
+  }
+  const uint16_t hash = line_hash(level, text);
+  for (ToldLine& told : told_lines_) {
+    if (told.hash != hash) continue;
+    told.seen = true;
+    return;
+  }
+  const auto same = [&](const LogLine& line) { return line.level == level && line.text == text; };
+  if (std::any_of(lines_.begin(), lines_.end(), same)) return;
+  if (lines_.size() >= kMaxLogLines) drop_line(0);
+  lines_.push_back({level, std::string(text)});
+  // The bridge of a device that hasn't heard an answer yet may be too old for them. The Hello
+  // finds that out, and the next one has the lines. Once per wake, or a line about a bridge
+  // that doesn't answer would keep the device awake.
+  if (paired() && has_lines_to_tell() && !asked_for_lines_) hello_due_ = asked_for_lines_ = true;
+}
+
+// The first lines are with the bridge, or with one that is too old to take them
+void DeviceSession::lines_told(size_t count, uint64_t now) {
+  count = std::min(count, lines_.size());
+  const size_t remembers = config_.listening ? kToldLinesAwake : kToldLines;
+  for (size_t i = 0; i < count; ++i) {
+    if (told_lines_.size() >= remembers) told_lines_.erase(told_lines_.begin());
+    told_lines_.push_back({line_hash(lines_[i].level, lines_[i].text), now, true});
+  }
+  lines_.erase(lines_.begin(), lines_.begin() + count);
+  if (left_out_ && lines_.size() < kMaxLiveLines) {
+    // Not a warning, which would be in the activity of the device
+    const char* what = left_out_ == 1 ? " line left out" : " lines left out";
+    lines_.push_back({LogLevel::Info, std::to_string(left_out_) + what});
+    left_out_ = 0;
+  }
+}
+
+bool DeviceSession::has_wakes_to_tell() const {
   return takes_extras_ && !config_.listening && untold_wakes_ >= tell_after_;
 }
 
@@ -516,6 +626,35 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
     if (w.answered && config_.listening) hello.paths.push_back(w.path);
   }
   Result<Bytes> payload = encode(hello);
+  // The reason for the start comes before what a relay adds, which takes the room that is left
+  bool tells_start = false;
+  if (takes_extras_ && start_ != StartReason::None) {
+    if (payload && payload->size() + kStartSize <= kMaxSealedPayload) {
+      hello.start = start_;
+      payload = encode(hello);
+      tells_start = true;
+    } else {
+      start_ = StartReason::None;  // no room next to the paths, and not worth a Hello after each answer
+    }
+  }
+  // Then its warnings and errors. A relay says one at a time, because its signals need the room.
+  size_t lines = 0;
+  for (const LogLine& line : lines_) {
+    if (!takes_extras_ || !payload || (relay_ && lines == 1 && !live_log_)) break;
+    const size_t room = kMaxSealedPayload - payload->size();
+    // Somebody who reads along gets a line as a whole, with the next Hello if need be
+    const bool whole = live_log_ && lines > 0;
+    const size_t least = whole ? line.text.size() : std::min(line.text.size(), kMaxLogText / 2);
+    if (room < kLogLineSize + least) break;
+    hello.lines.push_back({line.level, std::string(cut(line.text, room - kLogLineSize))});
+    payload = encode(hello);
+    ++lines;
+  }
+  if (takes_extras_ && !lines_.empty()) {
+    lines_sent_ = true;
+    // No room next to the paths. Without it, a Hello would follow each answer.
+    if (lines == 0 && payload) lines_.erase(lines_.begin());
+  }
   // Few devices need two relays, so they come first
   if (relay_ && takes_extras_ && payload) {
     size_t room = kMaxSealedPayload - payload->size();
@@ -531,7 +670,7 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
     hello.signals = relay_->take_signals(room / kSignalSize);
     payload = encode(hello);
   }
-  if (has_news()) {
+  if (has_wakes_to_tell()) {
     if (payload && payload->size() + kWakesSize <= kMaxSealedPayload) {
       hello.wakes = wakes_;
       payload = encode(hello);
@@ -545,7 +684,11 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
   last_hello_ = now;
   if (!unknown_after_) unknown_after_ = now + kUnknownStateMs;
   begin(PacketType::Hello, payload ? *payload : Bytes(), now, out);
-  if (request_) request_->asked = std::move(hello.paths);
+  if (request_) {
+    request_->asked = std::move(hello.paths);
+    request_->tells_start = tells_start && payload;
+    request_->lines = payload ? lines : 0;
+  }
 }
 
 void DeviceSession::start_picture(uint64_t now, DeviceEffects& out) {
@@ -564,7 +707,7 @@ void DeviceSession::start_fetch(uint64_t now, DeviceEffects& out) {
     const uint32_t received = update_->received;
     uint32_t left = kFirmwareBlock - received % kFirmwareBlock;
     if (!update_->later.empty()) left = std::min(left, update_->later.begin()->first - received);
-    uint8_t ways = can_be_faster() ? update_->ways : 0;
+    uint8_t ways = can_be_faster() && !uses_long_range() ? update_->ways : 0;
     uint32_t chunks = std::min<uint32_t>(update_->chunks, left / kFirmwareChunk);
     // Through a relay, only for a whole block, because the bridge may have to send short ones
     if (left < (relayed_ ? kFirmwareBlock : kLongFirmwareChunk)) ways &= ~kLongChunks;
@@ -597,20 +740,30 @@ void DeviceSession::begin(PacketType type, ByteView payload, uint64_t now, Devic
 
 std::optional<DeviceSession::Attempt> DeviceSession::attempt(size_t sends) const {
   const bool usual = prefers_low_power();
+  const bool far = uses_long_range();
   if (sends < kKnownChannelSends) {
-    return Attempt{flash_.channel, kKnownChannelWaitsMs[sends], usual};
+    // Not with a Fetch, whose answer can be too long for that mode
+    const bool looks = config_.long_range && sends == 0 && normal_answers_ > kNormalAnswers &&
+                       request_->type != PacketType::Fetch;
+    return Attempt{flash_.channel, kKnownChannelWaitsMs[sends], usual, far || looks};
   }
   if (searches_to_skip_ > 0) return std::nullopt;
   sends -= kKnownChannelSends;
   if (config_.can_lower_power) {
     if (sends < kKnownChannelSends) {
-      return Attempt{flash_.channel, kKnownChannelWaitsMs[sends], !usual};
+      return Attempt{flash_.channel, kKnownChannelWaitsMs[sends], !usual, far};
+    }
+    sends -= kKnownChannelSends;
+  }
+  if (config_.long_range) {
+    if (sends < kKnownChannelSends) {
+      return Attempt{flash_.channel, kKnownChannelWaitsMs[sends], usual, !far};
     }
     sends -= kKnownChannelSends;
   }
   size_t round = 0;
   if (heard_at_ && request_->first_sent - *heard_at_ < kHeardLatelyMs) {
-    if (sends < kPatientSends) return Attempt{flash_.channel, kPatientWaitMs, usual};
+    if (sends < kPatientSends) return Attempt{flash_.channel, kPatientWaitMs, usual, far};
     sends -= kPatientSends;
     round = 1;
   }
@@ -618,9 +771,12 @@ std::optional<DeviceSession::Attempt> DeviceSession::attempt(size_t sends) const
   round += searched / std::size(kChannels);
   if (round >= kSearchRounds) return std::nullopt;
   // The first search is for a bridge that moved to another channel. After that, it may be
-  // the power too.
-  const bool other = config_.can_lower_power && failed_searches_ > 0 && round % 2 == 1;
-  return Attempt{kChannels[searched % std::size(kChannels)], kSearchWaitMs, usual != other};
+  // the power too. With Long Range mode, there is only time for the other mode.
+  const bool other_mode = config_.long_range && round % 2 == 1;
+  const bool other_power = config_.can_lower_power && !config_.long_range &&
+                           failed_searches_ > 0 && round % 2 == 1;
+  return Attempt{kChannels[searched % std::size(kChannels)], kSearchWaitMs, usual != other_power,
+                 far != other_mode};
 }
 
 bool DeviceSession::prefers_low_power() const {
@@ -657,6 +813,18 @@ void DeviceSession::learn_way() {
   }
 }
 
+// Call it when the bridge has answered. The bridge and relays answer in the mode of the packet, so
+// the device stays in the one that works. An older bridge, or one where Long Range mode is off,
+// hears only the normal one. The device tries now and then if that has changed.
+void DeviceSession::learn_mode(bool long_range) {
+  if (!config_.long_range) return;
+  if (long_range) {
+    normal_answers_ = 0;
+  } else if (++normal_answers_ > kNormalAnswers + 1) {
+    normal_answers_ = 1;
+  }
+}
+
 void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   const std::optional<Attempt> next = attempt(request_->sends);
   if (!next || now - request_->first_sent >= kRequestLifetimeMs) return give_up(now, out);
@@ -670,6 +838,7 @@ void DeviceSession::transmit(uint64_t now, DeviceEffects& out) {
   }
   set_tries(request_->frame, request_->sends);
   out.send = Frame{broadcast ? kBroadcast : link()->bridge, request_->frame};
+  set_long_range(*out.send, next->long_range);
   request_->next_send = now + next->wait_ms;
   if (request_->type == PacketType::Fetch && update_) {
     const uint32_t least = relayed_ ? kRelayedAnswerMs : next->wait_ms;
@@ -686,6 +855,14 @@ void DeviceSession::tune(uint8_t channel, bool low_power, DeviceEffects& out) {
   if (low_power != radio_low_) out.low_power = low_power;
   radio_channel_ = channel;
   radio_low_ = low_power;
+}
+
+// After a power cut, all devices look for the bridge at the same time, and then they would also
+// try again at the same time.
+uint32_t DeviceSession::spread(uint64_t now, uint32_t most) const {
+  uint32_t mix = static_cast<uint32_t>(now) * 2654435761u;
+  for (const uint8_t byte : config_.mac) mix = (mix ^ byte) * 16777619u;
+  return (mix >> 8) % most;
 }
 
 void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
@@ -719,7 +896,8 @@ void DeviceSession::give_up(uint64_t now, DeviceEffects& out) {
   heard_at_.reset();
   stalled_ = true;
   const bool hurries = unfinished_ && failed_searches_ == 1;
-  resume_at_ = now + (hurries ? kUpdateRetryMs : kFirstRetryMs << failed_searches_);
+  const uint32_t pause = hurries ? kUpdateRetryMs : kFirstRetryMs << failed_searches_;
+  resume_at_ = now + pause + spread(now, pause / 2);
   out.notice = Notice::GaveUp;
 }
 
@@ -824,6 +1002,7 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
   searches_to_skip_ = 0;
   learn_way();
   compare_powers();
+  learn_mode(packet.header.long_range);
 
   if (ack->resync || ack->describe_again) {
     if (++unused_answers_ > kMaxUnusedAnswers) return give_up(now, out);
@@ -845,6 +1024,8 @@ void DeviceSession::on_answer(const Packet& packet, const Mac& sender, uint64_t 
   }
 
   if (request_->type == PacketType::Hello) {
+    if (request_->tells_start) start_ = StartReason::None;
+    lines_told(takes_extras_ ? request_->lines : lines_.size(), now);
     on_hello_answer(packet, now, out);
   } else {
     hello_due_ = hello_due_ || ack->commands_waiting;
@@ -1271,6 +1452,8 @@ void DeviceSession::try_key(const Link& link) {
   bridge_epoch_ = 0;
   relayed_ = false;
   relay_first_ = 0;
+  // Pairing is in the normal mode. Now the first packet looks if the bridge hears the other one
+  normal_answers_ = kNormalAnswers + 1;
   // A bridge is near, even if the last search found none. It may hear only one of the powers.
   stalled_ = false;
   searches_to_skip_ = 0;

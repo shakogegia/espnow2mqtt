@@ -61,13 +61,13 @@ class BridgeUpdate(UsbBridgeEntity, UpdateEntity):
     @override
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        self._hub.usb_updates[self._mac] = self
+        self._hub.bridge_actions.usb_updates[self._mac] = self
 
     @override
     async def async_will_remove_from_hass(self) -> None:
         self._stop_retry()
-        if self._hub.usb_updates.get(self._mac) is self:
-            del self._hub.usb_updates[self._mac]
+        if self._hub.bridge_actions.usb_updates.get(self._mac) is self:
+            del self._hub.bridge_actions.usb_updates[self._mac]
 
     @callback
     @override
@@ -130,7 +130,9 @@ class BridgeUpdate(UsbBridgeEntity, UpdateEntity):
         # The website may have a newer one by now. If not even that works, the download says why
         await self.async_update()
         try:
-            await self._hub.async_install_on_bridge(self._mac, self._release, self._show_progress)
+            await self._hub.bridge_actions.async_install_on_bridge(
+                self._mac, self._release, self._show_progress
+            )
         finally:
             self._attr_in_progress = False
             self._attr_update_percentage = None

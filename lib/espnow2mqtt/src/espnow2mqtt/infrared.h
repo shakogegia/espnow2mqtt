@@ -6,6 +6,7 @@
 
 #include "espnow2mqtt/bytes.h"
 #include "espnow2mqtt/report.h"
+#include "espnow2mqtt/timings.h"
 
 namespace e2m {
 
@@ -17,7 +18,6 @@ struct Signal {
 };
 
 constexpr uint32_t kMaxSignalFrequency = 1000 * 1000;
-constexpr int32_t kMaxSignalTime = 1000 * 1000;  // of one timing
 
 // The content of its Parts. A signal starts with light: what comes before that is left out.
 Result<Bytes> encode(const Signal& signal);

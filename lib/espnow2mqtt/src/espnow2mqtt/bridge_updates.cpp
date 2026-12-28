@@ -66,8 +66,8 @@ Result<void> Bridge::install(const Mac& mac, Device& device, uint64_t now, Effec
 
 void Bridge::publish_update(const Mac& mac, const Device& device, Effects& out) {
   if (!device.stored || device.to_announce) return;  // announce() makes up for it
+  if (device.stored->product.empty()) return;
   const Description description = device.stored->decode();
-  if (description.product.empty()) return;
   UpdateStatus status;
   status.product = description.product;
   status.installed = version_text(without_library_version(description.sw_version), description.build);
@@ -125,7 +125,7 @@ Result<void> Bridge::use_fetch(Device& device, const Packet& packet, uint64_t no
                    out);
         return {};
       }
-      auto product = products_.find(device.stored ? device.stored->decode().product : "");
+      auto product = products_.find(device.stored ? device.stored->product : "");
       if (product == products_.end() || !product->second) return {};
       end_download(out);
       const Manifest& manifest = *product->second;
@@ -195,12 +195,15 @@ Bridge::Data Bridge::blocks_for(const Packet& packet, const Mac& to) {
   uint32_t chunk = wants_long ? kLongFirmwareChunk : kFirmwareChunk;
   const bool relayed = to != mac;
   if (download_->to != to) start_rate(to);
+  // Long Range mode has only one rate, which is low
+  const bool far = uses_long_range(to);
   // The way to a relay can always be fast, because its radio confirms each packet
-  const Rate rate = (relayed ? ways_ : ways) & kFastRate ? download_->rate : Rate::Mbit1;
+  const bool fast = !far && (relayed ? ways_ : ways) & kFastRate;
+  const Rate rate = fast ? download_->rate : Rate::Mbit1;
   const uint8_t most = wants_long ? kMaxLongChunksPerFetch : kMaxChunksPerFetch;
   uint32_t count = std::min(fetch->chunks, most);
   // In the air for so long, most of them get lost if some do
-  const bool too_slow = count > 1 && (ways_ & kFastRate) && rate == Rate::Mbit1;
+  const bool too_slow = far || (count > 1 && (ways_ & kFastRate) && rate == Rate::Mbit1);
   if (wants_long && (too_slow || !takes_long_frames(devices_.at(mac), mac, to))) {
     // The device takes the same data in short ones too. But up to version 0.29.0 not if it asked
     // for a single one. Then it asks again after an empty block, and not for a long one, as that
@@ -238,12 +241,15 @@ void Bridge::start_rate(const Mac& to) {
   download.went_up = false;
 }
 
-Rate Bridge::sent(const Mac& to, Rate rate, uint32_t took_us, bool confirmed) {
+Rate Bridge::sent(const Frame& frame, uint32_t took_us, bool confirmed) {
+  const Mac& to = frame.to;
+  const Rate rate = frame.rate;
   if (!download_ || download_->to != to) return rate;
   Download& download = *download_;
   download.delivery.radio_us += took_us;
   ++(confirmed ? download.delivery.packets[static_cast<size_t>(rate)]
                : download.delivery.unconfirmed);
+  if (frame.long_range) return rate;
   // It was on its way before the rate changed
   if (rate != download.rate) return std::min(rate, download.rate);
   if (confirmed) {
@@ -475,10 +481,9 @@ void Bridge::on_new_manifest(const std::string& product, Effects& out) {
     end_download(out);
   }
   for (auto& [mac, device] : devices_) {
-    if (!device.stored || device.elsewhere) continue;
-    const Description description = device.stored->decode();
-    if (description.product != product) continue;
+    if (!device.stored || device.elsewhere || device.stored->product != product) continue;
     if (device.update.target != 0) {
+      const Description description = device.stored->decode();
       // The user wants the newest one.
       device.update.target =
           manifest && manifest->build > description.build ? manifest->build : 0;
@@ -491,7 +496,7 @@ void Bridge::on_new_manifest(const std::string& product, Effects& out) {
 void Bridge::follow_products(Effects& out) {
   std::set<std::string> used;
   for (const auto& [mac, device] : devices_) {
-    if (device.stored && !device.elsewhere) used.insert(device.stored->decode().product);
+    if (device.stored && !device.elsewhere) used.insert(device.stored->product);
   }
   used.erase("");
   for (const std::string& product : used) {

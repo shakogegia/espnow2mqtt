@@ -4,10 +4,13 @@ import logging
 import os
 import subprocess
 
-import pytest
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import (
+    area_registry as ar,
+    device_registry as dr,
+    entity_registry as er,
+)
 from homeassistant.setup import async_setup_component
+import pytest
 from pytest_homeassistant_custom_component.common import async_fire_mqtt_message, async_mock_service
 
 BEFORE = {
@@ -18,11 +21,6 @@ BEFORE = {
     "switch.test_relay": "on",
     "select.test_mode": "eco",
 }
-
-
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
 
 
 @pytest.fixture(scope="session")
@@ -134,6 +132,7 @@ async def test_a_device_that_is_gone_is_unavailable(hass, send):
     stays = {
         "button.test_forget_device",
         "event.test_button",
+        "event.test_start",
         "sensor.test_connected_through",
         "sensor.test_last_seen",
         "sensor.test_packet_loss",
@@ -186,7 +185,11 @@ async def test_a_changed_description_removes_and_moves_entities(hass, send, mess
 
 
 async def test_removing_the_retained_values_changes_no_state(hass, send, messages):
-    assert [topic.rsplit("/")[-1] for topic, _ in messages["removals"]] == ["level", "relay", "mode"]
+    assert [topic.rsplit("/")[-1] for topic, _ in messages["removals"]] == [
+        "level",
+        "relay",
+        "mode",
+    ]
     await send("full")
     await send("removals")
     assert states(hass, BEFORE) == BEFORE
@@ -252,6 +255,21 @@ async def test_diagnostics_and_bridge_state(hass, send):
     assert hass.states.get("sensor.test_signal_strength").state == "-61"
 
 
+async def test_a_start_of_a_device_is_an_event_with_its_reason(hass, send):
+    # The usual diagnostics messages are no event, and no warning in the log
+    await send("diagnostics")
+    assert hass.states.get("event.test_start").state == "unknown"
+
+    await send("diagnostics_start")
+    start = hass.states.get("event.test_start")
+    assert start.attributes["event_type"] == "crash"
+    assert start.state not in ("unknown", "unavailable")
+    assert hass.states.get("sensor.test_signal_strength").state == "-61"
+
+    await send("diagnostics")
+    assert hass.states.get("event.test_start").state == start.state
+
+
 async def test_the_led_of_the_bridge_is_a_switch_and_goes_with_its_pin(hass, send, mqtt_mock):
     led = "switch.esp_now_bridge_led"
     assert hass.states.get(led) is None
@@ -292,3 +310,48 @@ async def test_the_chip_temperature_that_somebody_enabled(hass, send):
     # The bridge can't read it, or the message is from before an update
     await send("bridge_health_cold")
     assert hass.states.get(sensor).state == "unknown"
+
+
+async def test_a_new_device_goes_to_the_area_that_it_names(hass, send):
+    await send("placed")
+    devices, areas = dr.async_get(hass), ar.async_get(hass)
+    (device,) = (device for device in devices.devices if device.name == "Meter")
+    # Home Assistant makes the area if it isn't there, and names the entity after it
+    assert [area.name for area in areas.async_list_areas()] == ["Kitchen"]
+    assert areas.async_get_area(device.area_id).name == "Kitchen"
+    assert hass.states.get("sensor.kitchen_meter_power")
+
+    # The person has the last word: what the device says later changes nothing
+    hall = areas.async_create("Hall")
+    devices.async_update_device(device.id, area_id=hall.id)
+    await send("placed")
+    assert devices.async_get(device.id).area_id == hall.id
+    # And a device without an area gets none
+    await send("hints")
+    (other,) = (device for device in devices.devices if device.name == "Hints")
+    assert other.area_id is None
+
+
+async def test_settings_of_an_entity(hass, send, mqtt_mock):
+    await send("hints")
+    async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "online")
+    await hass.async_block_till_done()
+    assert hass.states.get("text.hints_secret").attributes["mode"] == "password"
+    assert hass.states.get("number.hints_box").attributes["mode"] == "box"
+    assert hass.states.get("number.hints_slider").attributes["mode"] == "slider"
+    rare = er.async_get(hass).async_get("sensor.hints_rare")
+    assert rare.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    for flash, seconds in (("short", 2), ("long", 10)):
+        lamp = {"entity_id": "light.hints_lamp", "flash": flash}
+        await hass.services.async_call("light", "turn_on", lamp, blocking=True)
+        topic, payload = mqtt_mock.async_publish.call_args.args[:2]
+        assert topic.endswith("/set/lamp")
+        assert payload == f"ON,flash={seconds}"
+    # It says what it was told to do, and still takes what the device says
+    blind = "switch.hints_blind"
+    assert hass.states.get(blind).attributes["assumed_state"]
+    await hass.services.async_call("switch", "turn_on", {"entity_id": blind}, blocking=True)
+    assert hass.states.get(blind).state == "on"
+    async_fire_mqtt_message(hass, "espnow2mqtt/a30203040506/state/blind", "OFF")
+    await hass.async_block_till_done()
+    assert hass.states.get(blind).state == "off"

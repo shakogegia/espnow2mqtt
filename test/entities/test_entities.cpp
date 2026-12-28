@@ -5,11 +5,20 @@
 #include "esphome/components/light/light_effect.h"
 #include "esphome/components/light/light_output.h"
 #include "esphome/core/application.h"
+#include "binary_sensor/home_assistant_binary_sensor.h"
+#include "button/home_assistant_button.h"
 #include "espnow2mqtt_device.h"
+#include "number/home_assistant_number.h"
+#include "select/home_assistant_select.h"
+#include "sensor/home_assistant_sensor.h"
+#include "switch/home_assistant_switch.h"
+#include "text/home_assistant_text.h"
+#include "text_sensor/home_assistant_text_sensor.h"
 
 #include "../device_component/world.h"
 
 using namespace esphome;
+using espnow2mqtt_device::ActionTrigger;
 using espnow2mqtt_device::Espnow2MqttDevice;
 using espnow2mqtt_device::Humidifier;
 using espnow2mqtt_device::Siren;
@@ -19,6 +28,8 @@ namespace {
 
 /// The entity that setup() gives its name, because only the setup() of a real build can do that
 EntityBase *unnamed;
+/// Its settings besides the name, as ESPHome packs them
+uint32_t settings = 0;
 /// Its sub-device, if it has one
 Device *room = nullptr;
 
@@ -133,13 +144,35 @@ struct Heater : Named<water_heater::WaterHeater> {
 };
 
 struct Switch : Named<switch_::Switch> {
+  bool assumed = false;
+  bool assumed_state() override { return this->assumed; }
   void write_state(bool state) override { this->publish_state(state); }
+};
+struct Text : Named<text::Text> {
+  void control(const std::string &value) override { this->publish_state(value); }
 };
 struct Number : Named<number::Number> {
   void control(float value) override { this->publish_state(value); }
 };
 struct Select : Named<select::Select> {
   void control(size_t index) override { this->publish_state(index); }
+};
+struct Radio : Named<radio_frequency::RadioFrequency> {
+  uint32_t frequency = 0;
+  uint32_t times = 0;
+  std::vector<int32_t> sent;
+  explicit Radio(uint32_t min_hz = 0, uint32_t max_hz = 0, bool hears = false) {
+    this->get_traits().set_frequency_min_hz(min_hz);
+    this->get_traits().set_frequency_max_hz(max_hz);
+    this->set_supports_transmitter(!hears);
+    this->set_supports_receiver(hears);
+  }
+  bool control(const radio_frequency::RadioFrequencyCall &call) override {
+    this->frequency = call.get_frequency().value_or(0);
+    this->times = call.get_repeat_count();
+    this->sent = call.get_raw_timings();
+    return true;
+  }
 };
 struct BinarySensor : Named<binary_sensor::BinarySensor> {
   // ESPHome sets it for every one whose YAML doesn't ask for something else
@@ -152,18 +185,28 @@ struct Board {
   Espnow2MqttDevice device;
   std::function<void()> loop = [] {};
 
-  template<typename E> explicit Board(E *entity) {
-    world = &this->here;
-    host::setup_preferences();
-    new (&App) Application();  // as the code that ESPHome generates
+  template<typename E> explicit Board(E *entity, bool flash_lights = false) : Board() {
+    this->device.set_flash_lights(flash_lights);
     this->device.add("it", entity);
     if constexpr (requires { entity->light::LightState::loop(); })
       this->loop = [entity] { entity->loop(); };
+    this->pair();
+  }
+  ~Board() { world = nullptr; }
+
+ protected:
+  Board() {
+    world = &this->here;
+    host::setup_preferences();
+    new (&App) Application();  // as the code that ESPHome generates
+  }
+  void pair() {
     world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
     this->device.setup();
     this->run(4000);
   }
-  ~Board() { world = nullptr; }
+
+ public:
 
   void run(uint32_t ms) {
     for (; ms > 0; --ms) {
@@ -189,12 +232,50 @@ struct Board {
   }
 };
 
+/// A device that is always on, with nothing to show, which follows states of Home Assistant
+struct Follower : Board {
+  using Watched = std::pair<const char *, espnow2mqtt_device::StateListener *>;
+  explicit Follower(std::initializer_list<Watched> watched) {
+    for (const auto &[path, listener] : watched)
+      this->device.add_watch(path, listener);
+    this->pair();
+  }
+  /// What Home Assistant shares with mqtt_statestream
+  void share(const std::string &topic, const std::string &state) {
+    world->mqtt("statestream/" + topic, state);
+    this->run(2000);
+  }
+  /// The actions that the device has asked Home Assistant for
+  Strings calls() {
+    this->run(2000);
+    return world->on(PREFIX + "call");
+  }
+};
+
+/// An entity that controls something in Home Assistant, on a device that is paired
+template<typename E> struct Control {
+  E entity;
+  Follower panel;
+  explicit Control(const char *entity_id, const char *action = nullptr) : panel{{entity_id, &this->entity}} {
+    this->entity.set_parent(&this->panel.device);
+    this->entity.set_entity_id(entity_id);
+    if constexpr (requires { this->entity.set_action(action); })
+      this->entity.set_action(action);
+  }
+  /// The last action that the device has asked Home Assistant for
+  std::string asked() {
+    const Strings calls = this->panel.calls();
+    return calls.empty() ? "(none)" : calls.back();
+  }
+  void share(const std::string &topic, const std::string &state) { this->panel.share(topic, state); }
+};
+
 }  // namespace
 
 void setup() {
   if (room != nullptr)
     unnamed->set_device_(room);
-  unnamed->configure_entity_("It", fnv1_hash("It"), 0);
+  unnamed->configure_entity_("It", fnv1_hash("It"), settings);
 }
 
 uint32_t esphome::millis() { return static_cast<uint32_t>(world ? world->now : 0); }
@@ -288,6 +369,33 @@ TEST(a_light_that_changes_slowly) {
   world->mqtt(PREFIX + "set/it", "ON,transition=2");
   device.run(600);
   CHECK_EQ(world->state("it"), string(R"({"state":"ON","brightness":255})"));  // where it goes, as in ESPHome's own API
+}
+
+TEST(a_light_that_flashes) {
+  Light light({ColorMode::RGB});
+  {
+    Board device(&light.state);
+    CHECK(!device.describes("flash"));
+  }
+  Light lamp({ColorMode::RGB});
+  Board device(&lamp.state, true);
+  CHECK(device.describes("flash={{ 10 if flash == 'long' else 2 }}"));
+  const string before = device.set("ON,brightness=128,color=0000ff");
+  world->mqtt(PREFIX + "set/it", "ON,brightness=255,color=ff0000,flash=2");
+  device.run(1000);
+  CHECK_EQ(lamp.shown.get_red(), 1.0f);
+  CHECK_EQ(lamp.shown.get_blue(), 0.0f);
+  device.run(2000);
+  CHECK_EQ(lamp.shown.get_red(), 0.0f);
+  CHECK_EQ(lamp.shown.get_blue(), 1.0f);
+  CHECK_EQ(device.state(), before);
+  // Off again too, if it was off
+  device.set("OFF");
+  world->mqtt(PREFIX + "set/it", "ON,flash=2");
+  device.run(1000);
+  CHECK(lamp.shown.is_on());
+  CHECK(device.state().find(R"("state":"OFF")") != string::npos);
+  CHECK(!lamp.shown.is_on());
 }
 
 TEST(a_light_that_is_only_on_or_off) {
@@ -589,6 +697,50 @@ TEST(a_siren) {
   CHECK_EQ(device.state(), string(R"({"state":"ON","tone":"Fire","volume":40})"));
 }
 
+TEST(an_action_with_values) {
+  ActionTrigger<std::string, int32_t, bool, float> show({"line", "seconds", "bright", "volume"});
+  std::vector<string> shown;
+  struct Show : Action<std::string, int32_t, bool, float> {
+    std::vector<string> *shown;
+    void play(const std::string &line, const int32_t &seconds, const bool &bright, const float &volume) override {
+      this->shown->push_back(line + " " + std::to_string(seconds) + (bright ? " bright " : " dim ") +
+                             std::to_string(std::lround(volume * 100)));
+    }
+  } act;
+  act.shown = &shown;
+  Automation<std::string, int32_t, bool, float> automation(&show);
+  automation.add_action(&act);
+
+  Board device(&show);
+  // Home Assistant has no entity for it, but the bridge knows what it takes
+  CHECK(!device.describes(R"("it")"));
+  device.set(R"({"line": "Caf\u00e9", "seconds": 5, "bright": true, "volume": 0.4})");
+  device.set(R"({"volume": 1, "bright": false, "seconds": -60, "line": ""})");
+  // The bridge refuses these: a value is missing, one too many, and a text for a number
+  device.set(R"({"line": "Hello", "seconds": 5, "bright": true})");
+  device.set(R"({"line": "Hello", "seconds": 5, "bright": true, "volume": 1, "more": 1})");
+  device.set(R"({"line": "Hello", "seconds": "5", "bright": true, "volume": 1})");
+  device.set("Hello");
+  CHECK((shown == std::vector<string>{"Caf\xC3\xA9 5 bright 40", " -60 dim 100"}));
+}
+
+TEST(an_action_without_values) {
+  ActionTrigger<> beep({});
+  int beeps = 0;
+  struct Beep : Action<> {
+    int *beeps;
+    void play() override { ++*this->beeps; }
+  } act;
+  act.beeps = &beeps;
+  Automation<> automation(&beep);
+  automation.add_action(&act);
+
+  Board device(&beep);
+  device.set("{}");
+  device.set("{}");
+  CHECK_EQ(beeps, 2);
+}
+
 TEST(a_binary_sensor_that_finds_out_its_first_state_late) {
   BinarySensor motion;
   Board device(&motion);
@@ -608,4 +760,216 @@ TEST(a_binary_sensor_that_becomes_unknown) {
   CHECK_EQ(device.state(), string("None"));
   motion.publish_state(true);
   CHECK_EQ(device.state(), string("ON"));
+}
+
+TEST(settings_that_home_assistant_shows) {
+  Text secret;
+  secret.traits.set_max_length(20);
+  secret.traits.set_mode(text::TEXT_MODE_PASSWORD);
+  {
+    Board device(&secret);
+    CHECK(device.describes(R"("max":20,"mode":"password")"));
+    CHECK_EQ(device.set("a b"), string("a b"));
+  }
+  Number number;
+  for (const auto &[mode, json] : {std::pair{number::NUMBER_MODE_BOX, R"("mode":"box")"},
+                                   std::pair{number::NUMBER_MODE_SLIDER, R"("mode":"slider")"}}) {
+    number.traits.set_mode(mode);
+    Board device(&number);
+    CHECK(device.describes(json));
+  }
+  number.traits.set_mode(number::NUMBER_MODE_AUTO);
+  {
+    Board device(&number);
+    CHECK(!device.describes(R"("mode")"));
+  }
+  Switch blind;
+  blind.assumed = true;
+  {
+    Board device(&blind);
+    CHECK(device.describes(R"("optimistic":true)"));
+    CHECK_EQ(device.set("ON"), string("ON"));
+  }
+  settings = 1 << 25;  // _DISABLED_BY_DEFAULT_SHIFT
+  Switch rare;
+  settings = 0;
+  Board device(&rare);
+  CHECK(device.describes(R"("enabled_by_default":false)"));
+  CHECK(!device.describes("optimistic"));
+}
+
+TEST(a_sensor_that_follows_home_assistant) {
+  espnow2mqtt_device::HomeAssistantSensor outside;
+  espnow2mqtt_device::HomeAssistantSensor brightness;
+  Follower panel{{"sensor.outside", &outside}, {"light.desk#brightness", &brightness}};
+  CHECK(outside.has_state() && std::isnan(outside.state));  // nobody shares it yet
+
+  panel.share("sensor/outside/state", "21.5");
+  panel.share("light/desk/brightness", "128");
+  CHECK_EQ(outside.state, 21.5f);
+  CHECK_EQ(brightness.state, 128.0f);
+
+  panel.share("sensor/outside/state", "unavailable");
+  CHECK(std::isnan(outside.state));
+  CHECK_EQ(brightness.state, 128.0f);
+}
+
+TEST(a_binary_sensor_that_follows_home_assistant) {
+  espnow2mqtt_device::HomeAssistantBinarySensor door;
+  espnow2mqtt_device::HomeAssistantBinarySensor muted;
+  Follower panel{{"binary_sensor.door", &door}, {"media_player.radio#is_volume_muted", &muted}};
+  CHECK(!door.has_state());
+
+  panel.share("binary_sensor/door/state", "on");
+  panel.share("media_player/radio/is_volume_muted", "false");
+  CHECK(door.has_state() && door.state);
+  CHECK(muted.has_state() && !muted.state);
+
+  panel.share("binary_sensor/door/state", "off");
+  panel.share("media_player/radio/is_volume_muted", "true");
+  CHECK(door.has_state() && !door.state);
+  CHECK(muted.has_state() && muted.state);
+
+  panel.share("binary_sensor/door/state", "unavailable");
+  CHECK(!door.has_state());
+}
+
+TEST(a_text_sensor_that_follows_home_assistant) {
+  espnow2mqtt_device::HomeAssistantTextSensor weather;
+  Follower panel{{"weather.home", &weather}};
+  CHECK_EQ(weather.state, string("unknown"));
+
+  panel.share("weather/home/state", "sunny");
+  CHECK_EQ(weather.state, string("sunny"));
+}
+
+TEST(two_entities_that_follow_the_same_state) {
+  espnow2mqtt_device::HomeAssistantSensor number;
+  espnow2mqtt_device::HomeAssistantTextSensor text;
+  Follower panel{{"sensor.outside", &number}, {"sensor.outside", &text}};
+
+  panel.share("sensor/outside/state", "3");
+  CHECK_EQ(number.state, 3.0f);
+  CHECK_EQ(text.state, string("3"));
+}
+
+TEST(a_switch_that_controls_home_assistant) {
+  Control<espnow2mqtt_device::HomeAssistantSwitch> desk("light.desk");
+  desk.entity.turn_on();
+  CHECK_EQ(desk.asked(), string(R"({"action":"homeassistant.turn_on","entity_id":"light.desk","data":""})"));
+  CHECK(!desk.entity.state);  // it shows what Home Assistant says, and that hasn't changed
+
+  desk.share("light/desk/state", "on");
+  CHECK(desk.entity.state);
+  desk.share("light/desk/state", "unavailable");
+  CHECK(desk.entity.state);
+
+  desk.entity.turn_off();
+  CHECK_EQ(desk.asked(), string(R"({"action":"homeassistant.turn_off","entity_id":"light.desk","data":""})"));
+  desk.share("light/desk/state", "off");
+  CHECK(!desk.entity.state);
+}
+
+TEST(a_number_that_controls_home_assistant) {
+  Control<espnow2mqtt_device::HomeAssistantNumber> target("input_number.target", "input_number.set_value");
+  target.entity.traits.set_min_value(NAN);  // as without a range in the YAML
+  target.entity.traits.set_max_value(NAN);
+  CHECK(std::isnan(target.entity.state));
+
+  target.entity.make_call().set_value(21.5f).perform();
+  CHECK_EQ(target.asked(), string(R"({"action":"input_number.set_value","entity_id":"input_number.target",)"
+                                  R"("data":"{\"value\":21.5}"})"));
+  CHECK(std::isnan(target.entity.state));
+
+  target.share("input_number/target/state", "21.5");
+  CHECK_EQ(target.entity.state, 21.5f);
+  target.share("input_number/target/state", "unavailable");
+  CHECK(std::isnan(target.entity.state));
+}
+
+TEST(a_select_that_controls_home_assistant) {
+  Control<espnow2mqtt_device::HomeAssistantSelect> mode("input_select.mode", "input_select.select_option");
+  mode.entity.traits.set_options({"Day", "Night"});
+  CHECK(!mode.entity.has_state());
+
+  mode.entity.make_call().set_option("Night").perform();
+  CHECK_EQ(mode.asked(), string(R"({"action":"input_select.select_option","entity_id":"input_select.mode",)"
+                                R"("data":"{\"option\":\"Night\"}"})"));
+  CHECK(!mode.entity.has_state());
+
+  mode.share("input_select/mode/state", "Night");
+  CHECK_EQ(string(mode.entity.current_option()), string("Night"));
+  mode.share("input_select/mode/state", "Party");  // the YAML doesn't have it
+  CHECK_EQ(string(mode.entity.current_option()), string("Night"));
+}
+
+TEST(a_button_that_controls_home_assistant) {
+  espnow2mqtt_device::HomeAssistantButton movie;
+  Follower panel{};
+  movie.set_parent(&panel.device);
+  movie.set_entity_id("scene.movie");
+  movie.set_action("scene.turn_on");
+  movie.press();
+  CHECK(panel.calls() == Strings{R"({"action":"scene.turn_on","entity_id":"scene.movie","data":""})"});
+}
+
+TEST(a_text_that_controls_home_assistant) {
+  Control<espnow2mqtt_device::HomeAssistantText> note("input_text.note", "input_text.set_value");
+  note.entity.traits.set_max_length(150);
+  note.entity.make_call().set_value("Back \"soon\"").perform();
+  CHECK_EQ(note.asked(), string(R"({"action":"input_text.set_value","entity_id":"input_text.note",)"
+                                R"("data":"{\"value\":\"Back \\\"soon\\\"\"}"})"));
+  CHECK(note.entity.state.empty());
+
+  note.share("input_text/note/state", "Back soon");
+  CHECK_EQ(note.entity.state, string("Back soon"));
+}
+
+TEST(a_radio_that_sends) {
+  Radio radio(433'920'000, 433'920'000);
+  Board device(&radio);
+  const Strings radios = world->on(PREFIX + "radio");
+  CHECK(!radios.empty() && radios.back().find(R"("min_frequency":433920000,"max_frequency":433920000)") != string::npos);
+  world->mqtt(PREFIX + "set/it", "OOK,433920000,5,350,-10850,1050,-350");
+  device.run(3000);
+  CHECK_EQ(radio.frequency, 433'920'000u);
+  CHECK_EQ(radio.times, 5u);
+  CHECK(radio.sent == std::vector<int32_t>{350, -10850, 1050, -350});
+}
+
+TEST(a_radio_has_a_range_of_whole_kilohertz) {
+  Radio radio(433'050'999, 434'790'001);
+  Board device(&radio);
+  const Strings radios = world->on(PREFIX + "radio");
+  CHECK(!radios.empty() && radios.back().find(R"("min_frequency":433050000,"max_frequency":434791000)") != string::npos);
+}
+
+TEST(a_radio_for_any_frequency) {
+  Radio radio;
+  Board device(&radio);
+  const Strings radios = world->on(PREFIX + "radio");
+  CHECK(!radios.empty() && radios.back().find("min_frequency") == string::npos);
+}
+
+TEST(a_radio_that_hears) {
+  Radio radio(0, 0, true);
+  Board device(&radio);
+  const Strings radios = world->on(PREFIX + "radio");
+  CHECK(!radios.empty() && radios.back().find(R"("schema":"receiver")") != string::npos);
+  std::vector<int32_t> code;
+  for (int bit = 0; bit < 12; ++bit)
+    code.insert(code.end(), {bit % 3 == 0 ? 1050 : 350, bit % 3 == 0 ? -350 : -1050});
+  const auto hear = [&] {
+    radio.on_receive(remote_base::RemoteReceiveData(code, 25, remote_base::TOLERANCE_MODE_PERCENTAGE));
+    device.run(100);
+  };
+  hear();
+  hear();  // the remote repeats its signal while its button is held
+  device.run(1000);
+  CHECK_EQ(world->on(PREFIX + "event/it").size(), 1u);
+  CHECK(world->on(PREFIX + "event/it").back().find(R"("modulation":"OOK","timings":[1050,-350,350,-1050,)") !=
+        string::npos);
+  hear();
+  device.run(1000);
+  CHECK_EQ(world->on(PREFIX + "event/it").size(), 2u);
 }

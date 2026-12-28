@@ -31,7 +31,7 @@ If Home Assistant runs in a container, it has no apps. Run a broker such as [Mos
 
 For most homes, a bridge on Wi-Fi is right: **[install it from your browser](flash.md)**. You connect the board, press a button and enter your Wi-Fi. After that it needs only power, so it can go on any USB charger.
 
-Instead of Wi-Fi, it can use a USB cable to the computer that runs Home Assistant. And instead of the browser, you can install either one with ESPHome. [Set up a bridge](bridges.md) helps you choose.
+Instead of Wi-Fi, it can use a USB cable to the computer that runs Home Assistant, or [a network cable](ethernet-browser.md). And instead of the browser, you can install either one with ESPHome. [Set up a bridge](bridges.md) helps you choose.
 
 ## 3. Add it to Home Assistant
 
@@ -46,7 +46,7 @@ This shows that the bridge works before you change your own devices. [Install th
 Until you pair it, the device doesn't show up in Home Assistant.
 
 1. Put the device within about a meter of the bridge, and leave it on. Any USB power will do.
-2. In Home Assistant, open **ESP-NOW** in the sidebar and select **Pair new device**. A countdown of 2 minutes starts.
+2. In Home Assistant, open **ESP-NOW** in the sidebar, and select **Pair new device** and then **Start pairing**. A countdown of 2 minutes starts.
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="./images/page-pairing-dark.webp">
@@ -62,9 +62,9 @@ A board that was paired before doesn't look for a bridge by itself. During the c
 
 ## 6. Connect your own devices {#connect}
 
-- **[With ESPHome](esphome.md):** take a config that you have, replace its Wi-Fi part with a few lines, and install it. This is the easiest way for most devices. For a new device, the **ESP-NOW** page [makes the config](esphome.md#first-device).
+- **[With ESPHome](esphome.md):** take a config that you have, replace its Wi-Fi part with a few lines, and install it. [Convert an existing config](https://shakogegia.github.io/espnow2mqtt/convert) does that for you. This is the easiest way for most devices. For a new device, the **ESP-NOW** page [makes the config](esphome.md#first-device).
 - **[With Arduino](arduino.md):** add the library to your own sketch.
 
-Then [pair each device](pairing.md) once, as in step 5. The [examples](examples.md) show how to connect different things. For a simple sensor, there is also a [ready-made one](sensor.md) that needs no config.
+Then [pair each device](pairing.md) once, as in step 5. When you bring it to its place, [Find a good place](range.md#place) shows how well the bridge hears it there. The [examples](examples.md) show how to connect different things. For a simple sensor, there is also a [ready-made one](sensor.md) that needs no config.
 
 If something doesn't work, [Troubleshooting](troubleshooting.md) explains the messages and what to try. [Common questions](faq.md) has short answers, such as how far it reaches and what happens while Home Assistant is off.

@@ -29,13 +29,16 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_subscribe,
         ws_pair,
         ws_stop_pairing,
+        ws_set_long_range,
         ws_forget,
         ws_install,
         ws_build,
         ws_decide,
         ws_change_links,
         ws_hide_automation,
+        ws_try_links,
         ws_remove_device,
+        ws_find_place,
         ws_keep_entities,
         ws_replacement,
         ws_replace_device,
@@ -52,8 +55,9 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_suggest_channel,
         ws_take_over,
         ws_connect_bridge,
-        ws_check_for_update,
         ws_set_battery,
+        ws_set_connection,
+        ws_move_device,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -105,6 +109,11 @@ def ws_subscribe(
     send()
     for entry in hass.config_entries.async_loaded_entries(DOMAIN):
         entry.runtime_data.installs.async_look_at_esphome()
+        entry.async_create_background_task(
+            hass,
+            entry.runtime_data.bridge_actions.async_look_for_updates(),
+            "ESP-NOW updates of the bridges",
+        )
 
 
 @websocket_api.require_admin
@@ -120,7 +129,7 @@ async def ws_pair(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Let one device pair during the next two minutes."""
-    await get_hub(hass).async_pair(msg["bridge"], msg["code"])
+    await get_hub(hass).bridge_actions.async_pair(msg["bridge"], msg["code"])
     connection.send_result(msg["id"])
 
 
@@ -133,7 +142,24 @@ async def ws_stop_pairing(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Stop pairing before the time is up."""
-    await get_hub(hass).async_stop_pairing(msg["bridge"])
+    await get_hub(hass).bridge_actions.async_stop_pairing(msg["bridge"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/set_long_range",
+        probatio.Required("bridge"): str,
+        probatio.Required("on"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_set_long_range(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Turn Long Range mode of a bridge on or off."""
+    await get_hub(hass).bridge_actions.async_set_long_range(msg["bridge"], msg["on"])
     connection.send_result(msg["id"])
 
 
@@ -216,7 +242,7 @@ async def ws_change_links(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Change what devices do to each other without Home Assistant."""
-    await get_hub(hass).async_change_links(
+    await get_hub(hass).direct.async_change(
         msg["bridge"], msg["remove"], msg["add"], paused=msg["paused"]
     )
     connection.send_result(msg["id"])
@@ -243,6 +269,23 @@ async def ws_hide_automation(
 
 @websocket_api.require_admin
 @websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/try_links",
+        probatio.Required("bridge"): str,
+        probatio.Required("links"): probatio.All([LINK], probatio.Length(min=1, max=16)),
+    }
+)
+@websocket_api.async_response
+async def ws_try_links(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Let a bridge do now what it does by itself after a press, and say what came of it."""
+    results = await get_hub(hass).direct.async_try(msg["bridge"], msg["links"])
+    connection.send_result(msg["id"], {"results": results})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
     {probatio.Required("type"): f"{DOMAIN}/remove_device", probatio.Required("mac"): str}
 )
 @websocket_api.async_response
@@ -251,6 +294,30 @@ async def ws_remove_device(
 ) -> None:
     """Remove a device from Home Assistant without the bridge."""
     await get_hub(hass).async_remove_device(msg["mac"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/find_place",
+        probatio.Required("mac"): str,
+        probatio.Optional("slow", default=False): bool,
+        probatio.Optional("way"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_find_place(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send how well the bridge hears a device, again and again until the page unsubscribes."""
+
+    @callback
+    def tell(place: dict[str, Any]) -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], place))
+
+    stop = await get_hub(hass).async_find_place(msg["mac"], tell, msg["slow"], msg.get("way"))
+    connection.subscriptions[msg["id"]] = stop
     connection.send_result(msg["id"])
 
 
@@ -417,7 +484,7 @@ async def ws_set_led(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Set the pin of the LED on the bridge's board."""
-    await get_hub(hass).async_set_led(
+    await get_hub(hass).bridge_actions.async_set_led(
         msg["bridge"], msg["pin"], inverted=msg["inverted"], color=msg["color"]
     )
     connection.send_result(msg["id"])
@@ -441,7 +508,7 @@ async def ws_set_antenna(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Choose the antenna of a bridge whose board has more than one."""
-    await get_hub(hass).async_set_antenna(msg["bridge"], msg["low"], msg["high"])
+    await get_hub(hass).bridge_actions.async_set_antenna(msg["bridge"], msg["low"], msg["high"])
     connection.send_result(msg["id"])
 
 
@@ -458,7 +525,7 @@ async def ws_set_channel(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Set the Wi-Fi channel of a bridge that has no Wi-Fi."""
-    await get_hub(hass).async_set_channel(msg["bridge"], msg["channel"])
+    await get_hub(hass).bridge_actions.async_set_channel(msg["bridge"], msg["channel"])
     connection.send_result(msg["id"])
 
 
@@ -474,7 +541,9 @@ async def ws_suggest_channel(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Return which channel is good for a bridge that has no Wi-Fi. That takes some seconds."""
-    connection.send_result(msg["id"], await get_hub(hass).async_suggest_channel(msg["bridge"]))
+    connection.send_result(
+        msg["id"], await get_hub(hass).bridge_actions.async_suggest_channel(msg["bridge"])
+    )
 
 
 @websocket_api.require_admin
@@ -490,7 +559,7 @@ async def ws_take_over(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Let a new bridge take the place of one that is gone."""
-    await get_hub(hass).async_take_over(msg["bridge"], msg["old"])
+    await get_hub(hass).bridge_actions.async_take_over(msg["bridge"], msg["old"])
     connection.send_result(msg["id"])
 
 
@@ -503,22 +572,8 @@ async def ws_connect_bridge(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Give a bridge that is not on MQTT the login of Home Assistant."""
-    await get_hub(hass).async_connect_bridge(msg["bridge"])
+    await get_hub(hass).bridge_actions.async_connect_bridge(msg["bridge"])
     connection.send_result(msg["id"])
-
-
-@websocket_api.require_admin
-@websocket_api.websocket_command(
-    {probatio.Required("type"): f"{DOMAIN}/check_for_update", probatio.Required("bridge"): str}
-)
-@websocket_api.async_response
-async def ws_check_for_update(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Look for new firmware of a bridge, and return what there is."""
-    connection.send_result(
-        msg["id"], await get_hub(hass).async_check_for_update(msg["bridge"])
-    )
 
 
 @websocket_api.require_admin
@@ -536,4 +591,39 @@ def ws_set_battery(
 ) -> None:
     """Remember the capacity of a device's battery in mAh, and its current in deep sleep in µA."""
     get_hub(hass).set_battery(msg["mac"], msg["capacity"], msg["sleep_current"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/set_connection",
+        probatio.Required("mac"): str,
+        # "direct" or the MAC address of a relay, and none to let the device choose
+        probatio.Required("connection"): probatio.Any(None, str),
+    }
+)
+@websocket_api.async_response
+async def ws_set_connection(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Choose how a device reaches its bridge."""
+    await get_hub(hass).async_set_connection(msg["mac"], msg["connection"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/move_device",
+        probatio.Required("mac"): str,
+        probatio.Required("bridge"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_move_device(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Give a device to another bridge."""
+    await get_hub(hass).async_move_device(msg["mac"], msg["bridge"])
     connection.send_result(msg["id"])

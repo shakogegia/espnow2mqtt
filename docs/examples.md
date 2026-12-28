@@ -3,7 +3,7 @@
 These show how to connect different things to the bridge. Copy one, or take the part that you need for your own device. They are only a start: anything that ESPHome or an Arduino library supports can connect.
 
 - **ESPHome, the short way:** the **ESP-NOW** page [makes a new device](esphome.md#first-device) from most of these examples, with your name and chip already in it.
-- **ESPHome, by hand:** copy the file into a new device in ESPHome. Set the chip of your board and the pins at the places that the file names. [Connect an ESPHome device](esphome.md) has the steps.
+- **ESPHome, by hand:** in ESPHome, select **Create device**, **Advanced set up options** and **Empty Configuration**, and replace what is there with the file. Set the chip of your board and the pins at the places that the file names. [Connect an ESPHome device](esphome.md) has the steps.
 - **Arduino:** the examples are in the menu of the Arduino IDE, and [work with PlatformIO](arduino.md#try-the-examples) too.
 
 Then [pair the device](pairing.md). [Device types](types.md) lists everything that Home Assistant can show.
@@ -41,8 +41,10 @@ These two install from your browser, to try the bridge quickly:
 | What you connect | Power | Example |
 |---|---|---|
 | One button, for a light or a doorbell | Battery | [ESPHome](../examples/esphome/button.yaml) |
+| One button, with a single, a double and a long press | Mains | [ESPHome](button-automation.md#double) |
 | A remote control with four buttons | Battery | [Arduino](../examples/remote/src/main.cpp) |
 | An infrared remote for the television or the air conditioner | Mains | [ESPHome](../examples/esphome/infrared.yaml) |
+| A radio remote for sockets, blinds or a cooker hood on 433 MHz | Mains | [ESPHome](../examples/esphome/radio.yaml) |
 
 ## Switch and move things
 

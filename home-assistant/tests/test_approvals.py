@@ -4,15 +4,17 @@ import asyncio
 import json
 from types import SimpleNamespace
 
-import pytest
 from homeassistant.components import persistent_notification
 from homeassistant.components.automation import DATA_COMPONENT
 from homeassistant.components.mqtt.const import MQTT_CONNECTION_STATE
 from homeassistant.components.persistent_notification import DOMAIN as NOTIFICATIONS
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.setup import async_setup_component
+import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
+    async_capture_events,
     async_fire_mqtt_message,
     async_mock_service,
 )
@@ -24,11 +26,6 @@ MAC = "a10203040506"
 BASE = f"espnow2mqtt/{MAC}"
 CONFIG = f"homeassistant/device/espnow2mqtt_{MAC}/config"
 TOGGLE = ["action", "light.toggle", "light.desk"]
-
-
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
 
 
 @pytest.fixture
@@ -210,6 +207,82 @@ async def test_an_action_that_fails(hass, entry):
     assert results(entry) == ["failed"]
 
 
+# Events
+
+RING = ["action", "homeassistant.event", "esphome.doorbell"]
+
+
+async def ring(hass, event="esphome.doorbell", data='{"door": "front", "device_id": "mine"}'):
+    await call(hass, action="homeassistant.event", entity=event, data=data)
+
+
+async def test_a_device_fires_an_event_after_a_person_allowed_it(hass, entry):
+    events = async_capture_events(hass, "esphome.doorbell")
+    await ring(hass)
+    assert events == []
+    assert device(entry)["requests"] == [RING]
+
+    await decide(hass, entry, RING, True)
+    assert events == []  # an old press must not act late
+    await ring(hass)
+    assert [event.data for event in events] == [{"door": "front", "device_id": None}]
+
+    # As with ESPHome on Wi-Fi, the event says which device it was, whatever the device says
+    sensor = {"platform": "sensor", "unique_id": f"{MAC}_t", "state_topic": f"{BASE}/state/t"}
+    described = {
+        "device": {"name": "Button", "identifiers": [f"espnow2mqtt_{MAC}"]},
+        "origin": {"name": "espnow2mqtt"},
+        "components": {"t": sensor},
+    }
+    await send(hass, CONFIG, described)
+    await ring(hass)
+    known = dr.async_get(hass).async_get_device_by_identifier(
+        ("mqtt", f"espnow2mqtt_{MAC}"), hass.config_entries.async_entries("mqtt")[0].entry_id
+    )
+    assert known is not None
+    assert events[1].data == {"door": "front", "device_id": known.id}
+
+    # Each event needs its own yes
+    others = async_capture_events(hass, "esphome.alarm")
+    await ring(hass, event="esphome.alarm", data="")
+    assert others == []
+    assert results(entry) == ["asked", "ran", "ran", "asked"]
+
+
+async def test_a_refused_event_stays_quiet(hass, entry):
+    events = async_capture_events(hass, "esphome.doorbell")
+    await ring(hass)
+    await decide(hass, entry, RING, False)
+    await ring(hass)
+    assert events == []
+    assert results(entry) == ["asked", "refused"]
+
+
+@pytest.mark.parametrize(
+    "event", ["", "homeassistant.stop", "state_changed.x", "call_service.light", "esphome.Door"]
+)
+async def test_a_device_fires_only_events_of_esphome(hass, entry, event):
+    await ring(hass, event=event)
+    assert device(entry)["requests"] == []
+    assert results(entry) == ["invalid"]
+
+
+async def test_an_event_does_not_wait_for_the_blueprint(hass, entry):
+    """The automation from the blueprint can't fire an event, so it doesn't take this."""
+    events = async_capture_events(hass, "esphome.doorbell")
+    config = {
+        "use_blueprint": {"path": "espnow2mqtt/device_actions.yaml", "input": {"device_mac": MAC}}
+    }
+    hass.data[DATA_COMPONENT] = SimpleNamespace(
+        entities=[SimpleNamespace(is_on=True, raw_config=config)]
+    )
+    await decide(hass, entry, RING, True)
+    await ring(hass)
+    del hass.data[DATA_COMPONENT]
+    assert len(events) == 1
+    assert results(entry) == ["ran"]
+
+
 async def test_an_automation_from_the_blueprint_comes_first(hass, entry, toggles, monkeypatch):
     await decide(hass, entry, TOGGLE, True)
     config = {
@@ -228,12 +301,102 @@ async def test_an_automation_from_the_blueprint_comes_first(hass, entry, toggles
     assert results(entry) == ["blueprint", "ran"]
 
 
+# Templates
+
+
+def templated(templates, variables=None, **data):
+    return json.dumps({**data, "data_template": [templates, variables or {}]})
+
+
+async def test_home_assistant_fills_in_the_templates_of_a_call(hass, entry):
+    calls = async_mock_service(hass, "notify", "phone")
+    request = ["action", "notify.phone", ""]
+    data = templated(
+        {"message": "It is {{ humidity | round(1) }} % in the {{ room }}", "level": "{{ level }}"},
+        {"humidity": 45.26, "room": "hall", "level": 3},
+        title="Air",
+    )
+    await call(hass, "notify.phone", "", data)
+    assert calls == []
+    await decide(hass, entry, request, True)
+    await call(hass, "notify.phone", "", data)
+    # A template that is a number alone gives a number, as with ESPHome on Wi-Fi
+    assert [dict(call.data) for call in calls] == [
+        {"title": "Air", "message": "It is 45.3 % in the hall", "level": 3}
+    ]
+    assert results(entry) == ["asked", "ran"]
+
+
+async def test_a_template_of_a_device_reads_no_states(hass, entry):
+    calls = async_mock_service(hass, "notify", "phone")
+    hass.states.async_set("lock.front_door", "locked", {"code": "1234"})
+    await decide(hass, entry, ["action", "notify.phone", ""], True)
+    for template in (
+        "{{ states('lock.front_door') }}",
+        "{{ state_attr('lock.front_door', 'code') }}",
+        "{{ states.lock.front_door.state }}",
+        "{{ is_state('lock.front_door', 'locked') }}",
+        "{{ 1 / 0 }}",
+        "{{ open",
+    ):
+        await call(hass, "notify.phone", "", templated({"message": template}))
+    assert calls == []
+    assert set(results(entry)) == {"failed"}
+
+
+@pytest.mark.parametrize(
+    "templates",
+    [
+        {"message": "x"},
+        [{"message": "x"}],
+        [{"message": 1}, {}],
+        [{"message": "x"}, []],
+        [{"entity_id": "light.{{ name }}"}, {"name": "hall"}],
+        [{"area_id": "{{ name }}"}, {"name": "hall"}],
+    ],
+)
+async def test_templates_in_another_form_are_refused(hass, entry, templates):
+    calls = async_mock_service(hass, "light", "toggle")
+    await decide(hass, entry, ["action", "light.toggle", "light.desk"], True)
+    await call(hass, data=json.dumps({"data_template": templates}))
+    assert calls == []
+    assert results(entry) == ["invalid"]
+
+
+@pytest.mark.parametrize(
+    "templates",
+    [
+        [{"entities": "{{ room }}"}, {"room": "hall"}],
+        [{"more": "{{ room }}"}, {"room": {"entity_id": "light.hall"}}],
+    ],
+)
+async def test_a_template_names_no_target_that_nobody_allowed(hass, entry, templates):
+    """As without a template: an action without an entity must not get one in its data."""
+    calls = async_mock_service(hass, "notify", "phone")
+    await decide(hass, entry, ["action", "notify.phone", ""], True)
+    await call(hass, "notify.phone", "", json.dumps({"data_template": templates}))
+    assert calls == []
+    assert results(entry) == ["invalid"]
+
+
+async def test_an_event_takes_templates_too(hass, entry):
+    events = async_capture_events(hass, "esphome.doorbell")
+    await decide(hass, entry, RING, True)
+    await ring(hass, data=templated({"times": "{{ presses + 1 }}"}, {"presses": 1}, door="front"))
+    assert [event.data for event in events] == [{"door": "front", "times": 2, "device_id": None}]
+
+
 # States
 
 
 async def test_states_are_shared_only_after_a_person_allowed_it(hass, entry, mqtt_mock):
     hass.states.async_set("light.desk", "on", {"brightness": 128, "name": "Désk"})
-    await send(hass, f"{BASE}/watch", ["light.desk", "light.desk#brightness", "bridge.time", "../x", 5], True)
+    await send(
+        hass,
+        f"{BASE}/watch",
+        ["light.desk", "light.desk#brightness", "bridge.time", "../x", 5],
+        True,
+    )
     state, brightness = ["state", "light.desk", ""], ["state", "light.desk", "brightness"]
     assert device(entry)["requests"] == [state, brightness]
     assert shared(mqtt_mock) == {}

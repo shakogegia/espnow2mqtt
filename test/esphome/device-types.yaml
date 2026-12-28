@@ -15,6 +15,16 @@ interval:
   - interval: 1min
     then:
       - espnow2mqtt_device.tag_scanned: 04-A2-B3
+      # Templates that Home Assistant fills in, in a call and in an event
+      - espnow2mqtt_device.call:
+          action: notify.phone
+          data: {title: Air}
+          data_template: {message: "It is {{ humidity }} %"}
+          variables: {humidity: return 48.2f;}
+      - espnow2mqtt_device.event:
+          event: esphome.air
+          data_template: {text: !lambda 'return "{{ room }}";'}
+          variables: {room: 'return "hall";'}
 
 espnow2mqtt_device:
   id: bridge
@@ -28,6 +38,7 @@ espnow2mqtt_device:
   datetimes: [filter_changed, wake_up, next_visit]
   water_heaters: [boiler, tank]
   alarm_control_panels: [house_alarm]
+  radio_frequencies: [radio, radio_remotes]
   humidifiers:
     - id: humidifier
       name: Humidifier
@@ -176,6 +187,8 @@ fan:
     preset_modes: [Night, Turbo]
 
 sensor:
+  - {platform: espnow2mqtt_device, id: outside, entity_id: sensor.outside_temperature}
+  - {platform: espnow2mqtt_device, id: desk_brightness, entity_id: light.desk, attribute: brightness}
   - platform: template
     id: room_temperature
     name: Room
@@ -187,6 +200,7 @@ sensor:
 
 switch:
   - {platform: template, id: humidifier_on, optimistic: true}
+  - {platform: espnow2mqtt_device, id: desk_light, entity_id: light.desk}
 
 number:
   - platform: template
@@ -195,12 +209,21 @@ number:
     max_value: 80
     step: 1
     optimistic: true
+  - {platform: espnow2mqtt_device, id: wanted_temperature, entity_id: input_number.wanted_temperature}
 
 select:
   - {platform: template, id: humidifier_mode, options: [Normal, Quiet], optimistic: true}
+  - {platform: espnow2mqtt_device, id: house_mode, entity_id: input_select.house_mode, options: [Day, Night]}
+
+button:
+  - {platform: espnow2mqtt_device, id: movie_scene, entity_id: scene.movie}
 
 binary_sensor:
   - {platform: template, id: humidifier_runs, lambda: return true;}
+  - {platform: espnow2mqtt_device, id: front_door, entity_id: binary_sensor.front_door}
+
+text_sensor:
+  - {platform: espnow2mqtt_device, id: weather, entity_id: weather.home}
 
 climate:
   - platform: thermostat
@@ -247,9 +270,15 @@ alarm_control_panel:
 
 remote_transmitter:
   - {id: infrared_led, pin: GPIO4, carrier_duty_percent: 50%}
+  - {id: radio_sender, pin: GPIO2, carrier_duty_percent: 100%}
 
 remote_receiver:
   - {id: infrared_sensor, pin: GPIO5}
+  - {id: radio_ear, pin: GPIO0}
+
+radio_frequency:
+  - {platform: ir_rf_proxy, id: radio, name: Radio, frequency: 433.92MHz, remote_transmitter_id: radio_sender}
+  - {platform: ir_rf_proxy, id: radio_remotes, name: Radio remotes, remote_receiver_id: radio_ear}
 
 time:
   - platform: espnow2mqtt_device
@@ -283,3 +312,4 @@ text:
     mode: text
     optimistic: true
     max_length: 100
+  - {platform: espnow2mqtt_device, id: door_note, entity_id: input_text.door_note}

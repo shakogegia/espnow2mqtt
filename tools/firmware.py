@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Builds the firmware for the browser installer, and describes the builds.
 
-  tools/firmware.py --matrix               the builds, as JSON for GitHub Actions
-  tools/firmware.py build <build> <folder> compiles one, such as bridge-esp32s3-uart
-  tools/firmware.py manifests <folder>     writes the manifests for all builds in it
-  tools/firmware.py site <out> <release>...
-                                           puts the files of releases where the website has
-                                           them. The first folder is the newest release
+tools/firmware.py --matrix               the builds, as JSON for GitHub Actions
+tools/firmware.py build <build> <folder> compiles one, such as bridge-esp32s3-uart
+tools/firmware.py manifests <folder>     writes the manifests for all builds in it
+tools/firmware.py site <out> <release>...
+                                         puts the files of releases where the website has
+                                         them. The first folder is the newest release
 """
 
 from dataclasses import dataclass
@@ -38,18 +38,28 @@ CHIPS = {
 SERIAL_ONLY = {"esp32", "esp32c2"}
 # Can be a device, but not the bridge
 DEVICE_ONLY = {"esp8266"}
+# With a network socket, whose pins are in firmware/bridge-ethernet-<board>.yaml
+ETHERNET_BOARDS = {
+    "wt32-eth01": "esp32",
+    "olimex-esp32-poe": "esp32",
+    "lilygo-t-eth-lite": "esp32",
+    "waveshare-esp32-s3-eth": "esp32s3",
+}
 
 
 @dataclass(frozen=True)
 class Build:
-    product: str  # bridge, bridge-usb, test-device or sensor
+    product: str  # bridge, bridge-usb, bridge-ethernet, test-device or sensor
     chip: str
     config: str  # in the repo
     esphome_name: str
     serial: str | None = None  # ESP Web Tools' serialType
+    board: str | None = None  # if it is only for that one
 
     @property
     def name(self) -> str:
+        if self.board:
+            return f"{self.product}-{self.board}"
         return f"{self.product}-{self.chip}" + ("-uart" if self.serial == "uart" else "")
 
     def file(self, kind: str) -> str:
@@ -63,13 +73,26 @@ def bridge(product: str, config: str, esphome_name: str) -> list[Build]:
             builds.append(Build(product, chip, f"firmware/{config}.yaml", esphome_name))
         elif chip not in DEVICE_ONLY:
             builds.append(Build(product, chip, f"firmware/{config}.yaml", esphome_name, "cdc"))
-            builds.append(Build(product, chip, f"firmware/{config}-uart.yaml", esphome_name, "uart"))
+            builds.append(
+                Build(product, chip, f"firmware/{config}-uart.yaml", esphome_name, "uart")
+            )
     return builds
 
 
 BRIDGE = bridge("bridge", "bridge-installer", "espnow2mqtt")
 # Without Wi-Fi. It talks to Home Assistant over the cable.
 USB_BRIDGE = bridge("bridge-usb", "bridge-usb", "espnow2mqtt-usb")
+# On a network cable. The browser can't find out which board it has, so the page asks.
+ETHERNET_BRIDGE = [
+    Build(
+        "bridge-ethernet",
+        chip,
+        f"firmware/bridge-ethernet-{board}.yaml",
+        "espnow2mqtt",
+        board=board,
+    )
+    for board, chip in ETHERNET_BOARDS.items()
+]
 
 
 def device(product: str, esphome_name: str) -> list[Build]:
@@ -87,7 +110,9 @@ def device(product: str, esphome_name: str) -> list[Build]:
 
 TEST_DEVICE = device("test-device", "espnow-test-device")
 SENSOR = device("sensor", "espnow-sensor")
-BUILDS = {build.name: build for build in BRIDGE + USB_BRIDGE + TEST_DEVICE + SENSOR}
+BUILDS = {
+    build.name: build for build in BRIDGE + USB_BRIDGE + ETHERNET_BRIDGE + TEST_DEVICE + SENSOR
+}
 
 
 def compile_build(build: Build, out: Path) -> None:
@@ -143,18 +168,50 @@ def write_manifests(folder: Path) -> None:
     # An updating bridge takes the first build for its chip, so cdc comes before uart
     # here, and the uart builds have a manifest of their own.
     write_manifest(folder, "manifest.json", "ESP-NOW Bridge", BRIDGE, new_install_prompt_erase=True)
-    write_manifest(folder, "manifest-uart.json", "ESP-NOW Bridge",
-                   [b for b in BRIDGE if b.serial == "uart"])
+    write_manifest(
+        folder, "manifest-uart.json", "ESP-NOW Bridge", [b for b in BRIDGE if b.serial == "uart"]
+    )
     # These have no Wi-Fi to ask for. Both kinds of USB ports need the right build here, also for
     # an update, so firmware/bridge-usb-uart.yaml has the address of the second one.
-    write_manifest(folder, "manifest-usb.json", "ESP-NOW USB bridge", USB_BRIDGE,
-                   new_install_prompt_erase=True, new_install_improv_wait_time=0)
-    write_manifest(folder, "manifest-usb-uart.json", "ESP-NOW USB bridge",
-                   [b for b in USB_BRIDGE if b.serial == "uart"])
-    write_manifest(folder, "manifest-test-device.json", "ESP-NOW test device", TEST_DEVICE,
-                   new_install_prompt_erase=True, new_install_improv_wait_time=0)
-    write_manifest(folder, "manifest-sensor.json", "ESP-NOW sensor", SENSOR,
-                   new_install_prompt_erase=True, new_install_improv_wait_time=0)
+    write_manifest(
+        folder,
+        "manifest-usb.json",
+        "ESP-NOW USB bridge",
+        USB_BRIDGE,
+        new_install_prompt_erase=True,
+        new_install_improv_wait_time=0,
+    )
+    write_manifest(
+        folder,
+        "manifest-usb-uart.json",
+        "ESP-NOW USB bridge",
+        [b for b in USB_BRIDGE if b.serial == "uart"],
+    )
+    for build in ETHERNET_BRIDGE:
+        write_manifest(
+            folder,
+            f"manifest-ethernet-{build.board}.json",
+            "ESP-NOW Bridge",
+            [build],
+            new_install_prompt_erase=True,
+            new_install_improv_wait_time=0,
+        )
+    write_manifest(
+        folder,
+        "manifest-test-device.json",
+        "ESP-NOW test device",
+        TEST_DEVICE,
+        new_install_prompt_erase=True,
+        new_install_improv_wait_time=0,
+    )
+    write_manifest(
+        folder,
+        "manifest-sensor.json",
+        "ESP-NOW sensor",
+        SENSOR,
+        new_install_prompt_erase=True,
+        new_install_improv_wait_time=0,
+    )
 
 
 def write_site(out: Path, releases: list[Path]) -> None:
@@ -162,7 +219,13 @@ def write_site(out: Path, releases: list[Path]) -> None:
     products = {
         "bridge": {
             name: name
-            for name in ("manifest.json", "manifest-uart.json", "manifest-usb.json", "manifest-usb-uart.json")
+            for name in (
+                "manifest.json",
+                "manifest-uart.json",
+                "manifest-usb.json",
+                "manifest-usb-uart.json",
+                *(f"manifest-ethernet-{board}.json" for board in ETHERNET_BOARDS),
+            )
         },
         "test-device": {"manifest-test-device.json": "manifest.json"},
         "sensor": {"manifest-sensor.json": "manifest.json"},

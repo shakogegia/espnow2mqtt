@@ -2,13 +2,17 @@
 // lose power at any call, its flash can fail, and its RTC memory can go bad.
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <map>
 #include <memory>
+#include <random>
 #include <string>
 #include <utility>
 
 #include "check.h"
+#include "espnow2mqtt/action.h"
 #include "espnow2mqtt/bridge.h"
 #include "espnow2mqtt/device_driver.h"
 
@@ -81,6 +85,7 @@ struct Chip final : DevicePort {
   DeviceFlash flash;
   DeviceRtc memory;
   WakeReason reason = WakeReason::Reset;
+  StartReason start = StartReason::None;  // of a real chip, after a reset
   PinLevels woken_by;
 
   // What doesn't.
@@ -124,6 +129,7 @@ struct Chip final : DevicePort {
   Mac mac() override { return kDeviceMac; }
   uint64_t now_ms() override { return air.now - started; }
   WakeReason wake_reason() override { return reason; }
+  StartReason start_reason() override { return start; }
   PinLevels wake_pins() override { return woken_by; }
   DeviceRtc take_rtc() override { return std::exchange(memory, DeviceRtc{}); }
   void keep_rtc(const DeviceRtc& rtc) override { memory = rtc; }
@@ -197,6 +203,7 @@ struct Node {
   bool stays_awake = false;
   std::string code;
   bool has_controls = true;
+  bool live_log = false;
   std::vector<std::string> watched;
   uint16_t expire_after_s = 0;
 
@@ -226,6 +233,7 @@ struct Node {
     options.pairing_code = code;
     options.stays_awake = stays_awake;
     options.expire_after_s = expire_after_s;
+    options.live_log = live_log;
     driver = std::make_unique<DeviceDriver>(chip, options);
     temperature = driver->add(entity(EntityKind::Sensor, "temperature"));
     Entity e = entity(EntityKind::Event, "button");
@@ -589,6 +597,390 @@ TEST(driver_does_not_trust_the_rtc_memory_after_a_reset) {
   CHECK_EQ(node.chip.flash.epoch, epoch + 1);
 }
 
+// What Home Assistant heard about the starts of the device, in order
+std::vector<std::string> starts(const Air& air) {
+  std::vector<std::string> all;
+  for (const std::string& message : air.on(kPrefix + "diagnostics")) {
+    const size_t at = message.find("\"start\":\"");
+    if (at != std::string::npos) all.push_back(message.substr(at + 9, message.find('"', at + 9) - at - 9));
+  }
+  return all;
+}
+
+TEST(driver_says_once_why_a_sleeping_device_started) {
+  Air air;
+  Node node(air);
+  node.pair();
+  const auto wake = [&](WakeReason why, StartReason start) {
+    air.now += 10 * 60000;
+    node.chip.start = start;
+    node.start(why);
+    node.driver->set(node.temperature, 20);
+    node.driver->sleep({10 * 60000, {}});
+    node.run();
+    CHECK(node.chip.asleep.has_value());
+  };
+  // It crashed in its sleep or while it was awake, and says so in the same wake
+  wake(WakeReason::Reset, StartReason::Crash);
+  CHECK(starts(air) == (std::vector<std::string>{"crash"}));
+  // A wake from deep sleep is no start, whatever the chip says
+  wake(WakeReason::Timer, StartReason::Crash);
+  wake(WakeReason::Pin, StartReason::Power);
+  CHECK(starts(air) == (std::vector<std::string>{"crash"}));
+
+  // A new battery, or a timer that gives it power for every report
+  wake(WakeReason::Reset, StartReason::Power);
+  // Its reset button is how somebody wakes it by hand
+  wake(WakeReason::Reset, StartReason::Reset);
+  // A chip that doesn't know
+  wake(WakeReason::Reset, StartReason::None);
+  CHECK(starts(air) == (std::vector<std::string>{"crash"}));
+  wake(WakeReason::Reset, StartReason::Brownout);
+  CHECK(starts(air) == (std::vector<std::string>{"crash", "brownout"}));
+}
+
+TEST(driver_keeps_the_reason_for_a_start_until_the_bridge_has_heard_it) {
+  Air air;
+  Node node(air);
+  node.pair();
+  // The bridge is out of reach when the device comes back from a watchdog reset
+  node.chip.start = StartReason::Watchdog;
+  air.answers = false;
+  node.start(WakeReason::Reset);
+  node.driver->set(node.temperature, 20);
+  node.driver->sleep({60000, {}});
+  node.run();
+  REQUIRE(node.chip.asleep.has_value());
+  CHECK(starts(air).empty());
+
+  // It says so after its next wake, which is no start itself
+  air.answers = true;
+  node.chip.start = StartReason::None;
+  for (int i = 0; i < 2; ++i) {
+    air.now += 60000;
+    node.start(WakeReason::Timer);
+    node.driver->set(node.temperature, 21 + i);
+    node.driver->sleep({60000, {}});
+    node.run();
+    REQUIRE(node.chip.asleep.has_value());
+    CHECK(starts(air) == (std::vector<std::string>{"watchdog"}));
+  }
+}
+
+TEST(driver_says_why_a_device_that_is_always_on_started) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.permit_join();
+  node.start();
+  node.run();
+  CHECK(starts(air).empty());  // the chip of this test gave no reason
+  const size_t before = air.on(kPrefix + "diagnostics").size();
+  node.chip.start = StartReason::Reset;
+  node.start(WakeReason::Reset);
+  node.run();
+  node.pass(1000);
+  // Right after the first answer, and not with the Hello a minute later
+  CHECK(starts(air) == (std::vector<std::string>{"reset"}));
+  node.pass(3 * 60000);
+  CHECK(starts(air) == (std::vector<std::string>{"reset"}));
+  CHECK(air.on(kPrefix + "diagnostics").size() > before + 1);
+}
+
+std::string last_line(const Air& air) {
+  const Strings log = air.on(kPrefix + "log");
+  return log.empty() ? "(nothing)" : log.back();
+}
+
+TEST(driver_says_a_warning_of_a_sleeping_device_once) {
+  Air air;
+  Node node(air);
+  node.pair();
+  // How many lines Home Assistant has after a wake with these warnings, and how many packets it took
+  size_t packets = 0;
+  const auto wake = [&](const Strings& warnings) {
+    air.now += 10 * 60000;
+    const size_t before = air.sent.size();
+    node.start(WakeReason::Timer);
+    for (const std::string& warning : warnings) node.driver->warn(warning);
+    node.driver->set(node.temperature, 20);
+    node.driver->sleep({10 * 60000, {}});
+    node.run();
+    CHECK(node.chip.asleep.has_value());
+    packets = air.sent.size() - before;
+    return air.on(kPrefix + "log").size();
+  };
+  // Wakes that tell the time awake take a packet more, so first get past these
+  for (int i = 0; i < 16; ++i) wake({});
+  CHECK(wake({}) == 0);
+  CHECK_EQ(packets, 1u);
+  CHECK(wake({"No answer from the sensor"}) == 1);
+  CHECK_EQ(packets, 2u);
+  CHECK_EQ(last_line(air),
+           std::string(R"({"level":"warning","text":"No answer from the sensor"})"));
+  // The same in the next wakes is no news, and takes no packet
+  CHECK(wake({"No answer from the sensor"}) == 1);
+  CHECK_EQ(packets, 1u);
+  CHECK(wake({"No answer from the sensor", "No answer from the sensor"}) == 1);
+  CHECK_EQ(packets, 1u);
+  // Another one next to it, in one packet with whatever else is new
+  CHECK(wake({"No answer from the sensor", "The battery is low", "The display is gone"}) == 3);
+  CHECK_EQ(packets, 2u);
+  CHECK(wake({"The display is gone", "No answer from the sensor", "The battery is low"}) == 3);
+  CHECK_EQ(packets, 1u);
+  // It was fine for a wake, and then it comes back
+  CHECK(wake({"The battery is low"}) == 3);
+  CHECK(wake({}) == 3);
+  CHECK(wake({"No answer from the sensor"}) == 4);
+  CHECK(wake({"The battery is low"}) == 5);
+  // An error with the same text is another line
+  node.start(WakeReason::Timer);
+  node.driver->error("The battery is low");
+  node.driver->set(node.temperature, 21);
+  node.driver->sleep({10 * 60000, {}});
+  node.run();
+  CHECK_EQ(last_line(air),
+           std::string(R"({"level":"error","text":"The battery is low"})"));
+}
+
+TEST(driver_says_a_warning_of_a_sleeping_device_that_has_nothing_else_to_say) {
+  Air air;
+  Node node(air);
+  node.pair();
+  air.now += 60000;
+  node.start(WakeReason::Timer);
+  node.driver->warn("The door sensor is gone");
+  node.driver->sleep({60000, {}});
+  node.run();
+  REQUIRE(node.chip.asleep.has_value());
+  CHECK(air.on(kPrefix + "log").size() == 1);
+
+  // A long line is cut, at a whole character
+  air.now += 60000;
+  node.start(WakeReason::Timer);
+  node.driver->warn(std::string(118, 'a') + "\xC3\xA4\xC3\xA4");
+  node.driver->warn("");
+  node.driver->sleep({60000, {}});
+  node.run();
+  REQUIRE(air.on(kPrefix + "log").size() == 2);
+  CHECK_EQ(last_line(air),
+           R"({"level":"warning","text":")" + std::string(118, 'a') + "\xC3\xA4\"}");
+}
+
+TEST(driver_sleeps_with_a_warning_that_the_bridge_didnt_get) {
+  Air air;
+  Node node(air);
+  node.pair();
+  air.answers = false;
+  air.now += 60000;
+  node.start(WakeReason::Timer);
+  node.driver->set(node.temperature, 22);
+  node.driver->sleep({60000, {}});
+  // Something that warns whenever the bridge doesn't answer
+  const size_t before = air.sent.size();
+  const uint64_t since = air.now;
+  for (int i = 0; i < 2000 && node.running(); ++i) {
+    node.driver->warn("No answer " + std::to_string(i / 100));
+    node.pass(50);
+  }
+  REQUIRE(node.chip.asleep.has_value());
+  CHECK(air.sent.size() - before <= 2);
+  CHECK(air.now - since < 30000);
+
+  // The next wake says what it has then
+  air.answers = true;
+  air.now += 60000;
+  node.start(WakeReason::Timer);
+  node.driver->warn("The sensor is gone");
+  node.driver->set(node.temperature, 23);
+  node.driver->sleep({60000, {}});
+  node.run();
+  CHECK_EQ(last_line(air), std::string(R"({"level":"warning","text":"The sensor is gone"})"));
+  CHECK(air.on(kPrefix + "log").size() == 1);
+}
+
+TEST(driver_keeps_a_warning_while_the_bridge_is_away_from_a_device_that_is_always_on) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.permit_join();
+  node.start();
+  node.run();
+  node.pass(2 * 60000);
+  CHECK(air.on(kPrefix + "log").empty());
+
+  // With the next Hello, which is a minute away at most
+  node.driver->warn("No answer from the sensor");
+  node.pass(61000);
+  CHECK(air.on(kPrefix + "log").size() == 1);
+  // The same line again and again says nothing new for an hour
+  for (int i = 0; i < 30; ++i) {
+    node.driver->warn("No answer from the sensor");
+    node.pass(60000);
+  }
+  CHECK(air.on(kPrefix + "log").size() == 1);
+  node.pass(31 * 60000);
+  node.driver->warn("No answer from the sensor");
+  node.pass(61000);
+  CHECK(air.on(kPrefix + "log").size() == 2);
+
+  // Of many lines the last ones stay, until the bridge is back
+  air.answers = false;
+  for (int i = 0; i < 6; ++i) node.driver->error("Problem " + std::to_string(i));
+  node.pass(3 * 60000);
+  CHECK(air.on(kPrefix + "log").size() == 2);
+  air.answers = true;
+  node.pass(3 * 60000);
+  const Strings log = air.on(kPrefix + "log");
+  REQUIRE(log.size() == 6);
+  CHECK_EQ(log[2], std::string(R"({"level":"error","text":"Problem 2"})"));
+  CHECK_EQ(log[5], std::string(R"({"level":"error","text":"Problem 5"})"));
+}
+
+TEST(driver_doesnt_lose_a_warning_that_comes_while_a_hello_waits_for_its_answer) {
+  for (const bool live : {false, true}) {
+    Air air;
+    Node node(air);
+    node.stays_awake = node.live_log = true;
+    node.permit_join();
+    node.start();
+    node.run();
+    node.pass(2 * 60000);
+    if (live) {
+      air.mqtt(kPrefix + "set/live_log", "ON");
+      while (!node.driver->live_log()) node.pass(5);
+      node.pass(10 * 60000 - 50);
+    }
+
+    // The Hello has these four, and the bridge gets it only when it is sent again
+    air.answers = false;
+    for (int i = 0; i < 4; ++i) {
+      node.driver->log(live ? LogLevel::Info : LogLevel::Error, std::to_string(i));
+    }
+    const size_t sent = air.sent.size();
+    while (air.sent.size() == sent) node.pass(5);
+    CHECK_EQ(node.driver->live_log(), live);
+    while (node.driver->live_log()) node.pass(5);  // it ends in the meantime
+    node.driver->warn("New");
+    air.answers = true;
+    node.pass(2 * 60000);
+    const Strings log = air.on(kPrefix + "log");
+    CHECK(std::count(log.begin(), log.end(), R"({"level":"warning","text":"New"})") == 1);
+  }
+}
+
+TEST(driver_says_none_of_many_warnings_again_within_an_hour) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.permit_join();
+  node.start();
+  node.run();
+  node.pass(5000);
+  // As with several sensors that don't answer
+  for (int minute = 0; minute < 50; ++minute) {
+    for (int i = 0; i < 8; ++i) node.driver->warn("No answer from sensor " + std::to_string(i));
+    node.pass(60000);
+  }
+  CHECK_EQ(air.on(kPrefix + "log").size(), size_t{8});
+}
+
+TEST(driver_sends_every_line_while_the_live_log_is_on) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.live_log = true;
+  node.permit_join();
+  node.start();
+  node.run();
+  node.pass(5000);
+  const auto log = [&] { return air.on(kPrefix + "log"); };
+  const auto line = [](const char* level, const std::string& text) {
+    return std::string(R"({"level":")") + level + R"(","text":")" + text + "\"}";
+  };
+  const auto is_live = [&] {
+    const Strings states = air.on(kPrefix + "state/live_log");
+    return states.empty() ? std::string("(nothing)") : states.back();
+  };
+  // The switch is there and off, and what is for a cable stays on the device
+  CHECK_EQ(is_live(), std::string("OFF"));
+  CHECK(!node.driver->live_log());
+  node.driver->info("Started");
+  node.driver->debug("Reading 21.5");
+  node.pass(61000);
+  CHECK(log().empty());
+
+  air.mqtt(kPrefix + "set/live_log", "ON");
+  node.pass(3000);
+  CHECK(node.driver->live_log());
+  CHECK_EQ(is_live(), std::string("ON"));
+  // Within a second, in the order of the device, and the same line as often as the device says it
+  node.driver->info("Started");
+  node.driver->debug("Reading 21.5");
+  node.driver->warn("No answer");
+  node.driver->warn("No answer");
+  node.driver->error("Gone");
+  node.pass(1000);
+  CHECK(log() == (Strings{line("info", "Started"), line("debug", "Reading 21.5"),
+                         line("warning", "No answer"), line("warning", "No answer"),
+                         line("error", "Gone")}));
+
+  // Long lines don't fit into one packet together. None of them loses its end for that.
+  const std::string wide(70, 'w');
+  for (const char* number : {"1 ", "2 ", "3 "}) node.driver->info(number + wide);
+  node.pass(2000);
+  const Strings long_ones = log();
+  REQUIRE(long_ones.size() == 8);
+  CHECK_EQ(long_ones[5], line("info", "1 " + wide));
+  CHECK_EQ(long_ones[6], line("info", "2 " + wide));
+  CHECK_EQ(long_ones[7], line("info", "3 " + wide));
+
+  // More than it can keep: it says how many are missing, where they are missing
+  for (int i = 0; i < 40; ++i) node.driver->debug("Burst " + std::to_string(i));
+  node.pass(5000);
+  node.driver->debug("After");
+  node.pass(1000);
+  Strings all = log();
+  all.erase(all.begin() + 5, all.begin() + 8);  // the long ones
+  REQUIRE(all.size() == 5 + kMaxLiveLines + 2);
+  CHECK_EQ(all[5], line("debug", "Burst 0"));
+  CHECK_EQ(all[5 + kMaxLiveLines - 1], line("debug", "Burst " + std::to_string(kMaxLiveLines - 1)));
+  CHECK_EQ(all[5 + kMaxLiveLines],
+           line("info", std::to_string(40 - kMaxLiveLines) + " lines left out"));
+  CHECK_EQ(all.back(), line("debug", "After"));
+
+  // Off again
+  air.mqtt(kPrefix + "set/live_log", "OFF");
+  node.pass(3000);
+  CHECK(!node.driver->live_log());
+  node.driver->debug("Reading 21.6");
+  node.pass(61000);
+  CHECK(log().size() == all.size() + 3);
+
+  // It ends by itself, because a page that was closed doesn't turn it off
+  air.mqtt(kPrefix + "set/live_log", "ON");
+  node.pass(9 * 60000);
+  CHECK(node.driver->live_log());
+  node.pass(2 * 60000);
+  CHECK(!node.driver->live_log());
+  CHECK_EQ(is_live(), std::string("OFF"));
+  // And a warning from then is told once an hour again
+  node.driver->warn("No answer");
+  node.pass(61000);
+  node.driver->warn("No answer");
+  node.pass(61000);
+  CHECK(log().size() == all.size() + 3 + 1);
+}
+
+TEST(driver_has_no_live_log_on_a_device_that_sleeps) {
+  Air air;
+  Node node(air);
+  node.live_log = true;
+  node.pair();
+  CHECK(air.on(kPrefix + "state/live_log").empty());
+  CHECK(!node.driver->live_log());
+}
+
 TEST(driver_says_after_some_wakes_how_long_it_was_awake) {
   for (const bool has_controls : {false, true}) {
     Air air;
@@ -926,6 +1318,38 @@ TEST(driver_on_mains_power_repeats_every_state_for_a_new_bridge) {
   }
 }
 
+TEST(driver_on_mains_power_answers_twice_a_second_while_somebody_looks_for_a_place) {
+  Air air;
+  Node node(air);
+  node.stays_awake = true;
+  node.permit_join();
+  node.start();
+  node.pass(60000);
+  const auto heard = [&](uint32_t ms) {
+    air.published.clear();
+    node.pass(ms);
+    return air.on(kPrefix + "place").size();
+  };
+  CHECK_EQ(heard(20000), 0u);
+  air.mqtt(kPrefix + "set/e2m_place", "ON");
+  const size_t messages = heard(10000);
+  CHECK(messages >= 18 && messages <= 21);
+  CHECK(air.on(kPrefix + "place").back().find(R"("asked":10,"answers":10)") != std::string::npos);
+  air.mqtt(kPrefix + "set/e2m_place", "SLOW");
+  const size_t slow = heard(10000);
+  CHECK(slow >= 9 && slow <= 11);
+
+  // It walks out of range, and comes back
+  air.answers = false;
+  heard(5000);
+  air.answers = true;
+  air.mqtt(kPrefix + "set/e2m_place", "ON");
+  CHECK(heard(3000) >= 3);
+  CHECK(air.on(kPrefix + "place").back().find(R"("asked":10,"answers":10)") == std::string::npos);
+  heard(20000);
+  CHECK_EQ(heard(20000), 0u);  // nobody looks any more
+}
+
 TEST(driver_on_a_battery_looks_for_a_bridge_only_after_a_reset) {
   Air air;
   Node node(air);
@@ -1073,6 +1497,55 @@ TEST(driver_sends_and_hears_signals) {
   CHECK_EQ(heard[1], std::string(R"({"timings":[500,-600,700]})"));
 }
 
+TEST(driver_sends_and_hears_radio_signals) {
+  Air air;
+  Chip chip(air);
+  DeviceOptions options;
+  options.name = "Node";
+  options.stays_awake = true;
+  DeviceDriver driver(chip, options);
+  std::vector<RadioSignal> sent;
+  const uint8_t sender =
+      driver.add(Node::entity(EntityKind::RadioTransmitter, "sender"), [&](const Value& value) {
+        sent.push_back(radio_signal_of(value).value_or(RadioSignal{}));
+      });
+  const uint8_t ear = driver.add(Node::entity(EntityKind::RadioReceiver, "ear"));
+  const uint8_t eye = driver.add(Node::entity(EntityKind::InfraredReceiver, "eye"));
+  auto run = [&](int ms) {
+    for (int i = 0; i < ms; ++i) {
+      driver.loop();
+      ++air.now;
+      air.keep(air.bridge->tick(air.now));
+    }
+  };
+  air.mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  driver.begin();
+  while (!driver.paired()) run(5);
+  run(100);
+  air.published.clear();
+
+  air.mqtt(kPrefix + "set/sender", "OOK,433920000,8,350,-1050,350");
+  run(1000);
+  REQUIRE(sent.size() == 1);
+  CHECK_EQ(sent[0].times, 8);
+  CHECK(sent[0].timings == (std::vector<int32_t>{350, -1050, 350}));
+
+  RadioSignal code;
+  for (int i = 0; i < 50; ++i) code.timings.push_back(i % 2 == 0 ? 350 : -1050);
+  CHECK(driver.hear_radio(ear, code));
+  CHECK(!driver.hear_radio(ear, code));  // a repeat
+  CHECK(!driver.hear_radio(ear, RadioSignal{0, Modulation::OnOff, 1, {350, -90}}));  // noise
+  CHECK(!driver.hear_radio(ear, RadioSignal{}));
+  CHECK(!driver.hear(ear, Signal{0, code.timings}));
+  CHECK(!driver.hear_radio(eye, code));
+  CHECK(!driver.hear_radio(sender, code));
+  run(1000);
+  CHECK(driver.hear_radio(ear, code));
+  run(1000);
+  CHECK_EQ(air.on(kPrefix + "event/ear").size(), 2u);
+  CHECK(air.on(kPrefix + "event/eye").empty());
+}
+
 TEST(driver_of_an_alarm_checks_the_code_and_says_the_state) {
   Air air;
   Chip chip(air);
@@ -1094,6 +1567,10 @@ TEST(driver_of_an_alarm_checks_the_code_and_says_the_state) {
   Strings shown;
   driver.add(Node::entity(EntityKind::Notify, "display"),
              [&](const Value& value) { shown.push_back(std::get<std::string>(value)); });
+  Strings run_with;
+  Entity show = Node::entity(EntityKind::Action, "show");
+  show.options = {"line:string", "seconds:int"};
+  driver.add(show, [&](const Value& value) { run_with.push_back(std::get<std::string>(value)); });
   auto run = [&](int ms) {
     for (int i = 0; i < ms; ++i) {
       driver.loop();
@@ -1121,6 +1598,18 @@ TEST(driver_of_an_alarm_checks_the_code_and_says_the_state) {
   air.mqtt(kPrefix + "set/display", story);
   run(2000);
   CHECK(shown == (Strings{"Hi", story}));
+
+  // An action gets its values as they came, each of them, and nothing that doesn't fit
+  const std::string hello = R"({"line": "Hello", "seconds": 5})";
+  const std::string longer = R"({"seconds": 60, "line": ")" + std::string(300, 'l') + "\"}";
+  air.mqtt(kPrefix + "set/show", hello);
+  air.mqtt(kPrefix + "set/show", R"({"line": "Hello"})");
+  air.mqtt(kPrefix + "set/show", longer);
+  run(2000);
+  CHECK(run_with == (Strings{hello, longer}));
+  const Result<ActionValues> values = parse_action_values(run_with.front());
+  REQUIRE_OK(values);
+  CHECK(values->text("line") == std::string("Hello") && values->whole_number("seconds") == 5);
 }
 
 TEST(driver_that_is_only_there_says_so_after_each_sleep) {
@@ -1392,4 +1881,162 @@ TEST(only_a_camera_sends_pictures) {
   CHECK(!door.driver->send_picture(door.camera, data, kMaxPicture + 1));
   CHECK(!door.driver->send_picture(door.camera, nullptr, 100));
   CHECK(!door.driver->set(door.camera, 1));
+}
+
+// Makes up the life of a device: its flash, its radio and its power fail at any moment, its RTC
+// memory goes bad, and the bridge is away or restarts. Once all of that works again, the device
+// has to work too, without help. E2M_LIVES=20000 tries more of them, and E2M_FIRST_LIFE=123
+// E2M_LIVES=1 only number 123, and says what happens in it.
+namespace {
+
+uint32_t setting(const char* name, uint32_t normal) {
+  const char* value = std::getenv(name);
+  return value ? static_cast<uint32_t>(std::strtoul(value, nullptr, 10)) : normal;
+}
+
+class Life {
+ public:
+  Life(uint32_t number, bool traced) : random_(number), traced_(traced), node_(air_) {
+    node_.stays_awake = number % 3 == 0;
+    node_.chip.keeps_rtc = number % 5 != 0;
+    node_.chip.distorts = number % 7 == 0;
+    node_.has_controls = number % 4 != 0;
+    if (number % 2 == 0) node_.expire_after_s = 300;
+  }
+
+  void live() {
+    air_.mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+    start(WakeReason::Reset);
+    go_on(20000);
+    CHECK(node_.driver->paired() || node_.chip.asleep);
+    for (uint32_t steps = 20 + below(80); steps > 0; --steps) {
+      if (below(3) == 0) trouble();
+      if (below(3) == 0) use();
+      go_on(below(4) == 0 ? below(100000) : below(500));
+    }
+    say("calm");
+    air_.answers = node_.chip.readable = node_.chip.radio_works = true;
+    node_.chip.failing_save = kNever;
+    node_.chip.power_lost_at = kNever;
+    // One that sleeps waits up to an hour if its flash or its radio failed again and again
+    go_on(node_.stays_awake ? 3 * 60 * 1000 : 65 * 60 * 1000);
+    check();
+  }
+
+ private:
+  uint32_t below(uint32_t n) { return static_cast<uint32_t>(random_() % n); }
+
+  void say(const std::string& what) {
+    if (traced_) std::printf("%9llu %s\n", static_cast<unsigned long long>(air_.now), what.c_str());
+  }
+
+  void trouble() {
+    switch (below(9)) {
+      case 0: air_.answers = !air_.answers; return say(air_.answers ? "bridge near" : "bridge far");
+      case 1: node_.chip.readable = !node_.chip.readable; return say("flash readable or not");
+      case 2: node_.chip.radio_works = !node_.chip.radio_works; return say("radio works or not");
+      case 3: node_.chip.failing_save = node_.chip.saves; return say("next save fails");
+      case 4: node_.chip.power_lost_at = node_.chip.calls + static_cast<int>(below(12)); return say("power fails soon");
+      case 5: cut_ = true; return say("reset");
+      case 6: air_.start_bridge(); return say("bridge restarts");
+      case 7: air_.answers = true; return say("bridge near");
+      case 8: {
+        auto* bytes = reinterpret_cast<uint8_t*>(&node_.chip.memory);
+        bytes[below(sizeof node_.chip.memory)] ^= static_cast<uint8_t>(1u << below(8));
+        return say("RTC memory changes");
+      }
+    }
+  }
+
+  void use() {
+    if (node_.has_controls && below(2) == 0) {
+      say("command");
+      air_.mqtt(kPrefix + "set/relay", below(2) ? "ON" : "OFF");
+    } else if (!node_.running()) {
+      wakes_ = true;  // somebody opens the door
+    } else {
+      report();
+    }
+  }
+
+  void report() {
+    say("value " + std::to_string(value_ + 1));
+    if (node_.driver->set(node_.temperature, ++value_)) return;
+    CHECK(!node_.running());
+  }
+
+  void start(WakeReason why) {
+    say(why == WakeReason::Reset ? "starts" : "wakes");
+    node_.start(why);
+    if (!node_.running()) return;
+    report();
+    if (below(4) == 0 && node_.driver->fire(node_.button, "press")) ++events_;
+    if (!node_.stays_awake) node_.driver->sleep({30000 + below(60000), {}});
+  }
+
+  void go_on(uint32_t ms) {
+    for (const uint64_t end = air_.now + ms; air_.now < end;) {
+      if (cut_ || !node_.chip.powered || node_.chip.restarting) {
+        air_.now += 200;
+        cut_ = false;
+        start(WakeReason::Reset);
+      } else if (node_.chip.asleep) {
+        // Asleep for as long as it wants, and the bridge goes on
+        const uint64_t ms_left = node_.chip.asleep->ms;
+        CHECK(ms_left > 0);
+        const uint64_t until = air_.now + (wakes_ ? 10 : ms_left);
+        while (air_.now < until) {
+          air_.now = std::min(air_.now + 500, until);
+          air_.keep(air_.bridge->tick(air_.now));
+        }
+        start(wakes_ ? WakeReason::Pin : WakeReason::Timer);
+        wakes_ = false;
+      } else {
+        const bool busy = !node_.driver->idle() || !node_.stays_awake;
+        air_.now += busy ? 1 : 5;
+        air_.keep(air_.bridge->tick(air_.now));
+        node_.driver->loop();
+      }
+    }
+  }
+
+  void check() {
+    CHECK(node_.chip.flash.paired != 0);
+    // Values never go back
+    float last = 0;
+    for (const std::string& value : air_.on(kPrefix + "state/temperature")) {
+      const float now = std::strtof(value.c_str(), nullptr);
+      CHECK(now >= last);
+      last = now;
+    }
+    CHECK(static_cast<int>(last) + 2 >= value_);
+    CHECK(air_.on(kPrefix + "event/button").size() <= events_);
+    if (!node_.has_controls) return;
+    node_.relay_commands.clear();
+    say("last command");
+    air_.mqtt(kPrefix + "set/relay", "ON");
+    go_on(200 * 1000);
+    CHECK_EQ(node_.relay_commands.size(), size_t{1});
+  }
+
+  std::mt19937 random_;
+  bool traced_;
+  Air air_;
+  Node node_;
+  int value_ = 0;
+  size_t events_ = 0;
+  bool cut_ = false, wakes_ = false;
+};
+
+}  // namespace
+
+TEST(driver_works_after_random_lives) {
+  const uint32_t first = setting("E2M_FIRST_LIFE", 0), lives = setting("E2M_LIVES", 40);
+  for (uint32_t number = first; number < first + lives; ++number) {
+    const int before = check::failures();
+    Life(number, lives == 1).live();
+    if (check::failures() == before) continue;
+    std::printf("  random life %u\n", static_cast<unsigned>(number));
+    if (check::failures() > 10) return;
+  }
 }

@@ -16,7 +16,7 @@ This is for a bridge that you [installed from the browser](bridges.md#install). 
 ## From USB to Wi-Fi {#usb-to-wifi}
 
 1. Leave the bridge plugged into the computer that runs Home Assistant.
-2. On the **ESP-NOW** page, click the pencil on the bridge's card.
+2. On the **ESP-NOW** page, select **[Settings](bridge.md#settings)** on the bridge's card.
 3. Next to **Wi-Fi**, click **Use it**. Type the name and the password of your 2.4 GHz network, and click **Use Wi-Fi**.
 4. When the page says that the bridge uses Wi-Fi, unplug it and put it where you want it.
 
@@ -44,7 +44,7 @@ You don't have to forget or pair a device for this.
 
 ## With your own YAML {#own-yaml}
 
-Change the bridge's connection in its YAML, as on the page for [Wi-Fi](install.md) or for [USB](usb-esphome.md), and install it over the cable without erasing the board. Then delete the old entry: a bridge that was on Wi-Fi under **Settings > Devices & services > ESPHome**, and one that was on a cable under **ESP-NOW** there.
+Change the bridge's connection in its YAML, as on the page for [Wi-Fi](install.md), for [USB](usb-esphome.md) or for [a network cable](ethernet.md), and install it over the cable without erasing the board. Then delete the old entry: a bridge that was on Wi-Fi under **Settings > Devices & services > ESPHome**, and one that was on a cable under **ESP-NOW** there.
 
 If you put the firmware for the cable on a bridge that was on Wi-Fi, from the browser or with your own YAML, a message under **Settings > Repairs** offers to remove the old entry from ESPHome for you.
 

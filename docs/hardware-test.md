@@ -6,12 +6,13 @@ You need two ESP32 boards, USB cables that carry data, an MQTT broker, and Home 
 
 ## What has already worked on real boards {#results}
 
-As of December 26, 2026, with the versions 0.12.0 to 0.14.0 unless noted:
+As of December 28, 2026, with the versions 0.12.0 to 0.14.0 unless noted:
 
 | What | Boards |
 |---|---|
 | A bridge installed from the browser, over Wi-Fi and over USB, and its update from the **ESP-NOW** page over Wi-Fi | ESP32-C3 |
 | Changing that bridge from Wi-Fi to USB. It kept its devices | ESP32-C3 |
+| A new board that [replaced a bridge](backup.md#replace-a-broken-bridge). All three devices came back without pairing, within 5 minutes (December 28, 0.38.0, on USB and channel 1) | ESP32-C6 with an external antenna, as the new bridge |
 | The bridge's LED, for a normal LED | ESP32-C3 |
 | Pairing, values, a button and an LED switch | ESP8266 (from 0.4.1 on), ESP32-C3 |
 | 0% lost packets over 41 minutes, at -63 dBm (0.8.0) | ESP8266 |
@@ -21,9 +22,9 @@ As of December 26, 2026, with the versions 0.12.0 to 0.14.0 unless noted:
 | Several updates of an [ESP8266](updates.md#esp8266) over ESP-NOW, the first at -76 dBm (0.18.0, with a bridge on 0.17.0) | ESP8266 |
 | A button that controls a light directly, also while Home Assistant is stopped (0.14.0, with a bridge on USB) | ESP8266 and ESP32-C3 |
 
-On a USB bridge, the devices followed to the channels 6 and 11, but [not to channel 1](https://github.com/shakogegia/espnow2mqtt/issues/311).
+On a USB bridge, the devices followed to the channels 6 and 11. With an ESP32-C3 as the bridge, they [didn't follow to channel 1](https://github.com/shakogegia/espnow2mqtt/issues/311), and with an ESP32-C6 they did (0.38.0).
 
-[This list](https://github.com/shakogegia/espnow2mqtt/issues/172) has what is still open, such as deep sleep, replacing a bridge and most kinds of sensors. If you try one of them, please write there what you see.
+[This list](https://github.com/shakogegia/espnow2mqtt/issues/172) has more to try. If you do one of them, please write there what you see.
 
 ## 1. Flash the bridge
 
@@ -60,7 +61,7 @@ If the log says `Setup failed`, the bridge can't use its flash or its radio.
 | Plug it in again | It comes back without pairing |
 | Restart Home Assistant | The **LED** switch keeps its state |
 | Restart the bridge | The device reports again within a few seconds |
-| On a USB bridge, click the pencil, then **Change** next to **Wi-Fi channel** | After a few seconds, the page suggests a channel. The devices keep reporting, and their packet loss stays low |
+| On a USB bridge, select **Settings** on its card, then **Change** next to **Wi-Fi channel** | After a few seconds, the page suggests a channel. The devices keep reporting, and their packet loss stays low |
 | Change the Wi-Fi channel in the router | The device finds the bridge again. Then set the channel to a fixed one |
 
 To test actions and watched states, set up the [integration](integration.md) or [the blueprint](device-actions.md#run-actions-with-the-blueprint) first. The example calls `light.toggle` on `light.desk` and watches `sun.sun`, so change those names to entities that you have.
@@ -91,7 +92,10 @@ Each of these is separate, so pick what you need.
 | Let a sensor turn on a light directly, and off again a minute after that ends. Restart the bridge while the light is on | The light goes off a minute after the sensor says that it is over |
 | [Replace the bridge](backup.md#replace-a-broken-bridge) with another board | All devices come back without pairing |
 | [Add a second bridge](another-bridge.md) and pair a device with it | The device moves, and its entities stay the same |
+| [Move](another-bridge.md#move) a device that is always on, and one that sleeps, to the second bridge | Both report there, the first one within seconds, and their controls work |
+| Move a device to a bridge that it can't reach | It is back at the old bridge after about 10 seconds, or after its next wakes if it sleeps |
 | Make a mains device a [relay](relay.md), and take a paired device out of the bridge's range | **Connected through** shows the relay within a few minutes, and values and commands still arrive |
+| Turn on [Long Range mode](range.md#long-range-mode) for the bridge and for one device, and take that device away until it is lost. Do the same without the mode | The bridge comes back within a minute. **Connected through** says **Bridge, in Long Range mode**, the device gets farther than without it, and the other devices work as before |
 | Unplug that relay | The device can't be reached. It comes back when the relay does |
 | Flash `examples/remote` and press each button | The device wakes and the right event fires |
 

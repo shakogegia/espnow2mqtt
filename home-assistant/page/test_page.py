@@ -106,14 +106,16 @@ def test_it_says_how_a_device_gets_a_newer_version(page):
     expect(devices).to_contain_text("5 devices can get espnow2mqtt 0.99.0. They work without it.")
     expect(device_row(page, "Garden sensor")).not_to_contain_text("0.99.0")
     device_row(page, "Garden sensor").click()
-    expect(page.get_by_text("espnow2mqtt 0.99.0 is out")).to_contain_text("again and install it over USB")
+    expect(page.get_by_text("espnow2mqtt 0.99.0 is out")).to_contain_text(
+        "again and install it over USB"
+    )
 
     def text(**device):
         return page.locator("espnow2mqtt-panel").evaluate(
             """(panel, device) => {
                 const known = panel._data.devices.find((d) => d.name === "Garden sensor");
                 const hint = panel._renderNewerVersion({ ...known, ...device });
-                return hint.values?.[1];
+                return hint.values?.[2];
             }""",
             device,
         )
@@ -128,13 +130,93 @@ def test_it_says_how_a_device_gets_a_newer_version(page):
     assert text(update={**update, "latest": "build 2"}) is None  # that one comes first
 
 
+def test_it_says_to_update_an_older_bridge_first(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            data.device_version = data.version = "0.99.0";
+            for (const bridge of data.bridges) bridge.health.version = window.bridge ?? "0.98.0";
+            const old = { update: null, library: "0.12.0", sw_version: "1.0.0" };
+            Object.assign(data.devices.find((d) => d.name === "Garden sensor"), old);
+            return data;
+        }""",
+    )
+    device_row(page, "Garden sensor").click()
+    hint = page.get_by_text("espnow2mqtt 0.99.0 is out")
+    expect(hint).to_contain_text("This device works without it. Update the bridge first.")
+    panel.evaluate("(panel) => { window.bridge = '0.99.0'; panel.again(); }")
+    expect(hint).to_contain_text("This device works without it.")
+    expect(hint).not_to_contain_text("Update the bridge first")
+
+
+def test_it_says_why_the_bridge_cannot_use_a_device(page):
+    with_data(
+        page,
+        """(data) => {
+            data.devices.find((d) => d.name === "Garden sensor").problem = "it is too large";
+            return data;
+        }""",
+    )
+    device_row(page, "Garden sensor").click()
+    expect(page.get_by_text("The bridge can't use")).to_have_text(
+        "The bridge can't use what this device sends, because it is too large."
+    )
+
+
 def test_it_says_that_a_bridge_sends_with_low_power(page):
     expect(card(page, "ESP-NOW Bridge")).not_to_contain_text("Transmit power")
     with_data(page, "(data) => { data.bridges[0].health.low_power = true; return data; }")
     expect(card(page, "ESP-NOW Bridge")).to_contain_text("Low, so its range is shorter")
 
 
-def test_it_shows_no_packet_loss_before_the_bridge_knows_it(page):
+def test_long_range_mode_of_a_bridge(page):
+    dialog = page.get_by_role("dialog")
+    panel = with_data(
+        page,
+        "(data) => { data.bridges[0].health.long_range = panel.longRange; return data; }",
+    )
+
+    def open_settings(long_range=None):
+        panel.evaluate(
+            "(panel, on) => { panel.longRange = on ?? undefined; panel.again(); }", long_range
+        )
+        card(page, "ESP-NOW Bridge").get_by_role("button", name="Settings").click()
+        return dialog.locator(".setting", has_text="Long Range mode")
+
+    # A bridge with an ESP32-C2 or an old firmware
+    expect(open_settings()).to_be_hidden()
+    page.keyboard.press("Escape")
+
+    open_settings(False).get_by_role("button", name="Turn on").click()
+    expect(dialog).to_contain_text("The bridge restarts")
+    dialog.get_by_role("button", name="Turn on").click()
+    expect(dialog).to_be_hidden()
+    expect(card(page, "ESP-NOW Bridge")).not_to_contain_text("Long Range mode")
+
+    open_settings(True).get_by_role("button", name="Turn off").click()
+    dialog.get_by_role("button", name="Turn off").click()
+    expect(dialog).to_be_hidden()
+    expect(card(page, "ESP-NOW Bridge")).to_contain_text("Long Range mode")
+    assert panel.evaluate("(panel) => panel.calls") == [
+        ["set_long_range", {"bridge": "bridge", "on": on}] for on in (True, False)
+    ]
+
+
+def test_it_says_that_a_device_uses_long_range_mode(page, bridge):
+    bridge("report")  # or Home Assistant may not have the signals yet
+    with_data(
+        page,
+        """(data) => {
+            data.devices.find((d) => d.name === "Mailbox").long_range = true;
+            return data;
+        }""",
+    )
+    device_row(page, "Mailbox").click()
+    expect(page.get_by_text("in Long Range mode")).to_have_text("Bridge, in Long Range mode")
+
+
+def test_it_shows_no_packet_loss_before_the_bridge_knows_it(page, bridge):
+    bridge("report")  # or Home Assistant may not have the signals yet
     with_data(
         page,
         """(data) => {
@@ -269,6 +351,26 @@ def test_a_button_says_that_nobody_pressed_it_yet(page):
     expect(values.get_by_role("button", name="Remote")).to_contain_text("Nothing yet")
 
 
+def test_a_password_is_not_on_the_screen(page):
+    open_device(page, "Desk panel")
+    page.locator("espnow2mqtt-panel").evaluate(
+        """(panel) => {
+            const text = (key, name, state) => {
+                const entity_id = `text.${key}`;
+                panel.hass.states[entity_id] = { entity_id, state, attributes: { mode: "password" } };
+                return { key, name, entity_id, platform: "text", commands: [], event_types: [] };
+            };
+            const texts = [text("code", "Code", "hunter2"), text("pin", "PIN", "unknown")];
+            const devices = panel._data.devices.map((d) => ({ ...d, entities: [...d.entities, ...texts] }));
+            panel._data = { ...panel._data, devices };
+        }"""
+    )
+    values = card(page, "Values and controls")
+    expect(values.get_by_role("button", name="Code")).to_contain_text("••••••••")
+    expect(values.get_by_role("button", name="PIN")).to_contain_text("Unknown")
+    expect(page.get_by_text("hunter2")).to_have_count(0)
+
+
 def test_without_devices_it_offers_to_pair_one(page):
     # In one step, because the next message from the bridge brings its devices back
     text = page.locator("espnow2mqtt-panel").evaluate(
@@ -335,7 +437,9 @@ def test_it_says_when_there_are_two_relays(page):
             return data;
         }""",
     )
-    expect(device_row(page, "Garden sensor").locator(".signal")).to_contain_text("via Desk panel (2 relays)")
+    expect(device_row(page, "Garden sensor").locator(".signal")).to_contain_text(
+        "via Desk panel (2 relays)"
+    )
     devices = card(page, "Devices")
     devices.get_by_role("button", name="Connections").click()
     way = devices.get_by_role("listitem").filter(has_text="Through")
@@ -398,6 +502,75 @@ def test_it_estimates_how_long_a_battery_lasts(page):
     shows(battery, "about 10 months", 81)
     shows({**battery, "sleep_current": 5000}, "about 13 days", 2)
     shows({"capacity": 100, "sleep_current": 90000}, "about 1 hour", 0)
+
+
+def test_a_device_gets_the_connection_that_somebody_chooses(page):
+    plug = "a10203040504"
+    panel = with_data(
+        page,
+        """(data) => {
+            const named = (name) => data.devices.find((d) => d.name === name);
+            // Another test can have used it as one
+            for (const d of data.devices) Object.assign(d, { relay: null, first_relay: null });
+            named("Desk panel").is_relay = window.relay ?? false;
+            Object.assign(named("Garden sensor"), window.choice);
+            data.bridges[0].health.connections = window.can;
+            return data;
+        }""",
+    )
+
+    def shows(**known):
+        panel.evaluate("(panel, known) => { Object.assign(window, known); panel.again(); }", known)
+
+    dialog = page.get_by_role("dialog")
+    settings = page.locator("section.device").get_by_role("button", name="Settings")
+    change = dialog.get_by_role("button", name="Change")
+    fact = page.locator(".facts div").filter(has=page.get_by_text("Connection", exact=True))
+    device_row(page, "Garden sensor").click()
+    # Without a relay, there is nothing to choose
+    settings.click()
+    expect(dialog.get_by_role("button", name="Replace")).to_be_visible()
+    expect(change).to_have_count(0)
+    expect(fact).to_have_count(0)
+
+    shows(relay=True)
+    expect(fact).to_contain_text("Automatic")
+    expect(dialog.locator(".setting").first).to_contain_text("Automatic")
+    change.click()
+    expect(dialog).to_contain_text("needs a newer version")
+    expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    dialog.get_by_role("button", name="Cancel").click()
+
+    shows(can=True)
+    settings.click()
+    change.click()
+    choice = dialog.get_by_label("Connection")
+    ways = ["Automatic", "Straight to the bridge", "Through Desk panel"]
+    expect(choice.get_by_role("option")).to_have_text(ways)
+    expect(choice).to_have_value("")
+    choice.select_option("Through Desk panel")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_have_count(0)
+
+    shows(choice={"connection": plug})
+    expect(fact).to_contain_text("Through Desk panel")
+    warning = page.get_by_text("reach the bridge")
+    expect(warning).to_have_count(0)
+    shows(choice={"connection": plug, "choice_failed": True})
+    expect(warning).to_contain_text("It doesn't reach the bridge through Desk panel, so")
+    shows(choice={"connection": "direct", "choice_failed": True})
+    expect(warning).to_contain_text("It doesn't reach the bridge without a relay, so")
+    settings.click()
+    change.click()
+    expect(choice).to_have_value("direct")
+    choice.select_option("Automatic")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_have_count(0)
+    garden = "a10203040501"
+    assert panel.evaluate("(panel) => panel.calls") == [
+        ["set_connection", {"mac": garden, "connection": plug}],
+        ["set_connection", {"mac": garden, "connection": None}],
+    ]
 
 
 def test_it_says_why_the_signal_at_a_relay_is_missing(page):
@@ -469,7 +642,9 @@ def test_it_says_what_a_device_is_connected_through(page):
     open_device(page, "Mailbox")
     facts = page.locator(".facts div")
     way = facts.filter(has_text="Connected through").locator("dd")
-    own_bridge = facts.filter(has=page.get_by_text("Bridge", exact=True)).filter(has_not_text="through")
+    own_bridge = facts.filter(has=page.get_by_text("Bridge", exact=True)).filter(
+        has_not_text="through"
+    )
 
     def say(garage, **about):
         panel.evaluate(
@@ -485,7 +660,9 @@ def test_it_says_what_a_device_is_connected_through(page):
     expect(way).to_have_text("Desk panel")
     say(False, **relayed, relays=2)
     expect(way).to_have_text("Desk panel (2 relays)")
-    garden = panel.evaluate("(panel) => panel._data.devices.find((d) => d.name === 'Garden sensor').mac")
+    garden = panel.evaluate(
+        "(panel) => panel._data.devices.find((d) => d.name === 'Garden sensor').mac"
+    )
     say(False, **relayed, relays=2, first_relay=garden)
     expect(way).to_have_text("Garden sensor, then Desk panel")
     expect(facts.filter(has_text="Signal at Garden sensor")).to_be_visible()
@@ -530,6 +707,106 @@ def test_it_says_what_needs_attention(page, bridge):
     expect(activity).not_to_contain_text("Hall button: Button, press")
 
 
+def test_it_says_why_a_device_started(page, bridge):
+    bridge("crash")
+    activity = card(page, "Recent activity")
+    expect(activity).to_contain_text("Desk panel crashed and started again")
+    expect(activity).to_contain_text("Its log says where it crashed.")
+    # A device that crashes at every start keeps one line
+    bridge("crash")
+    expect(activity).to_contain_text("2 times since")
+    expect(activity.get_by_text("Desk panel crashed and started again")).to_have_count(1)
+
+
+def test_it_lists_the_warnings_of_the_log_of_a_device(page, bridge):
+    bridge("warn")
+    activity = card(page, "Recent activity")
+    found = activity.get_by_text("Bedroom climate has a warning in its log")
+    expect(found).to_be_visible()
+    # The line itself is only on the page of the device
+    expect(activity).not_to_contain_text("sht4x")
+    found.click()
+    lines = card(page, "Warnings in its log").get_by_role("listitem")
+    expect(lines).to_have_count(1)
+    expect(lines).to_contain_text("sht4x: Communication with the sensor failed")
+    # The same line again counts on
+    bridge("warn")
+    expect(lines).to_contain_text("2 times since")
+    expect(lines).to_have_count(1)
+
+
+def test_many_warnings_of_a_device_are_one_line_of_the_activity(page):
+    with_data(
+        page,
+        """(data) => {
+            const { mac, name } = data.devices.find((d) => d.name === "Mailbox");
+            const line = (minutes, level, message) => ({
+                type: "logged", mac, name, level, message, time: new Date(Date.now() - minutes * 6e4).toISOString(),
+            });
+            data.activity = [line(3, "error", "one"), line(2, "warning", "two"), line(1, "warning", "three")];
+            return data;
+        }""",
+    )
+    entries = card(page, "Recent activity").get_by_role("listitem")
+    expect(entries).to_have_count(1)
+    expect(entries).to_contain_text("Mailbox has 3 warnings in its log")
+    entries.get_by_role("link").click()
+    lines = card(page, "Warnings in its log").get_by_role("listitem")
+    expect(lines).to_have_text([re.compile("three"), re.compile("two"), re.compile("one")])
+    expect(card(page, "Recent activity")).to_be_hidden()
+
+
+def test_it_shows_the_live_log_of_a_device(page, bridge):
+    open_device(page, "Desk panel")
+    expect(card(page, "Log")).to_be_hidden()  # only a device with the switch has one
+    bridge("live")
+    log = card(page, "Log")
+    expect(log).to_contain_text("without a cable")
+    expect(log.get_by_role("listitem")).to_have_count(0)
+    log.get_by_role("button", name="Show the log").click()
+    expect(log.get_by_role("button", name="Stop")).to_be_visible()
+    expect(log).to_contain_text("It stops by itself after 10 minutes")
+    lines = log.get_by_role("listitem")
+    expect(lines).to_have_count(4)
+    expect(lines.first).to_contain_text("app: Running through setup()")
+    expect(lines.last).to_contain_text("component: display was marked as failed")
+    expect(lines.last).to_have_attribute("data-level", "error")
+    # The lines stay to read after it stopped
+    log.get_by_role("button", name="Stop").click()
+    expect(log.get_by_role("button", name="Show the log")).to_be_visible()
+    expect(lines).to_have_count(4)
+
+
+def test_a_device_that_keeps_crashing_needs_attention(page):
+    with_data(
+        page,
+        """(data) => {
+            const { times, minutes, message } = (window.starts ??= { times: 2, minutes: 5, message: "crash" });
+            const mac = data.devices.find((d) => d.name === "Desk panel").mac;
+            const time = new Date(Date.now() - minutes * 60000).toISOString();
+            const since = new Date(Date.now() - 90 * 60000).toISOString();
+            data.activity.push({ type: "started", mac, name: "Desk panel", time, since, message, times });
+            return data;
+        }""",
+    )
+
+    def after(times, minutes=5, message="crash"):
+        starts = {"times": times, "minutes": minutes, "message": message}
+        page.evaluate("(starts) => { window.starts = starts; }", starts)
+        page.locator("espnow2mqtt-panel").evaluate("(panel) => panel.again()")
+        return card(page, "Needs attention").get_by_role("listitem").filter(has_text="Desk panel")
+
+    expect(card(page, "Recent activity")).to_contain_text("Desk panel crashed and started again")
+    expect(after(2)).to_have_count(0)
+    problem = after(4)
+    expect(problem).to_contain_text(re.compile(r"It crashed 4 times since .*\d.*\. If it happens"))
+    expect(problem).to_contain_text("Its log says where it crashed.")
+    expect(after(3, message="brownout")).to_contain_text("Its voltage fell too low 3 times since")
+    # Not when it is over, or when it was meant
+    expect(after(4, minutes=61)).to_have_count(0)
+    expect(after(4, message="restart")).to_have_count(0)
+
+
 def test_it_says_when_home_assistant_finds_no_devices(page, home):
     alert = page.get_by_role("alert").filter(has_text="Devices get no entities")
     expect(alert).to_be_hidden()
@@ -545,33 +822,81 @@ def test_it_says_when_home_assistant_finds_no_devices(page, home):
     expect(alert).to_be_hidden()
 
 
-def test_a_battery_that_only_says_if_it_is_low(page, bridge):
+def test_without_the_broker_it_leads_to_mqtt_and_not_to_a_new_bridge(page):
+    with_data(
+        page,
+        f"""(data) => {{
+            const gone = {{ online: false, since: '{LONG_AGO}', offline_since: null }};
+            Object.assign(data.bridges[0], gone);
+            return Object.assign(data, {{ mqtt_connected: false }});
+        }}""",
+    )
+    bridge_card = card(page, "ESP-NOW Bridge")
+    expect(bridge_card).to_contain_text("Waiting for MQTT")
+    expect(bridge_card.get_by_role("button", name="Replace")).to_have_count(0)
+    expect(bridge_card).not_to_contain_text("Offline")
+    open_device(page, "Mailbox")
+    alert = page.get_by_role("alert")
+    expect(alert).to_have_count(1)
+    alert.get_by_role("link", name="the MQTT integration").click()
+    expect(page).to_have_url(re.compile("/config/integrations/integration/mqtt$"))
+
+
+def test_the_keyboard_goes_on_where_it_was(page):
+    settings = card(page, "ESP-NOW Bridge").get_by_role("button", name="Settings")
+    settings.focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("dialog")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(settings).to_be_focused()
+    # A new page starts at its title, and the list at the device that was open
+    device_row(page, "Mailbox").focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("heading", name="Mailbox", level=1)).to_be_focused()
+    page.go_back()
+    expect(device_row(page, "Mailbox")).to_be_focused()
+
+
+def test_a_battery_that_only_says_if_it_is_low(page, lamps):
     problems = card(page, "Needs attention").get_by_role("listitem")
-    bridge("more")
-    try:
-        expect(problems.filter(has_text="Lamp 0")).to_contain_text("The battery is low.")
-        activity = card(page, "Recent activity")
-        expect(activity.get_by_text("Lamp 0 has a low battery", exact=True)).to_be_visible()
-    finally:
-        bridge("fewer")
+    lamps()
+    expect(problems.filter(has_text="Lamp 0")).to_contain_text("The battery is low.")
+    activity = card(page, "Recent activity")
+    expect(activity.get_by_text("Lamp 0 has a low battery", exact=True)).to_be_visible()
 
 
-def test_a_phone_sorts_the_devices(page, bridge):
+def test_a_phone_sorts_the_devices(page, bridge, lamps):
     page.set_viewport_size({"width": 390, "height": 844})
-    bridge("more")
-    try:
-        devices = card(page, "Devices")
-        names = devices.locator(".name strong")
-        expect(names).to_have_count(9)
-        expect(names.first).to_have_text("Bedroom climate")
-        devices.get_by_label("Sort devices").select_option("Weak signal")
-        expect(names.first).to_have_text("Lamp 3")
-        expect(names.last).to_have_text("Desk panel")
-        devices.get_by_label("Sort devices").select_option("Low battery")
-        expect(names.first).to_have_text("Garden sensor")
-    finally:
-        bridge("fewer")
+    lamps()
+    bridge("report")  # or Home Assistant may not have the signals and the batteries yet
+    devices = card(page, "Devices")
+    names = devices.locator(".name strong")
+    expect(names).to_have_count(9)
+    expect(names.first).to_have_text("Bedroom climate")
+    devices.get_by_label("Sort devices").select_option("Weak signal")
+    expect(names.first).to_have_text("Lamp 3")
+    expect(names.last).to_have_text("Desk panel")
+    devices.get_by_label("Sort devices").select_option("Low battery")
+    expect(names.first).to_have_text("Garden sensor")
+    # With few devices, there is nothing to sort
+    bridge("fewer")
     expect(devices.get_by_label("Sort devices")).to_be_hidden()
+
+
+def test_numbers_in_names_are_in_order(page, lamps):
+    lamps()
+    with_data(
+        page,
+        """(data) => {
+            for (const d of data.devices) d.name = d.name.replace("Lamp 1", "Lamp 10");
+            return data;
+        }""",
+    )
+    names = card(page, "Devices").locator(".name strong")
+    lamps_shown = names.filter(has_text="Lamp")
+    expect(lamps_shown).to_have_text(["Lamp 0", "Lamp 2", "Lamp 3", "Lamp 10"])
+    page.get_by_role("button", name="Name").click()
+    expect(lamps_shown).to_have_text(["Lamp 10", "Lamp 3", "Lamp 2", "Lamp 0"])
 
 
 def test_repairs_lead_to_the_device(page, bridge):
@@ -589,6 +914,7 @@ def test_repairs_lead_to_the_device(page, bridge):
     [
         ("TooFarAway", "Hold it within about a meter of the bridge."),
         ("TooManyDevices", "Forget a device that you no longer use."),
+        ("NoMemory", "Add another bridge for it."),
         ("AlreadyPaired", "If it lost its key, forget it first."),
         ("BadVersion", "different versions of espnow2mqtt. Update both."),
         ("HasNoCode", "Start again without one."),
@@ -670,7 +996,7 @@ def test_a_device_gets_a_name_right_after_pairing(page, bridge):
     dialog.get_by_label("Name").fill("")
     dialog.get_by_label("Area").select_option("No area")
     dialog.get_by_role("button", name="Save").click()
-    page.get_by_role("button", name="Forget", exact=True).click()
+    page.get_by_role("button", name="Forget device").click()
     expect(dialog).to_contain_text("Forget Window contact?")
     dialog.get_by_role("button", name="Forget").click()
     expect(dialog).to_be_hidden()
@@ -695,7 +1021,7 @@ def test_a_device_pairs_gets_a_name_and_is_forgotten(page, bridge):
     dialog.get_by_role("button", name="Save").click()
     expect(page.get_by_role("heading", name="Window contact", level=1)).to_be_visible()
 
-    page.get_by_role("button", name="Forget", exact=True).click()
+    page.get_by_role("button", name="Forget device").click()
     expect(dialog).to_contain_text("Forget Window contact?")
     dialog.get_by_role("button", name="Forget").click()
     expect(dialog).to_be_hidden()
@@ -794,7 +1120,9 @@ def test_a_sensor_controls_a_switch_without_home_assistant(page, bridge):
     # A sensor can't toggle
     do = dialog.get_by_role("group", name="Do this")
     expect(do.get_by_role("button")).to_have_text(["Turn on", "Turn off"])
-    dialog.get_by_role("group", name="And then").get_by_role("button", name="Turn off again").click()
+    dialog.get_by_role("group", name="And then").get_by_role(
+        "button", name="Turn off again"
+    ).click()
     expect(dialog.get_by_label("After that ends")).to_have_value("At once")
     dialog.get_by_role("button", name="Add").click()
     expect(dialog).to_be_hidden()
@@ -804,6 +1132,8 @@ def test_a_sensor_controls_a_switch_without_home_assistant(page, bridge):
     )
 
     links.get_by_role("button", name="Change").click()
+    dialog.get_by_label("When this happens").select_option("Temperature goes below")
+    expect(dialog).to_contain_text(re.compile(r"Now [\d.]+\s°C"))
     dialog.get_by_label("When this happens").select_option("Soil moisture goes below")
     dialog.get_by_role("button", name="Save").click()
     expect(dialog).to_be_visible()  # it needs a number
@@ -826,8 +1156,8 @@ def test_a_sensor_controls_a_switch_without_home_assistant(page, bridge):
     expect(row).to_have_count(0)
 
 
-def test_a_press_controls_several_lights(page, bridge):
-    bridge("more")
+def test_a_press_controls_several_lights(page, bridge, lamps):
+    lamps()
     open_device(page, "Hall button")
     links = card(page, "Direct control")
     links.get_by_role("button", name="Add").click()
@@ -840,7 +1170,9 @@ def test_a_press_controls_several_lights(page, bridge):
     # A light can do nothing that a blind does
     blind = dialog.get_by_label("Lamp 3: Blind")
     blind.check()
-    expect(do.get_by_role("button")).to_have_text(["Open", "Close", "Stop", "Set position"])
+    expect(do.get_by_role("button")).to_have_text(
+        ["Open", "Close", "Stop", "One button", "Set position"]
+    )
     expect(dimmer).to_be_disabled()
     blind.uncheck()
     dimmer.check()
@@ -909,11 +1241,10 @@ def test_a_press_controls_several_lights(page, bridge):
     # The bridge would keep it for a lamp that comes back
     rows.get_by_role("button", name="Remove").click()
     expect(rows).to_have_count(0)
-    bridge("fewer")
 
 
-def test_a_press_sets_a_speed_a_position_and_a_color(page, bridge):
-    bridge("more")
+def test_a_press_sets_a_speed_a_position_and_a_color(page, lamps):
+    lamps()
     open_device(page, "Hall button")
     links = card(page, "Direct control")
     dialog = page.get_by_role("dialog")
@@ -981,7 +1312,9 @@ def test_a_press_sets_a_speed_a_position_and_a_color(page, bridge):
     expect(dialog).to_be_visible()  # the light has nothing that warm
     white.fill("4000")
     dialog.get_by_label("Brightness (%)").fill("20")
-    dialog.get_by_role("group", name="And then").get_by_role("button", name="Turn off again").click()
+    dialog.get_by_role("group", name="And then").get_by_role(
+        "button", name="Turn off again"
+    ).click()
     add.click()
     expect(dialog).to_be_hidden()
     expect(rows).to_have_text(
@@ -990,6 +1323,16 @@ def test_a_press_sets_a_speed_a_position_and_a_color(page, bridge):
     rows.get_by_role("button", name="Change").click()
     expect(chosen_option(tint)).to_have_text("Warm or cold white")
     expect(white).to_have_value("4000")
+    # The coldest one has to pass the form again, too
+    white.fill("6550")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_contain_text("at 20%, 6550 K")
+    rows.get_by_role("button", name="Change").click()
+    expect(white).to_have_value("6550")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog).to_be_hidden()
+    rows.get_by_role("button", name="Change").click()
     tint.select_option("A color")
     expect(white).to_be_hidden()
     dialog.get_by_label("Pick the color").fill("#ff8000")
@@ -1005,7 +1348,123 @@ def test_a_press_sets_a_speed_a_position_and_a_color(page, bridge):
     dialog.get_by_role("button", name="Cancel").click()
     rows.get_by_role("button", name="Remove").click()
     expect(rows).to_have_count(0)
-    bridge("fewer")
+
+
+def test_a_new_device_changes_nothing_in_an_open_dialog(page, lamps):
+    open_device(page, "Hall button")
+    card(page, "Direct control").get_by_role("button", name="Add").click()
+    dialog = page.get_by_role("dialog")
+    light = dialog.get_by_label("Desk panel: LED")
+    expect(light).to_be_checked()  # the only one that there is
+    lamps()
+    expect(dialog.get_by_label("Lamp 3: Blind")).to_be_visible()
+    expect(light).to_be_checked()
+    expect(dialog.get_by_role("button", name="Add")).to_be_enabled()
+    dialog.get_by_role("button", name="Cancel").click()
+
+
+def test_one_button_runs_a_light_for_the_stairs_and_a_blind(page, lamps):
+    lamps()
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    dialog = page.get_by_role("dialog")
+    do = dialog.get_by_role("group", name="Do this")
+    then = dialog.get_by_role("group", name="And then")
+    rows = links.get_by_role("listitem")
+
+    # On for a while, and off at once for whoever is through already
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Desk panel: LED").check()
+    expect(do.get_by_role("button", name="Toggle")).to_have_attribute("aria-pressed", "true")
+    then.get_by_role("button", name="Turn off again").click()
+    expect(dialog.get_by_label("After")).to_have_value("5 min")
+    expect(dialog).to_contain_text("A press while it is on turns it off at once.")
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_text([re.compile(r"Toggle\s+Desk panel: LED\s+Off again after 5 min")])
+    rows.get_by_role("button", name="Change").click()
+    expect(then.get_by_role("button", name="Turn off again")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    dialog.get_by_role("button", name="Cancel").click()
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
+
+    # Open, stop, close and stop
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Lamp 3: Blind").check()
+    do.get_by_role("button", name="One button").click()
+    expect(dialog).to_contain_text("Each press does the next of open, stop, close and stop.")
+    expect(then).to_be_hidden()
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_text(
+        [re.compile(r"Open, stop or close\s+Lamp 3: Blind\s+The next one with each press")]
+    )
+    rows.get_by_role("button", name="Change").click()
+    expect(do.get_by_role("button", name="One button")).to_have_attribute("aria-pressed", "true")
+    dialog.get_by_role("button", name="Cancel").click()
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
+
+    # A bridge with older firmware can do neither
+    with_data(page, "(data) => { data.bridges[0].health.links_version = 2; return data; }")
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Desk panel: LED").check()
+    expect(do.get_by_role("button", name="Toggle")).to_have_attribute("aria-pressed", "true")
+    expect(then).to_be_hidden()
+    do.get_by_role("button", name="Turn on").click()
+    expect(then).to_be_visible()
+    dialog.get_by_label("Desk panel: LED").uncheck()
+    dialog.get_by_label("Lamp 3: Blind").check()
+    expect(do.get_by_role("button")).to_have_text(["Open", "Close", "Stop", "Set position"])
+    dialog.get_by_role("button", name="Cancel").click()
+
+
+def test_a_row_can_be_tried_and_says_what_the_bridge_did(page, bridge):
+    open_device(page, "Hall button")
+    links = card(page, "Direct control")
+    dialog = page.get_by_role("dialog")
+    rows = links.get_by_role("listitem")
+
+    links.get_by_role("button", name="Add").click()
+    dialog.get_by_label("Desk panel: LED").check()
+    dialog.get_by_role("group", name="Do this").get_by_role("button", name="Turn on").click()
+    dialog.get_by_role("group", name="And then").get_by_role(
+        "button", name="Turn off again"
+    ).click()
+    dialog.get_by_role("button", name="Add").click()
+    expect(dialog).to_be_hidden()
+    expect(rows).to_have_count(1)
+    expect(rows).not_to_contain_text("Ran")
+
+    rows.get_by_role("button", name="Try it now").click()
+    done = "The bridge did this now, and it ends as it always does."
+    expect(page.get_by_text(done).first).to_be_visible()
+    expect(rows).to_contain_text("Ran just now")
+
+    # A light that doesn't listen may get nothing
+    bridge("answer waits")
+    rows.get_by_role("button", name="Try it now").click()
+    problem = "Desk panel: LED was not listening, so this may have done nothing"
+    expect(page.get_by_text(f"{problem}.", exact=True).first).to_be_visible()
+    expect(rows).to_contain_text(f"Just now, {problem}.")
+    expect(rows).not_to_contain_text("Ran")
+    bridge("answer ran")
+
+    # Nothing to try while it is off, and with a bridge that has older firmware
+    rows.get_by_role("switch", name="On").click()
+    expect(rows.get_by_role("switch", name="On")).not_to_be_checked()
+    expect(rows.get_by_role("button", name="Try it now")).to_be_hidden()
+    rows.get_by_role("switch", name="On").click()
+    expect(rows.get_by_role("button", name="Try it now")).to_be_visible()
+    with_data(page, "(data) => { data.bridges[0].health.links_version = 3; return data; }")
+    expect(rows.get_by_role("button", name="Try it now")).to_be_hidden()
+    expect(rows.get_by_role("button", name="Change")).to_be_visible()
+    page.reload()
+    expect(rows).to_have_count(1)
+    rows.get_by_role("button", name="Remove").click()
+    expect(rows).to_have_count(0)
 
 
 def test_the_first_page_lists_all_direct_control(page):
@@ -1135,6 +1594,7 @@ def test_a_row_can_be_off_for_a_while(page):
     dialog.get_by_role("button", name="Add").click()
     expect(dialog).to_be_hidden()
     rows = links.get_by_role("listitem")
+    expect(rows).to_have_count(2)  # the new one goes above the other, which moves its switch
     held, pressed = rows.filter(has_text="hold"), rows.filter(has_text="press")
     switch = pressed.get_by_role("switch", name="On")
     expect(switch).to_be_checked()
@@ -1204,13 +1664,44 @@ def test_the_user_decides_what_a_device_may_read(page):
     expect(decisions.filter(has_text="light.desk")).to_have_text(re.compile(r"^\s*May not\s+read"))
 
 
+def test_the_user_decides_if_a_device_may_fire_an_event(page):
+    with_data(
+        page,
+        """(data) => {
+            const button = data.devices.find((d) => d.name === "Hall button");
+            const ring = ["action", "homeassistant.event", "esphome.doorbell"];
+            button.requests = [ring];
+            button.decisions = [[["action", "homeassistant.event", "esphome.alarm"], false]];
+            const call = { type: "call", mac: button.mac, name: "Hall button" };
+            const event = { ...call, detail: "homeassistant.event", message: "esphome.doorbell" };
+            data.activity = [
+                { ...event, time: "2026-01-01T10:00:02+00:00", result: "ran" },
+                { ...event, time: "2026-01-01T10:00:01+00:00", result: "asked" },
+                { ...event, time: "2026-01-01T10:00:00+00:00", result: "failed" },
+            ];
+            return data;
+        }""",
+    )
+    activity = card(page, "Recent activity")
+    expect(activity).to_contain_text("Hall button fired the event esphome.doorbell")
+    expect(activity).to_contain_text("Hall button asked to fire the event esphome.doorbell")
+    expect(activity).to_contain_text("but a template in it failed. The log says why")
+    open_device(page, "Hall button")
+    request = card(page, "Waiting for your permission").get_by_role("listitem")
+    expect(request).to_contain_text("Allow Hall button to fire the event esphome.doorbell?")
+    decision = card(page, "Permissions").get_by_role("listitem")
+    expect(decision).to_have_text(re.compile(r"^\s*May not\s+fire the event\s+esphome\.alarm"))
+
+
 def test_without_the_bridge_nothing_pairs_and_a_device_only_leaves_home_assistant(page, bridge):
     bridge("offline")
     try:
         expect(card(page, "ESP-NOW Bridge")).to_contain_text("may only be restarting")
         expect(page.get_by_role("button", name="Pair new device")).to_be_disabled()
         open_device(page, "Hall button")
-        page.get_by_role("button", name="Forget", exact=True).click()
+        page.get_by_role("alert").get_by_role("link", name="What to do").click()
+        open_device(page, "Hall button")
+        page.get_by_role("button", name="Forget device").click()
         dialog = page.get_by_role("dialog")
         expect(dialog).to_contain_text("Remove Hall button from Home Assistant?")
         expect(dialog).to_contain_text("The bridge is offline")
@@ -1232,7 +1723,7 @@ def test_the_led_of_the_bridge(page):
             for (const can_set of [false, true]) {
                 const led = { can_set, pin: null, inverted: false };
                 panel._data = { ...data, bridges: data.bridges.map((b) => ({ ...b, led })) };
-                panel.renderRoot.querySelector(".bridge [aria-label=Edit]").click();
+                panel._dialog = { kind: "settings", bridge: "bridge" };
                 await panel.updateComplete;
                 shown.push(panel.renderRoot.querySelector(".setting")?.innerText ?? null);
                 if (!can_set) panel._close();
@@ -1246,7 +1737,7 @@ def test_the_led_of_the_bridge(page):
             return shown;
         }"""
     )
-    assert without is None
+    assert "LED" not in without
     assert "Not set up" in setting
     dialog = page.get_by_role("dialog")
     dialog.get_by_label("Pin (").fill("9")
@@ -1262,15 +1753,16 @@ def test_the_led_of_the_bridge(page):
     expect(dialog).to_be_hidden()
 
     # The same pin again keeps what is known about it
-    panel.evaluate(
-        "(panel) => panel._openLed({ name: 'bridge', led: { pin: 8, inverted: true } })"
-    )
+    panel.evaluate("(panel) => panel._openLed({ name: 'bridge', led: { pin: 8, inverted: true } })")
     dialog.get_by_role("button", name="Blink and save").click()
     dialog.get_by_role("button", name="It didn't blink").click()
     expect(dialog.get_by_role("alert")).to_contain_text("another number")
     expect(dialog.get_by_label("Pin (")).to_have_value("")
     expect(dialog.get_by_role("button", name="Remove")).to_be_hidden()
-    calls = [(values["pin"], values.get("inverted")) for _, values in panel.evaluate("(panel) => panel.calls")]
+    calls = [
+        (values["pin"], values.get("inverted"))
+        for _, values in panel.evaluate("(panel) => panel.calls")
+    ]
     assert calls == [(9, False), (8, False), (8, True), (8, True), (None, None)]
 
 
@@ -1283,7 +1775,7 @@ def test_a_bridge_on_wifi_can_use_its_cable(page):
             for (const values of [{ can_use_cable: false }, { can_use_cable: true, online: false },
                                   { can_use_cable: true }]) {
                 panel._data = { ...data, bridges: data.bridges.map((b) => ({ ...b, ...values })) };
-                panel.renderRoot.querySelector(".bridge [aria-label=Edit]")?.click();
+                panel._dialog = { kind: "settings", bridge: "bridge" };
                 await panel.updateComplete;
                 const settings = [...panel.renderRoot.querySelectorAll(".setting")];
                 shown.push(settings.some((s) => s.innerText.includes("USB cable")));
@@ -1331,7 +1823,7 @@ def test_a_bridge_on_its_cable_can_use_wifi(page):
             quiet();
         }"""
     )
-    card(page, "ESP-NOW Bridge").get_by_role("button", name="Edit").click()
+    card(page, "ESP-NOW Bridge").get_by_role("button", name="Settings").click()
     dialog = page.get_by_role("dialog")
     dialog.locator(".setting").filter(has_text="Works anywhere").get_by_role("button").click()
     dialog.get_by_label("Name of the Wi-Fi").fill("Attic")
@@ -1365,7 +1857,7 @@ def test_the_antenna_of_the_bridge(page):
             ]) {
                 const antenna = { can_set, low, high };
                 panel._data = { ...data, bridges: data.bridges.map((b) => ({ ...b, antenna })) };
-                panel.renderRoot.querySelector(".bridge [aria-label=Edit]").click();
+                panel._dialog = { kind: "settings", bridge: "bridge" };
                 await panel.updateComplete;
                 const settings = [...panel.renderRoot.querySelectorAll(".setting")];
                 shown.push(settings.find((s) => s.innerText.includes("Antenna"))?.innerText ?? "");
@@ -1381,7 +1873,9 @@ def test_the_antenna_of_the_bridge(page):
         }"""
     )
     assert shown[0] == ""
-    for text, part in zip(shown[1:], ("a socket", "External", "Built-in", "Pin 5 is low"), strict=True):
+    for text, part in zip(
+        shown[1:], ("a socket", "External", "Built-in", "Pin 5 is low"), strict=True
+    ):
         assert part in text
     dialog = page.get_by_role("dialog")
     save = dialog.get_by_role("button", name="Try and save")
@@ -1391,7 +1885,9 @@ def test_the_antenna_of_the_bridge(page):
     expect(dialog).to_be_hidden()
 
     # What the bridge has now
-    open_with = "(panel, [low, high]) => panel._openAntenna({ name: 'bridge', antenna: { low, high } })"
+    open_with = (
+        "(panel, [low, high]) => panel._openAntenna({ name: 'bridge', antenna: { low, high } })"
+    )
     panel.evaluate(open_with, [[3], [14]])
     dialog.get_by_label("Built-in antenna").check()
     save.click()
@@ -1417,7 +1913,12 @@ def test_the_antenna_of_the_bridge(page):
     dialog.get_by_role("button", name="Remove").click()
     expect(dialog).to_be_hidden()
     assert [pins for _, *pins in panel.evaluate("(panel) => panel.calls")] == [
-        [[3], [14]], [[3, 14], []], [[], [26]], [[5], []], [[], [9]], [[], []],
+        [[3], [14]],
+        [[3, 14], []],
+        [[], [26]],
+        [[5], []],
+        [[], [9]],
+        [[], []],
     ]
 
 
@@ -1480,7 +1981,8 @@ def add_bridge(**changes) -> str:
 def test_the_backup_key(page):
     # The simulated bridge never asked for a key, so Home Assistant has made none
     panel = with_data(
-        page, "(data) => { data.has_backup_key = true; data.bridges[0].backup_state = 'unreadable'; return data; }"
+        page,
+        "(data) => { data.has_backup_key = true; data.bridges[0].backup_state = 'unreadable'; return data; }",
     )
     panel.evaluate("(panel) => { delete panel._call; }")
     page.get_by_role("button", name="Pair new device").click()
@@ -1497,7 +1999,7 @@ def test_the_backup_key(page):
     dialog.get_by_role("button", name="Use this key").click()
     expect(dialog).to_be_hidden()
 
-    card(page, "ESP-NOW Bridge").get_by_role("button", name="Edit").click()
+    card(page, "ESP-NOW Bridge").get_by_role("button", name="Settings").click()
     dialog.locator(".setting").filter(has_text="Backup key").get_by_role("button").click()
     dialog.get_by_role("button", name="Copy key").click()
     expect(dialog.get_by_role("button", name="Copied")).to_be_visible()
@@ -1600,6 +2102,39 @@ def test_a_dead_bridge_is_replaced_step_by_step(page, bridge):
         bridge("online")
 
 
+def test_a_bridge_that_still_works_is_replaced(page, bridge):
+    panel = with_data(
+        page,
+        """(data) => {
+            // It has replaced another one itself, some days ago
+            const at = new Date(Date.now() - 86400e3).toISOString();
+            Object.assign(data.bridges[0], { backup_state: "on", restore: { at, done_at: null, missing: [] } });
+            return Object.assign(data, panel.more?.(data));
+        }""",
+    )
+    bridge_card = card(page, "ESP-NOW Bridge")
+    bridge_card.get_by_role("button", name="Settings").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Replace").click()
+    expect(dialog.get_by_role("heading")).to_have_text("Replace ESP-NOW Bridge")
+    expect(dialog).to_contain_text("It is still on. This window shows when it is off.")
+    expect(dialog).to_contain_text("Its devices come back by themselves")
+    try:
+        bridge("offline")
+        expect(dialog).to_contain_text("It is off now.")
+        panel.evaluate(
+            """(panel) => {
+                panel.more = (data) => {
+                    Object.assign(data.bridges[0], { mac: "3485180d0e0f", restore: null, backup_state: "none" });
+                };
+            }"""
+        )
+        bridge("online")
+        expect(dialog).to_contain_text("The new bridge is connected")
+    finally:
+        bridge("online")
+
+
 def test_a_bridge_that_comes_back_needs_no_replacement(page, bridge):
     bridge("offline")
     try:
@@ -1640,7 +2175,10 @@ def test_a_device_pairs_with_the_bridge_that_the_user_chooses(page):
     ],
 )  # fmt: skip
 def test_it_says_how_pairing_ended(page, result, text):
-    panel = with_data(page, "(data) => { data.bridges[0].pairing = panel.pairing ?? data.bridges[0].pairing; return data; }")
+    panel = with_data(
+        page,
+        "(data) => { data.bridges[0].pairing = panel.pairing ?? data.bridges[0].pairing; return data; }",
+    )
 
     def pairing(**state) -> None:
         state = {"until": None, "device": None, "message": "", **state}
@@ -1674,7 +2212,7 @@ def test_without_a_bridge_it_leads_to_the_guide(page):
     with_data(page, "(data) => ({ ...data, bridges: [], devices: [] })")
     expect(page.get_by_role("heading", name="No bridge yet")).to_be_visible()
     guide = page.get_by_role("link", name="Set up a bridge")
-    expect(guide).to_have_attribute("href", re.compile("/flash$"))
+    expect(guide).to_have_attribute("href", re.compile("/bridges$"))
 
 
 def test_a_device_that_is_not_paired(page):
@@ -1696,6 +2234,7 @@ def test_an_update_of_a_device_that_failed(page):
     )
     expect(page.get_by_text("The update to 2 failed. The device didn't answer.")).to_be_visible()
     open_device(page, "Mailbox")
+    expect(page.get_by_text("The device still runs 1.")).to_be_visible()
     page.get_by_role("button", name="Try again").click()
     calls = panel.evaluate("(panel) => panel.calls")
     assert [kind for kind, _ in calls] == ["install"]
@@ -1715,6 +2254,8 @@ def test_it_installs_an_update_of_the_bridge(page, bridge, home):
     )
     bridge_card = card(page, "ESP-NOW Bridge")
     expect(bridge_card.get_by_role("button", name="Install")).to_be_hidden()
+    # Home Assistant looks when the page opens, so nobody has to ask for it
+    expect(bridge_card.get_by_role("button", name=re.compile("updates"))).to_have_count(0)
     firmware("on")
     expect(bridge_card).to_contain_text("Version 0.9.0 is available")
 
@@ -1737,6 +2278,149 @@ def test_it_installs_an_update_of_the_bridge(page, bridge, home):
     expect(bridge_card).not_to_contain_text("0.9.0 is")
 
 
+def test_the_page_helps_to_find_a_good_place(page):
+    open_device(page, "Desk panel")
+    page.get_by_role("button", name="Find a good place").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator(".reading")).to_have_text(re.compile(r"Excellent\s*-4\d dBm"))
+    expect(dialog).to_contain_text(re.compile(r"Last answers\s*\d of \d"))
+    expect(dialog.locator(".readings i")).to_have_count(2)
+    page.locator("espnow2mqtt-panel").evaluate(
+        "(panel) => { panel._dialog = { ...panel._dialog, heardAt: 0 }; }"
+    )
+    expect(dialog).to_contain_text("It doesn't answer now")
+    dialog.get_by_role("button", name="Done").click()
+    expect(dialog).to_be_hidden()
+    page.go_back()
+
+    open_device(page, "Garden sensor")
+    page.get_by_role("button", name="Find a good place").click()
+    expect(dialog).to_contain_text("press its button")
+    expect(dialog.locator(".reading")).to_contain_text("Good")
+    expect(dialog).not_to_contain_text("Last answers")
+    expect(dialog.get_by_label("Check the signal")).to_have_count(0)  # nobody asks it
+
+
+def test_a_connection_can_be_tried_while_looking_for_a_good_place(page):
+    find = page.get_by_role("button", name="Find a good place")
+    dialog = page.get_by_role("dialog")
+    choice = dialog.get_by_label("Try a connection")
+    open_device(page, "Desk panel")
+    find.click()
+    expect(dialog.get_by_label("Check the signal")).to_be_visible()
+    expect(choice).to_have_count(0)  # nothing helps the relay itself
+    dialog.get_by_role("button", name="Done").click()
+
+    page.go_back()
+    change = "data.devices.forEach((d) => (d.awake = true)); return data;"
+    panel = with_data(page, f"(data) => {{ {change} }}")
+    device_row(page, "Garden sensor").click()
+    find.click()
+    expect(choice.get_by_role("option")).to_have_text(
+        ["Automatic", "Straight to the bridge", "Through Desk panel"]
+    )
+    expect(choice).to_have_value("")
+    choice.select_option("Straight to the bridge")
+    # It shows nothing of the relay, and says why
+    expect(dialog).to_contain_text("It doesn't reach the bridge without a relay here.")
+    expect(dialog).to_contain_text("Waiting for the first answer")
+    choice.select_option("Through Desk panel")
+    expect(dialog).not_to_contain_text("Waiting for the first answer")
+    expect(dialog).not_to_contain_text("It doesn't reach")
+    dialog.get_by_label("Check the signal").select_option("Once a second")
+    page.wait_for_function("(panel) => panel._dialog.perSecond === 1", arg=panel.element_handle())
+    expect(choice).to_have_value(panel.evaluate("(panel) => panel._dialog.way"))
+
+    # The device keeps its own connection
+    dialog.get_by_role("button", name="Done").click()
+    assert panel.evaluate("(panel) => panel._data.devices.every((d) => !d.connection)")
+    find.click()
+    expect(choice).to_have_value("")
+
+
+def test_the_page_checks_the_signal_as_often_as_you_choose(page):
+    change = "data.devices.forEach((d) => Object.assign(d, { library, awake: true })); return data;"
+    page.evaluate("window.library = '99.0.0'")
+    panel = with_data(page, f"(data) => {{ {change} }}")
+    panel.evaluate(
+        """(panel) => {
+            const { connection } = panel.hass;
+            const subscribe = connection.subscribeMessage.bind(connection);
+            panel.asked = [];
+            connection.subscribeMessage = (tell, message) => {
+                if (message.type.endsWith("find_place")) panel.asked.push([tell, message.slow]);
+                return subscribe(tell, message);
+            };
+        }"""
+    )
+
+    open_device(page, "Desk panel")
+    page.get_by_role("button", name="Find a good place").click()
+    dialog = page.get_by_role("dialog")
+    choice = dialog.get_by_label("Check the signal")
+    expect(choice).to_have_value("2")
+    choice.select_option("Once a second")
+    expect(choice).to_have_value("1")
+    assert panel.evaluate("(panel) => panel.asked.map(([tell, slow]) => slow)") == [False, True]
+    page.wait_for_function("(panel) => panel._dialog.perSecond === 1", arg=panel.element_handle())
+    # The first question can still get an answer, which the second one gets too
+    late = """(panel) => {
+        const { readings } = panel._dialog;
+        panel.asked[0][0]({ heard: { rssi: -50 }, asked: 1, answers: 1, per_second: 2 });
+        return panel._dialog.readings === readings;
+    }"""
+    assert panel.evaluate(late)
+
+    panel.evaluate("(panel) => { window.library = '0.37.0'; panel.again(); }")
+    expect(choice).to_be_disabled()
+    expect(choice).to_have_value("1")
+    expect(dialog).to_contain_text("To answer twice a second, the device needs")
+
+
+def test_a_better_signal_sounds_higher(page):
+    open_device(page, "Desk panel")
+    page.evaluate(
+        """() => {
+            window.tones = [];
+            const start = OscillatorNode.prototype.start;
+            OscillatorNode.prototype.start = function (...when) {
+                window.tones.push(this.frequency.value);
+                return start.apply(this, when);
+            };
+        }"""
+    )
+    page.get_by_role("button", name="Find a good place").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator(".reading")).to_be_visible()
+    panel = page.locator("espnow2mqtt-panel")
+
+    def hear(rssi):
+        heard = {"rssi": rssi, "route": "Bridge", "relay": None}
+        place = {"heard": heard, "asked": 10, "answers": 9, "per_second": 2}
+        panel.evaluate("(panel, place) => panel._receivePlace(place)", place)
+        page.wait_for_timeout(200)
+
+    hear(-60)
+    assert page.evaluate("tones") == []  # off until somebody turns it on
+    sound = dialog.get_by_role("switch", name="Sound")
+    expect(sound).not_to_be_checked()
+    sound.click()
+    panel.evaluate(
+        """(panel) => panel._audio.state === "running"
+            || new Promise((resolve) => (panel._audio.onstatechange = resolve))"""
+    )
+    for rssi in (-90, -70, -50):
+        hear(rssi)
+    weak, fair, good = page.evaluate("tones")
+    assert weak < fair < good
+    sound.click()
+    hear(-50)
+    assert len(page.evaluate("tones")) == 3
+    sound.click()
+    dialog.get_by_role("button", name="Done").click()
+    assert panel.evaluate("(panel) => panel._audio === undefined")  # it ends with the dialog
+
+
 def test_a_device_shows_which_one_it_is(page, home):
     open_device(page, "Hall button")
     expect(page.get_by_role("button", name="Edit")).to_be_visible()
@@ -1752,43 +2436,6 @@ def test_a_device_shows_which_one_it_is(page, home):
     url = f"{home.url}/api/states/button.desk_panel_identify"
     pressed = home.session.get(url, timeout=60).json()["state"]
     assert pressed != "unknown"  # Home Assistant keeps the time of the press
-
-
-def test_the_page_looks_for_an_update_of_the_bridge(page, home):
-    bridge_card = card(page, "ESP-NOW Bridge")
-    button = bridge_card.get_by_role("button", name="Check for updates")
-    expect(bridge_card.get_by_role("button", name="Edit")).to_be_visible()
-    expect(button).to_be_hidden()  # somebody built this one from YAML
-    home.post("/api/states/update.bridge", json={"state": "off", "attributes": {}})
-    panel = with_data(
-        page, "(data) => { data.bridges[0].update_entity = 'update.bridge'; return data; }"
-    )
-    panel.evaluate(
-        """(panel) => {
-            panel.said = [];
-            panel.addEventListener("hass-notification", (event) => panel.said.push(event.detail.message));
-            panel._call = (...call) => {
-                panel.calls.push(call);
-                return new Promise((resolve, reject) => Object.assign(panel, { resolve, reject }));
-            };
-        }"""
-    )
-
-    def look(answer):
-        panel.evaluate("(panel) => { panel.said = []; }")
-        button.click()
-        expect(bridge_card.get_by_role("button", name="Checking for updates")).to_be_disabled()
-        panel.evaluate(f"(panel) => {answer}")
-        expect(button).to_be_enabled()
-        return panel.evaluate("(panel) => panel.said")
-
-    said = look("panel.resolve({ version: '0.9.0', is_new: false })")
-    assert said == ["The bridge is up to date with version 0.9.0"]
-    assert panel.evaluate("(panel) => panel.calls") == [["check_for_update", {"bridge": "bridge"}]]
-    said = look("panel.resolve({ version: '1.0.0', is_new: true })")
-    assert said == ["Version 1.0.0 of the bridge's firmware is available"]
-    said = look("panel.reject(new Error('Too slow'))")
-    assert said == ["Can't check for updates. Too slow"]
 
 
 def test_a_newer_device_leads_to_the_update_of_the_bridge(page, bridge, home):
@@ -1838,7 +2485,7 @@ def test_the_channel_of_a_bridge_on_a_usb_cable(page):
     )
     bridge_card = card(page, "ESP-NOW Bridge")
     expect(bridge_card).to_contain_text("USB")
-    bridge_card.get_by_role("button", name="Edit").click()
+    bridge_card.get_by_role("button", name="Settings").click()
     dialog = page.get_by_role("dialog")
     dialog.locator(".setting").filter(has_text="Wi-Fi channel").get_by_role("button").click()
     dialog.get_by_label("Channel").select_option("11")
@@ -1874,7 +2521,12 @@ def test_it_suggests_a_channel(page):
     def answer(best, reason, current=1):
         panel.evaluate(
             "(panel, answer) => panel.resolve(answer)",
-            {"channel": best, "reason": reason, "current": current, "networks": {"1": 9, "6": 1, "11": 4}},
+            {
+                "channel": best,
+                "reason": reason,
+                "current": current,
+                "networks": {"1": 9, "6": 1, "11": 4},
+            },
         )
 
     open_dialog()
@@ -1886,14 +2538,27 @@ def test_it_suggests_a_channel(page):
         [
             f"{number}{networks}"
             for number in range(1, 12)
-            for networks in [{1: " (9 networks nearby)", 6: " (1 network nearby)", 11: " (4 networks nearby)"}.get(number, "")]
+            for networks in [
+                {
+                    1: " (9 networks nearby)",
+                    6: " (1 network nearby)",
+                    11: " (4 networks nearby)",
+                }.get(number, "")
+            ]
         ]
     )
     dialog.get_by_role("button", name="Save").click()
-    assert panel.evaluate("(panel) => panel.calls.at(-1)") == ["set_channel", {"bridge": "bridge", "channel": 6}]
+    assert panel.evaluate("(panel) => panel.calls.at(-1)") == [
+        "set_channel",
+        {"bridge": "bridge", "channel": 6},
+    ]
 
     for reason, best, text in (
-        ("silent", 6, "No device reaches the bridge on channel 1. Of the others, 6 is the quietest."),
+        (
+            "silent",
+            6,
+            "No device reaches the bridge on channel 1. Of the others, 6 is the quietest.",
+        ),
         ("lossy", 6, "Many packets get lost on channel 1. Of the others, 6 is the quietest."),
         ("works", 1, "Your devices get through well on channel 1, so stay on it."),
         ("quietest", 1, "Channel 1 is the quietest one here, so stay on it."),
@@ -1913,7 +2578,9 @@ def test_it_suggests_a_channel(page):
 
     # Without a suggestion, everything else works
     open_dialog()
-    panel.evaluate("(panel) => panel.reject(new Error('The bridge is waiting for a new device to pair'))")
+    panel.evaluate(
+        "(panel) => panel.reject(new Error('The bridge is waiting for a new device to pair'))"
+    )
     expect(advice).to_have_text("No suggestion now. The bridge is waiting for a new device to pair")
     expect(channel).to_have_value("1")
 
@@ -1945,7 +2612,9 @@ def test_it_says_what_a_bridge_on_a_usb_cable_misses(page, bridge):
             "href", "/config/integrations/integration/espnow2mqtt"
         )
         # MQTT has never seen this one
-        expect(card(page, "USB bridge 0d0e0f")).to_contain_text("can't connect it to your MQTT broker")
+        expect(card(page, "USB bridge 0d0e0f")).to_contain_text(
+            "can't connect it to your MQTT broker"
+        )
         expect(card(page, "Known")).to_be_hidden()
     finally:
         bridge("online")
@@ -1965,7 +2634,9 @@ def test_a_new_bridge_takes_the_place_of_a_dead_one(page, bridge):
                 return data;
             }""",
         )
-        expect(old).to_contain_text(re.compile(r"New bridge is new and can take over its \d devices"))
+        expect(old).to_contain_text(
+            re.compile(r"New bridge is new and can take over its \d devices")
+        )
         # It can't any more once it has a device
         page.get_by_role("button", name="Pair new device").click()
         dialog = page.get_by_role("dialog")
@@ -2000,7 +2671,9 @@ def test_a_new_bridge_takes_the_place_of_a_dead_one(page, bridge):
         )
         old.get_by_role("button", name="Replace").click()
         expect(dialog).to_contain_text("Remove that device here first")
-        panel.evaluate("(panel) => { panel._dialog = { kind: 'take-over', old: 'bridge', phase: 'started' }; }")
+        panel.evaluate(
+            "(panel) => { panel._dialog = { kind: 'take-over', old: 'bridge', phase: 'started' }; }"
+        )
         # The old name is online again, now with the new board
         bridge("online")
         expect(dialog).to_contain_text("You don't have to pair them")
@@ -2033,7 +2706,9 @@ def test_a_bridge_that_misses_only_mqtt_gets_the_login_again(page, bridge, home)
         dialog.get_by_role("button", name="Connect").click()
         expect(dialog).to_contain_text("The login works")
         dialog.get_by_role("button", name="Done").click()
-        assert panel.evaluate("(panel) => panel.calls") == [["connect_bridge", {"bridge": "bridge"}]]
+        assert panel.evaluate("(panel) => panel.calls") == [
+            ["connect_bridge", {"bridge": "bridge"}]
+        ]
 
         home.post("/api/states/update.bridge", json={"state": "unavailable"})
         expect(bridge_card).to_contain_text("Check its power and Wi-Fi")
@@ -2083,14 +2758,19 @@ def test_a_firmware_from_a_file_is_signed_and_installed(page):
     expect(dialog).to_contain_text("Everybody who controls this Home Assistant")
     dialog.get_by_role("button", name="Make a key").click()
     lines = dialog.get_by_label("For the YAML").input_value()
-    public_key = re.fullmatch(
-        r'espnow2mqtt_device:\n  updates:\n    public_key: "(.{88})"', lines
-    )[1]
+    public_key = re.fullmatch(r'espnow2mqtt_device:\n  updates:\n    public_key: "(.{88})"', lines)[
+        1
+    ]
     with page.expect_download() as download:
         dialog.get_by_role("button", name="Save key").click()
     assert download.value.suggested_filename == "firmware-key.pem"
     saved = download.value.path().read_bytes()
     assert firmware.public_text(firmware.load_key(saved)) == public_key
+    dialog.get_by_role("button", name="Close").click()
+    # Later, the key is with the other settings
+    page.locator("section.device").get_by_role("button", name="Settings").click()
+    dialog.get_by_role("button", name="Show").click()
+    expect(dialog.get_by_label("For the YAML")).to_have_value(lines)
     dialog.get_by_role("button", name="Close").click()
 
     files = card(page, "Install new firmware")
@@ -2137,6 +2817,7 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
         page,
         """(data) => {
             data.has_esphome = window.esphome ?? true;
+            data.esphome_page = "http://192.0.2.10:6052";
             data.firmware_key = "key";
             const panel = data.devices.find((d) => d.name === "Desk panel");
             // The firmware of the test before may still be on its way
@@ -2147,7 +2828,14 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
     )
 
     def esphome_says(**build):
-        state = {"file": "", "percent": None, "sending": False, "running": True, "error": "", **build}
+        state = {
+            "file": "",
+            "percent": None,
+            "sending": False,
+            "running": True,
+            "error": "",
+            **build,
+        }
         panel.evaluate("(panel, build) => { window.build = build; panel.again(); }", state)
 
     open_device(page, "Desk panel")
@@ -2168,7 +2856,9 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
     esphome_says(file="desk-panel.yaml")
     expect(building.get_by_role("status")).to_contain_text("The first time takes several minutes")
     esphome_says(file="desk-panel.yaml", percent=40)
-    expect(building.get_by_role("status")).to_contain_text("ESPHome builds desk-panel.yaml: 40%. You can close")
+    expect(building.get_by_role("status")).to_contain_text(
+        "ESPHome builds desk-panel.yaml: 40%. You can close"
+    )
     expect(building.get_by_role("progressbar")).to_have_js_property("value", 40)
     esphome_says(file="desk-panel.yaml", percent=100, sending=True)
     expect(building.get_by_role("status")).to_contain_text("handing it to the bridge")
@@ -2177,8 +2867,13 @@ def test_a_device_gets_firmware_from_esphome_with_one_button(page):
     panel.evaluate("(panel) => { window.update = { latest: '9.0.0' }; panel.again(); }")
     expect(building).to_be_visible()
     expect(install).to_be_hidden()
-    esphome_says(running=False, error="ESPHome couldn't build desk-panel.yaml")
+    esphome_says(
+        file="desk-panel.yaml", running=False, error="ESPHome couldn't build desk-panel.yaml"
+    )
     expect(failed.get_by_role("alert")).to_have_text("ESPHome couldn't build desk-panel.yaml.")
+    expect(failed.get_by_role("link", name="Open in ESPHome")).to_have_attribute(
+        "href", "http://192.0.2.10:6052/device/desk-panel.yaml"
+    )
     expect(build).to_be_enabled()
     expect(building).to_be_hidden()
     expect(install).to_be_visible()
@@ -2215,7 +2910,14 @@ def test_the_progress_comes_into_view_on_a_phone(page):
     )
 
     def esphome_says(**build):
-        state = {"file": "", "percent": None, "sending": False, "running": True, "error": "", **build}
+        state = {
+            "file": "",
+            "percent": None,
+            "sending": False,
+            "running": True,
+            "error": "",
+            **build,
+        }
         panel.evaluate("(panel, build) => { window.build = build; panel.again(); }", state)
 
     open_device(page, "Desk panel")
@@ -2263,15 +2965,23 @@ def test_it_says_what_has_changed_in_esphome(page):
 
     open_device(page, "Desk panel")
     new = card(page, "Install new firmware")
-    expect(new).to_contain_text("Changed in ESPHome. Your latest changes aren't on this device yet.")
+    expect(new).to_contain_text(
+        "Changed in ESPHome. Your latest changes aren't on this device yet."
+    )
     expect(new).not_to_contain_text("ESPHome builds the YAML of this device")
     install = new.get_by_role("button", name="Install from ESPHome")
     expect(install).to_have_class("primary")
+    # One button brings a new version too
+    say(library="0.1.0")
+    expect(new).to_contain_text(re.compile(r"It also gets espnow2mqtt \d+\.\d+\.\d+\."))
+    expect(page.get_by_role("button", name="Update", exact=True)).to_be_hidden()
     say(changed_file=None, up_to_date=True)
     expect(new).to_contain_text("Up to date with ESPHome.")
     panel.evaluate("(panel) => { window.problem = 'ESPHome asks for a password'; }")
     say(changed_file=None, up_to_date=False)
-    expect(new).to_contain_text("Can't see what has changed in ESPHome. ESPHome asks for a password.")
+    expect(new).to_contain_text(
+        "Can't see what has changed in ESPHome. ESPHome asks for a password."
+    )
     panel.evaluate("(panel) => { window.problem = null; }")
     expect(new).not_to_contain_text("ESPHome builds")
     # Nothing to do, but it still works
@@ -2356,12 +3066,18 @@ def test_the_lines_for_a_new_device_get_the_key(page):
     dialog.get_by_role("button", name="Prepare it in ESPHome").click()
     lines = dialog.get_by_label("For the YAML")
     expect(lines).to_have_value(re.compile(r"external_components:[^!]+\n\nespnow2mqtt_device:$"))
+    # ESPHome's own assistant puts all four into a config
+    expect(dialog).to_contain_text("remove wifi, api, ota and captive_portal")
+    address = dialog.get_by_role("link", name="enter the address of your ESPHome")
+    expect(address).to_have_attribute("href", re.compile("/updates#esphome-address$"))
     converter = dialog.get_by_role("link", name="the website does that for you")
     expect(converter).to_have_attribute("href", re.compile("/convert$"))
     dialog.get_by_role("button", name="Make a key").click()
     assert panel.evaluate("(panel) => panel.calls.at(-1)[0]") == "create_firmware_key"
     panel.evaluate("(panel) => { window.key = 'BNX6+/='; panel.again(); }")
-    expect(lines).to_have_value(re.compile('espnow2mqtt_device:\n  updates:\n    public_key: "BNX6\\+/="$'))
+    expect(lines).to_have_value(
+        re.compile('espnow2mqtt_device:\n  updates:\n    public_key: "BNX6\\+/="$')
+    )
     expect(converter).to_have_attribute("href", re.compile("/convert#key=BNX6%2B%2F%3D$"))
     expect(dialog).to_contain_text("Later updates need no cable")
     dialog.get_by_role("button", name="Copy lines").click()
@@ -2415,6 +3131,7 @@ def test_a_new_device_starts_in_esphome(page):
 
     expect(dialog.get_by_role("heading")).to_have_text("garden-sensor.yaml is in ESPHome")
     expect(dialog).to_contain_text("add your own parts")
+    expect(dialog).to_contain_text("Plug into this computer")
     assert panel.evaluate("(panel) => panel.calls.at(-1)") == [
         "create_in_esphome", {"name": "Garden sensor", "chip": "esp32c3"},
     ]  # fmt: skip
@@ -2429,6 +3146,7 @@ def test_a_new_device_starts_in_esphome(page):
     dialog.get_by_role("button", name="Create it in ESPHome").click()
     dialog.get_by_role("button", name="Get the lines for its YAML").click()
     expect(dialog.get_by_label("For the YAML")).to_have_value(re.compile("BNX6"))
+    expect(dialog).not_to_contain_text("enter the address of your ESPHome")
 
 
 def test_a_new_device_can_start_from_an_example(page):
@@ -2548,7 +3266,9 @@ def test_all_older_devices_get_firmware_from_esphome(page):
     expect(devices.get_by_role("link", name="Show how")).to_be_visible()  # one needs a cable
     say(cable=False)
     expect(devices).to_contain_text("2 devices can get espnow2mqtt 0.99.0")
-    expect(devices.get_by_role("link", name="What's new")).to_have_attribute("href", re.compile("/changelog$"))
+    expect(devices.get_by_role("link", name="What's new")).to_have_attribute(
+        "href", re.compile("/changelog$")
+    )
     expect(devices.get_by_role("link", name="Show how")).to_be_hidden()
     panel.evaluate(
         "(panel) => { panel.calls = []; panel._call = async (type, values) => void panel.calls.push([type, values]); }"
@@ -2556,7 +3276,9 @@ def test_all_older_devices_get_firmware_from_esphome(page):
     open_device(page, "Desk panel")
     hint = page.get_by_text("espnow2mqtt 0.99.0 is out")
     expect(hint).not_to_contain_text("build its firmware again")
-    expect(hint.get_by_role("link", name="What's new")).to_have_attribute("href", re.compile("/changelog$"))
+    expect(hint.get_by_role("link", name="What's new")).to_have_attribute(
+        "href", re.compile("/changelog$")
+    )
     update = page.get_by_role("button", name="Update", exact=True)
     update.click()
     install = page.get_by_role("button", name="Install from ESPHome")
@@ -2785,7 +3507,9 @@ def test_every_install_on_an_esp8266_asks_first(page):
     # From a file
     say(esphome=False)
     expect(new).to_contain_text("Standard format")
-    panel.evaluate("(panel) => { panel._sendFirmware = (d, file) => panel.calls.push([file.name]); }")
+    panel.evaluate(
+        "(panel) => { panel._sendFirmware = (d, file) => panel.calls.push([file.name]); }"
+    )
     file = {"name": "mailbox.bin", "mimeType": "application/octet-stream", "buffer": b"x"}
     new.get_by_label("Firmware file").set_input_files(file)
     expect(sure).to_be_visible()
@@ -2843,6 +3567,7 @@ def test_a_new_board_takes_the_place_of_a_broken_one(page):
             const old = data.devices.find((d) => d.name === "Garden sensor");
             const twin = { ...old, mac: "a90203040506", device_id: null };
             data.devices = data.devices.filter((d) => !window.gone || d !== old);
+            if (window.more) data.devices.push({ ...twin, mac: "a90203040507", name: "Attic" });
             return { ...data, devices: [...data.devices, twin] };
         }""",
     )
@@ -2866,20 +3591,28 @@ def test_a_new_board_takes_the_place_of_a_broken_one(page):
         }"""
     )
     device_row(page, "Garden sensor").first.click()
-    page.get_by_role("button", name="Replace", exact=True).click()
+    page.locator("section.device").get_by_role("button", name="Settings").click()
     dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Replace").click()
     expect(dialog.get_by_role("heading")).to_have_text("Replace Garden sensor")
     # The one with the same name is chosen already
-    choice, replace = dialog.get_by_label("New device"), dialog.get_by_role("button", name="Replace")
+    choice, replace = (
+        dialog.get_by_label("New device"),
+        dialog.get_by_role("button", name="Replace"),
+    )
     expect(choice).to_have_value("a90203040506")
     expect(choice.locator("option:checked")).to_have_text("Garden sensor (A9:02:03:04:05:06)")
     expect(dialog).to_contain_text("One entity takes over the old ID")
     expect(dialog).to_contain_text("they go away: Status.")
-    choice.select_option(label="Mailbox")
+    choice.select_option(label="Hall button")
     expect(dialog.get_by_role("alert")).to_have_text("Not this one")
     expect(dialog).not_to_contain_text("One entity")
     expect(replace).to_be_disabled()
     choice.select_option("a90203040506")
+    # The list still shows what it is about if another device comes
+    panel.evaluate("(panel) => { window.more = true; panel.again(); }")
+    expect(choice.get_by_role("option", name="Attic")).to_be_attached()
+    expect(choice).to_have_value("a90203040506")
     replace.click()
     expect(dialog.get_by_role("heading")).to_have_text("The old device is replaced")
     expect(dialog.get_by_role("listitem")).to_have_text("Too hot")
@@ -2887,6 +3620,119 @@ def test_a_new_board_takes_the_place_of_a_broken_one(page):
     assert call == "replace_device" and values["by"] == "a90203040506" != values["mac"]
     dialog.get_by_role("button", name="Done").click()
     assert page.url.endswith("/device/a90203040506")
+
+
+def two_bridges(page: Page):
+    """Two bridges that can move a device. A test changes window.at, .device, .garage and .links."""
+    panel = with_data(
+        page,
+        """(data) => {
+            const garage = { name: "garage", mac: "3485180d0e0f", title: "Garage", links: [], online: true };
+            data.bridges[0].health.moves = true;
+            data.bridges[0].links = window.links ?? [];
+            const { health } = data.bridges[0];
+            const own = { ...garage, health: { ...health, devices: 0 }, ...window.garage };
+            data.bridges.push({ ...data.bridges[0], ...own });
+            const device = data.devices.find((d) => d.name === "Garden sensor");
+            Object.assign(device, { bridge: window.at ?? "bridge", awake: false }, window.device);
+            data.devices.find((d) => d.name === "Desk panel").awake = true;
+            return data;
+        }""",
+    )
+
+    def shows(**known):
+        panel.evaluate("(panel, known) => { Object.assign(window, known); panel.again(); }", known)
+
+    return panel, shows
+
+
+def open_move(page: Page):
+    page.locator("section.device").get_by_role("button", name="Settings").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Move").click()
+    return dialog
+
+
+def test_a_device_moves_to_another_bridge(page):
+    device_row(page, "Garden sensor").click()
+    page.locator("section.device").get_by_role("button", name="Settings").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("button", name="Replace")).to_be_visible()
+    # There is no other bridge
+    expect(dialog.get_by_role("button", name="Move")).to_have_count(0)
+    dialog.get_by_role("button", name="Close").click()
+
+    panel, shows = two_bridges(page)
+    dialog = open_move(page)
+    expect(dialog.get_by_role("heading")).to_have_text("Move Garden sensor")
+    expect(dialog.get_by_label("New bridge").get_by_role("option")).to_have_text(["Garage"])
+    expect(dialog).to_contain_text("it uses the new bridge after it next wakes")
+    expect(dialog).to_contain_text("it goes back by itself")
+    dialog.get_by_role("button", name="Move").click()
+    call = ["move_device", {"mac": "a10203040501", "bridge": "garage"}]
+    expect(dialog.get_by_role("heading")).not_to_have_text("Move Garden sensor")
+    assert panel.evaluate("(panel) => panel.calls") == [call]
+
+    shows(at="garage", device={"route": None, "rssi": None, "relay": None, "relays": None})
+    title, status = dialog.get_by_role("heading"), dialog.get_by_role("status")
+    expect(title).to_have_text("Garden sensor moved to Garage")
+    expect(status).to_contain_text("The device sleeps, and uses Garage after it next wakes")
+    shows(device={"route": None, "rssi": None, "relay": None, "awake": True})
+    expect(status).to_contain_text("Garage waits for its first report")
+    shows(device={"route": "Bridge", "rssi": -64, "relay": None, "relays": 0, "awake": True})
+    expect(status).to_have_text("Garage hears it. The signal is good, -64 dBm.")
+    shows(at="bridge")
+    expect(title).to_have_text("Garden sensor is back at ESP-NOW Bridge")
+    expect(status).to_contain_text("It didn't reach Garage")
+    dialog.get_by_role("button", name="Done").click()
+    expect(dialog).to_have_count(0)
+
+
+def test_it_says_what_a_move_changes_and_why_it_can_not_be(page):
+    device_row(page, "Desk panel").first.click()
+    panel, shows = two_bridges(page)
+    # The sensor goes through it, and controls its LED, as its own button does
+    desk, garden = "a10203040504", "a10203040501"
+    row = {"trigger": "x", "when": "press", "target": desk, "control": "led", "command": "ON"}
+    links = [{**row, "source": source, "works": True} for source in (garden, desk)]
+    shows(device={"relay": desk, "relays": 1}, links=links)
+    dialog = open_move(page)
+    expect(dialog).to_contain_text("1 device reaches ESP-NOW Bridge through it")
+    expect(dialog).to_contain_text("Its direct control with Garden sensor stops until both")
+    expect(dialog).not_to_contain_text("after it next wakes")  # it is always on
+
+    move, hints = dialog.get_by_role("button", name="Move"), dialog.locator(".hint")
+    for garage, option, hint in (
+        ({"online": False}, "Garage (offline)", "Garage is offline."),
+        (
+            {"health": {"version": "0.20.0"}},
+            "Garage (needs its update)",
+            "Install its update first.",
+        ),
+        (
+            {"health": {"moves": True, "devices": 20, "max_devices": 20}},
+            "Garage (full)",
+            "Garage has no room for another device.",
+        ),
+        (
+            {"backup_state": "unreadable"},
+            "Garage (needs its backup key)",
+            "Enter the key of that backup on its page first.",
+        ),
+    ):
+        shows(garage=garage)
+        expect(dialog.get_by_role("option")).to_have_text(option)
+        expect(hints).to_contain_text(hint)
+        expect(move).to_be_disabled()
+    shows(garage={})
+    expect(move).to_be_enabled()
+
+    panel.evaluate(
+        "(panel) => { panel._call = async () => { throw new Error('No room there'); }; }"
+    )
+    move.click()
+    expect(dialog.get_by_role("alert")).to_have_text("No room there")
+    expect(move).to_be_enabled()
 
 
 def test_pairing_offers_the_place_of_one_that_went_silent(page, bridge):
@@ -2903,13 +3749,48 @@ def test_pairing_offers_the_place_of_one_that_went_silent(page, bridge):
     expect(dialog).to_contain_text("Window contact is paired")
     offer = dialog.get_by_role("button", name="take its place")
     expect(offer).to_have_count(0)
-    page.locator("espnow2mqtt-panel").evaluate(
-        "(panel) => { window.quiet = true; panel.again(); }"
-    )
+    page.locator("espnow2mqtt-panel").evaluate("(panel) => { window.quiet = true; panel.again(); }")
     offer.click()
     expect(dialog.get_by_role("heading")).to_have_text("Replace Window contact")
     expect(dialog.get_by_label("New device")).not_to_have_value("")
     dialog.get_by_role("button", name="Cancel").click()
+
+
+def test_the_settings_of_a_bridge_fit_on_a_phone(page):
+    page.set_viewport_size({"width": 340, "height": 700})
+    with_data(
+        page,
+        """(data) => {
+            const led = { can_set: true, pin: null }, antenna = { can_set: true, low: [], high: [] };
+            Object.assign(data.bridges[0], { led, antenna, can_use_cable: true, can_set_channel: true });
+            return Object.assign(data, { has_backup_key: true });
+        }""",
+    )
+    bridge_card = card(page, "ESP-NOW Bridge")
+    bridge_card.get_by_role("button", name="Settings").click()
+    dialog = page.get_by_role("dialog")
+    settings = dialog.locator(".setting")
+    expect(settings).to_have_count(6)
+    for button in settings.get_by_role("button").all():
+        height = "(button) => button.clientHeight"
+        assert button.evaluate(height) < 45  # one line
+    dialog.get_by_role("button", name="Close").click()
+    expect(dialog).to_be_hidden()
+    # The pencil is only for the name and the area
+    bridge_card.get_by_role("button", name="Edit").click()
+    expect(dialog.get_by_label("Name")).to_have_value("ESP-NOW Bridge")
+    expect(settings).to_have_count(0)
+    expect(dialog.get_by_role("button", name="Save")).to_be_in_viewport()
+
+
+def test_a_bridge_without_settings_has_no_button_for_them(page):
+    with_data(
+        page,
+        "(data) => Object.assign(data, { devices: [], has_backup_key: false })",
+    )
+    bridge_card = card(page, "ESP-NOW Bridge")
+    expect(bridge_card.get_by_role("button", name="Edit")).to_be_visible()
+    expect(bridge_card.get_by_role("button", name="Settings")).to_be_hidden()
 
 
 def test_the_top_of_a_device_fits_on_a_phone(page):
@@ -2919,7 +3800,7 @@ def test_the_top_of_a_device_fits_on_a_phone(page):
     height = "(text) => text.clientHeight / parseFloat(getComputedStyle(text).lineHeight)"
     for text in (top.get_by_role("heading"), top.locator(".status")):
         assert text.evaluate(height) < 1.5  # one line
-    expect(top.get_by_role("button", name="Forget")).to_be_visible()
+    expect(top.get_by_role("button", name="Forget device")).to_be_visible()
 
 
 def test_a_page_starts_at_its_top_and_the_list_where_it_was(page):

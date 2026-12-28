@@ -12,7 +12,7 @@
 namespace e2m {
 
 // One erasable sector of flash. Offsets and sizes are in bytes and multiples
-// of 4. A write can only follow an erase of the same bytes.
+// of 4. A write can only turn bits off, and an erase turns all of them on.
 class FlashSector {
  public:
   static constexpr size_t kSize = 4096;
@@ -25,10 +25,13 @@ class FlashSector {
   ~FlashSector() = default;
 };
 
-// Keeps the newest T in one sector, for a chip without a file system or NVS.
-// Each save goes to the next free place, so the sector is erased only when it
-// is full. A power loss during a save leaves the value from before. During an
-// erase, it leaves none: a reader then sees a new device.
+// Keeps the newest T for a chip without a file system or NVS, in one sector or in two.
+// Each save goes to the next free place, so a sector is erased only when it is full.
+//
+// A power loss during a save leaves the value from before, or the new one. With one sector, a
+// power loss during an erase leaves none: a reader then sees a new device. With two, each
+// save goes to both, and one is erased only while the other has the value. Then no power
+// loss loses it, and neither does something else that overwrites the second sector.
 template <class T>
 class FlashLog {
   static_assert(std::is_trivially_copyable_v<T> && sizeof(T) % 4 == 0);
@@ -37,39 +40,44 @@ class FlashLog {
   static constexpr size_t kRecordSize = sizeof(T) + 8;
   static constexpr size_t kRecords = FlashSector::kSize / kRecordSize;
 
-  explicit FlashLog(FlashSector& sector) : sector_(sector) {}
+  explicit FlashLog(FlashSector& sector, FlashSector* second = nullptr)
+      : copies_{Copy{&sector}, Copy{second}} {}
 
   // T{} if there is none, nullopt if the flash can't be read.
   std::optional<T> load() {
+    forget();
     T newest{};
-    size_t used = 0;
-    free_.reset();
-    for (size_t i = 0; i < kRecords; ++i) {
-      Record record;
-      if (!sector_.read(i * kRecordSize, record.data(), kRecordSize)) return std::nullopt;
-      if (is_blank(record)) continue;
-      used = i + 1;
-      if (is_valid(record)) std::memcpy(static_cast<void*>(&newest), record.data() + 1, sizeof newest);
-    }
-    free_ = used;
+    if (!scan(copies_[0], newest)) return std::nullopt;
+    // The first sector gets every value first, so the second one counts only if the first
+    // has none. It is read then, and before a save. A device on a battery that wakes up,
+    // reports and sleeps again reads one sector.
+    if (!copies_[0].has_value && !scan(copies_[1], newest)) return std::nullopt;
     return newest;
   }
 
+  // Whether the last load() found a value. A save is one too.
+  bool has_value() const { return copies_[0].has_value || copies_[1].has_value; }
+
   bool save(const T& value) {
-    if (!free_ && !load()) return false;
+    T unused;
+    if (!copies_[0].known && !load()) return false;
+    if (!copies_[1].known && !scan(copies_[1], unused)) return false;
     Record record;
     record.front() = kMark;
     std::memcpy(record.data() + 1, &value, sizeof value);
     record.back() = check_of(record);
-    if (*free_ == kRecords) {
-      if (!sector_.erase()) return false;
-      free_ = 0;
-    }
-    const size_t offset = *free_ * kRecordSize;
-    ++*free_;
-    Record written;
-    return sector_.write(offset, record.data(), kRecordSize) &&
-           sector_.read(offset, written.data(), kRecordSize) && written == record;
+
+    // A sector is erased only while the other one has a value: the one from before, or this
+    // one. So the first sector waits for the second one if it is full.
+    Copy& first = copies_[0];
+    Copy& second = copies_[1];
+    const bool first_waits =
+        second.sector != nullptr && first.has_value && first.used == kRecords;
+    const bool ok = first_waits ? add(second, record) && add(first, record)
+                                : add(first, record) &&
+                                      (second.sector == nullptr || add(second, record));
+    if (!ok) forget();
+    return ok;
   }
 
  private:
@@ -98,8 +106,65 @@ class FlashLog {
     return ~crc;
   }
 
-  FlashSector& sector_;
-  std::optional<size_t> free_;  // the place after the last used one, once known
+  struct Copy {
+    FlashSector* sector;
+    bool known = false;      // whether the rest says what the sector has
+    size_t used = 0;         // the place after the last one that isn't blank
+    bool has_value = false;  // in a record that can be read
+  };
+
+  void forget() {
+    for (Copy& copy : copies_) copy = Copy{copy.sector};
+  }
+
+  // Leaves `newest` as it is if the sector has no value.
+  bool scan(Copy& copy, T& newest) {
+    copy = Copy{copy.sector};
+    if (copy.sector == nullptr) return true;
+    for (size_t i = 0; i < kRecords; ++i) {
+      Record record;
+      if (!copy.sector->read(i * kRecordSize, record.data(), kRecordSize)) return false;
+      if (is_blank(record)) continue;
+      copy.used = i + 1;
+      if (!is_valid(record)) continue;
+      copy.has_value = true;
+      std::memcpy(static_cast<void*>(&newest), record.data() + 1, sizeof newest);
+    }
+    copy.known = true;
+    return true;
+  }
+
+  bool add(Copy& copy, const Record& record) {
+    // Something else's data, or what a power loss left of an erase
+    const bool unusable = !copy.has_value && copy.used != 0;
+    if ((unusable || copy.used == kRecords) && !clear(copy)) return false;
+    const size_t offset = copy.used * kRecordSize;
+    ++copy.used;
+    Record written;
+    if (!copy.sector->write(offset, record.data(), kRecordSize) ||
+        !copy.sector->read(offset, written.data(), kRecordSize) || written != record) {
+      return false;
+    }
+    copy.has_value = true;
+    return true;
+  }
+
+  // A power loss during an erase can leave anything, also an old value that looks whole and
+  // would come back. So the values are overwritten first, the newest one last. A flash that
+  // refuses that still gets its erase.
+  bool clear(Copy& copy) {
+    copy.has_value = false;
+    const std::array<uint32_t, 16> zeros{};
+    for (size_t offset = 0; offset < FlashSector::kSize; offset += sizeof zeros) {
+      if (!copy.sector->write(offset, zeros.data(), sizeof zeros)) break;
+    }
+    copy.used = kRecords;
+    if (!copy.sector->erase()) return false;
+    copy.used = 0;
+    return true;
+  }
+
+  std::array<Copy, 2> copies_;
 };
 
 }  // namespace e2m

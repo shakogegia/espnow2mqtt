@@ -58,6 +58,12 @@ enum class Error : uint8_t {
   HasNoCode,
   TooOldForCode,
   TooManyTries,
+  NoMemory,
+  NoBackupKey,
+  NoAnswer,
+  Updating,
+  Busy,
+  UnreadableBackup,
 };
 
 inline const char* error_name(Error error) {
@@ -74,8 +80,10 @@ inline const char* error_name(Error error) {
       "TooManyDevices", "NotPaired",     "QueueFull",    "NoSavedState",
       "NotStarted",     "BadAttribute", "AlreadyPaired",
       "NeedsCode",      "HasNoCode",     "TooOldForCode", "TooManyTries",
+      "NoMemory",       "NoBackupKey",   "NoAnswer",     "Updating",
+      "Busy",           "UnreadableBackup",
   };
-  static_assert(std::size(kNames) == static_cast<size_t>(Error::TooManyTries) + 1);
+  static_assert(std::size(kNames) == static_cast<size_t>(Error::UnreadableBackup) + 1);
   return kNames[static_cast<size_t>(error)];
 }
 
@@ -102,7 +110,7 @@ inline const char* error_text(Error error) {
     case Error::MissingOptions:
       return "an event, a select, an effect, a mode or a preset needs options, and a thermostat needs modes";
     case Error::MissingRange:
-      return "a number, a color temperature, a fan's speed or a target temperature needs a range that makes sense";
+      return "a number, a color temperature, a fan's speed, a target temperature or a radio needs a range that makes sense";
     case Error::BadValue:
       return "the value does not fit the entity";
     case Error::UnknownEntity:
@@ -143,6 +151,16 @@ inline const char* error_text(Error error) {
       return "too far away, hold it within a meter of the bridge";
     case Error::TooManyDevices:
       return "the bridge is full, forget another device first";
+    case Error::NoMemory:
+      return "the bridge has too little free memory left for it, use another bridge";
+    case Error::NoBackupKey:
+      return "the bridge has no backup key";
+    case Error::NoAnswer:
+      return "the other bridge doesn't answer";
+    case Error::Updating:
+      return "the device gets its new firmware now";
+    case Error::Busy:
+      return "a device is moving to another bridge";
     case Error::NotPaired:
       return "the device is not paired yet";
     case Error::QueueFull:

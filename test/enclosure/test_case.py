@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Checks the printable case in enclosure/bridge.scad. Needs OpenSCAD.
 
-  test_case.py <board>...
+  test_case.py <case>...
 
-For each board: the case doesn't overlap the board or itself, both parts are
+A case is the name of a board, or <board>-antenna for one with an external
+antenna. For each: the case doesn't overlap the board or itself, both parts are
 solid, and the STL files in the repo match the source.
 """
 
@@ -25,11 +26,33 @@ TOUCHING_MM3 = 0.3
 CUSTOM = {
     "custom": {},
     "custom, two ports and an antenna": {
-        "custom_length": 57, "custom_width": 28, "custom_usb_spacing": 13.4, "custom_antenna_out": 6.2,
+        "custom_length": 57,
+        "custom_width": 28,
+        "custom_usb_spacing": 13.4,
+        "custom_antenna_out": 6.2,
     },
     "custom, small without headers": {
-        "custom_length": 23.5, "custom_width": 18, "custom_thickness": 1, "custom_antenna_width": 9,
+        "custom_length": 23.5,
+        "custom_width": 18,
+        "custom_thickness": 1,
+        "custom_antenna_width": 9,
         "headers": "no",
+    },
+    "custom, external antenna": {"antenna": "yes"},
+    "custom, external antenna, small without headers": {
+        "custom_length": 23.5,
+        "custom_width": 18,
+        "custom_thickness": 1,
+        "custom_antenna_width": 9,
+        "headers": "no",
+        "antenna": "yes",
+    },
+    "custom, external antenna, small with headers": {
+        "custom_length": 23.5,
+        "custom_width": 18,
+        "custom_thickness": 1,
+        "custom_antenna_width": 9,
+        "antenna": "yes",
     },
 }
 
@@ -46,11 +69,24 @@ def export(**settings: str | float) -> list[Triangle]:
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "part.stl"
         defines = [
-            arg for name, value in settings.items()
+            arg
+            for name, value in settings.items()
             for arg in ("-D", f'{name}="{value}"' if isinstance(value, str) else f"{name}={value}")
         ]
-        run = subprocess.run([OPENSCAD, "-q", "--export-format", "binstl", *defines, "-o", path, ENCLOSURE / "bridge.scad"],
-                             capture_output=True, text=True)
+        run = subprocess.run(
+            [
+                OPENSCAD,
+                "-q",
+                "--export-format",
+                "binstl",
+                *defines,
+                "-o",
+                path,
+                ENCLOSURE / "bridge.scad",
+            ],
+            capture_output=True,
+            text=True,
+        )
         if "top level object is empty" in run.stderr:
             return []
         if run.returncode or "WARNING" in run.stderr:
@@ -59,14 +95,22 @@ def export(**settings: str | float) -> list[Triangle]:
 
 
 def volume(triangles: list[Triangle]) -> float:
-    return sum(
-        a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])
-        for a, b, c in triangles
-    ) / 6
+    return (
+        sum(
+            a[0] * (b[1] * c[2] - b[2] * c[1])
+            + a[1] * (b[2] * c[0] - b[0] * c[2])
+            + a[2] * (b[0] * c[1] - b[1] * c[0])
+            for a, b, c in triangles
+        )
+        / 6
+    )
 
 
 def size(triangles: list[Triangle]) -> list[float]:
-    return [max(p[i] for t in triangles for p in t) - min(p[i] for t in triangles for p in t) for i in range(3)]
+    return [
+        max(p[i] for t in triangles for p in t) - min(p[i] for t in triangles for p in t)
+        for i in range(3)
+    ]
 
 
 def is_solid(triangles: list[Triangle]) -> bool:
@@ -86,17 +130,25 @@ def check(name: str, settings: dict[str, str | float], has_stl: bool) -> list[st
             problems.append(f"{name}: the {part} is not solid")
         if has_stl:
             saved = read_stl(ENCLOSURE / "stl" / f"{name}-{part}.stl")
-            if (abs(volume(saved) - volume(triangles)) > 1
-                    or any(abs(a - b) > 0.02 for a, b in zip(size(saved), size(triangles)))):
-                problems.append(f"{name}-{part}.stl is older than bridge.scad. Run: make -j4 enclosure")
+            if abs(volume(saved) - volume(triangles)) > 1 or any(
+                abs(a - b) > 0.02 for a, b in zip(size(saved), size(triangles))
+            ):
+                problems.append(
+                    f"{name}-{part}.stl is older than bridge.scad. Run: make -j4 enclosure"
+                )
     return problems
 
 
 def main() -> None:
-    cases = [(board, {"board": board}, True) for board in sys.argv[1:]]
+    cases = []
+    for name in sys.argv[1:]:
+        board, _, antenna = name.partition("-")
+        cases.append((name, {"board": board, "antenna": "yes" if antenna else "no"}, True))
     cases += [(name, {"board": "custom", **settings}, False) for name, settings in CUSTOM.items()]
     with ThreadPoolExecutor(os.cpu_count()) as pool:
-        problems = [problem for result in pool.map(lambda case: check(*case), cases) for problem in result]
+        problems = [
+            problem for result in pool.map(lambda case: check(*case), cases) for problem in result
+        ]
     if problems:
         sys.exit("\n".join(problems))
     print(f"{len(cases)} cases fit")

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -12,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -22,11 +24,16 @@
 #define USE_EVENT
 #define USE_CAMERA
 #define USE_DEEP_SLEEP
+#define USE_LOGGER
+#define USE_ESPNOW2MQTT_LOG
 #define ESPHOME_VARIANT "ESP32"
 #define ESPHOME_VERSION "2026.12.2"
 
 #define ESPHOME_LOG_TAG(name, text) [[maybe_unused]] static constexpr const char *name = text
-#define ESP_LOGW(tag, ...) esphome::log(__VA_ARGS__)
+#define ESPHOME_LOG_LEVEL_ERROR 1
+#define ESPHOME_LOG_LEVEL_WARN 2
+#define ESPHOME_LOG_LEVEL_DEBUG 5
+#define ESP_LOGW(tag, ...) esphome::warn(tag, __VA_ARGS__)
 #define ESP_LOGI(tag, ...) esphome::log(__VA_ARGS__)
 #define ESP_LOGD(tag, ...) esphome::log(__VA_ARGS__)
 #define ESP_LOGCONFIG(tag, ...) esphome::log(__VA_ARGS__)
@@ -38,6 +45,31 @@ namespace esphome {
 /// Each line of the log since the start
 inline std::vector<std::string> logged;
 [[gnu::format(printf, 1, 2)]] void log(const char *format, ...);
+
+/// A warning, which also goes to those who listen to the logger
+[[gnu::format(printf, 2, 3)]] void warn(const char *tag, const char *format, ...);
+
+namespace logger {
+
+class Logger {
+ public:
+  using Listener = void (*)(void *, uint8_t, const char *, const char *, size_t);
+  void add_log_callback(void *instance, Listener listener) { this->listeners_.emplace_back(instance, listener); }
+  /// A line as ESPHome writes it, with the color for a terminal
+  void write(uint8_t level, const char *tag, const std::string &text) {
+    static constexpr const char *LEVELS[] = {"", "1m[E]", "3m[W]", "2m[I]", "5m[C]", "6m[D]", "7m[V]", "8m[VV]"};
+    const std::string line = std::string("\033[0;3") + LEVELS[level] + "[" + tag + ":123]: " + text + "\033[0m";
+    for (const auto &[instance, listener] : this->listeners_)
+      listener(instance, level, tag, line.c_str(), line.size());
+  }
+
+ protected:
+  std::vector<std::pair<void *, Listener>> listeners_;
+};
+
+inline Logger *global_logger = nullptr;
+
+}  // namespace logger
 
 /// The time since the start of the chip
 uint32_t millis();
@@ -180,11 +212,18 @@ template<typename T> class Parented {
 template<typename T, typename... Ts> class TemplatableValue {
  public:
   TemplatableValue() = default;
-  TemplatableValue(T value) : value_(std::move(value)) {}
-  T value(const Ts &...) const { return this->value_; }
+  /// A fixed value, or code that works it out
+  template<typename V> TemplatableValue(V value) {
+    if constexpr (std::is_invocable_v<V, Ts...>) {
+      this->get_ = [value](const Ts &...x) { return T(value(x...)); };
+    } else {
+      this->get_ = [fixed = T(std::move(value))](const Ts &...) { return fixed; };
+    }
+  }
+  T value(const Ts &...x) const { return this->get_ ? this->get_(x...) : T{}; }
 
  protected:
-  T value_{};
+  std::function<T(const Ts &...)> get_;
 };
 #define TEMPLATABLE_VALUE(type, name) \
  protected: \
@@ -193,16 +232,75 @@ template<typename T, typename... Ts> class TemplatableValue {
  public: \
   void set_##name(type value) { this->name##_ = std::move(value); }
 
-// No test gives an action more data, so nothing builds JSON
-struct JsonObject {
-  struct Member {
-    template<typename T> void operator=(const T &) {}
-  };
-  Member operator[](const char *) { return {}; }
+// Instead of ArduinoJson: what an action builds for its data
+struct JsonNode {
+  char kind{'v'};  // a value, an object or a list
+  std::string text{"null"};
+  std::vector<std::pair<std::string, std::shared_ptr<JsonNode>>> parts;
+
+  static std::string quote(const std::string &text) {
+    std::string json = "\"";
+    for (const char c : text) {
+      if (c == '"' || c == '\\')
+        json += '\\';
+      json += c;
+    }
+    return json + '"';
+  }
+  std::string str() const {
+    if (this->kind == 'v')
+      return this->text;
+    std::string json;
+    for (const auto &[key, part] : this->parts)
+      json += (json.empty() ? "" : ",") + (this->kind == 'o' ? quote(key) + ":" : "") + part->str();
+    return this->kind == 'o' ? "{" + json + "}" : "[" + json + "]";
+  }
+  JsonNode *add(const std::string &key = "") {
+    this->parts.emplace_back(key, std::make_shared<JsonNode>());
+    return this->parts.back().second.get();
+  }
 };
-inline const char *serialized(const char *json) { return json; }
+struct JsonRaw {
+  const char *json;
+};
+inline JsonRaw serialized(const char *json) { return {json}; }
+struct JsonObject {
+  static constexpr char KIND = 'o';
+  struct Member {
+    JsonNode *node;
+    void operator=(JsonRaw raw) { this->node->text = raw.json; }
+    void operator=(bool value) { this->node->text = value ? "true" : "false"; }
+    void operator=(const char *text) { this->node->text = JsonNode::quote(text); }
+    void operator=(const std::string &text) { this->node->text = JsonNode::quote(text); }
+    template<typename T> requires std::is_arithmetic_v<T> void operator=(T number) {
+      char text[32];
+      snprintf(text, sizeof(text), "%g", static_cast<double>(number));
+      this->node->text = text;
+    }
+    template<typename T> T to() {
+      this->node->kind = T::KIND;
+      return T{this->node};
+    }
+  };
+  JsonNode *node;
+  Member operator[](const char *key) { return {this->node->add(key)}; }
+};
+struct JsonArray {
+  static constexpr char KIND = 'a';
+  JsonNode *node;
+  template<typename T> T add() {
+    JsonNode *item = this->node->add();
+    item->kind = T::KIND;
+    return T{item};
+  }
+};
 namespace json {
-inline std::string build_json(const std::function<void(JsonObject)> &) { return "{}"; }
+inline std::string build_json(const std::function<void(JsonObject)> &fill) {
+  JsonNode root;
+  root.kind = JsonObject::KIND;
+  fill(JsonObject{&root});
+  return root.str();
+}
 }  // namespace json
 
 // Entities
@@ -226,6 +324,7 @@ class EntityBase {
   const char *get_device_class_to(char (&)[MAX_DEVICE_CLASS_LENGTH]) const { return this->device_class.c_str(); }
   const char *get_icon_to(char (&)[MAX_ICON_LENGTH]) const { return this->icon.c_str(); }
   EntityCategory get_entity_category() const { return this->category; }
+  bool is_disabled_by_default() const { return false; }
   bool has_state() const { return this->has_state_; }
 
  protected:
@@ -291,6 +390,7 @@ class BinarySensor : public StatefulEntity<bool> {
 namespace switch_ {
 class Switch : public StatefulEntity<bool> {
  public:
+  bool assumed_state() { return false; }
   /// A real one decides what it does with a command
   std::function<void(bool)> write_state = [this](bool on) { this->publish_state(on); };
   void control(bool on) { this->write_state(on); }
@@ -298,10 +398,12 @@ class Switch : public StatefulEntity<bool> {
 }  // namespace switch_
 
 namespace number {
+enum NumberMode : uint8_t { NUMBER_MODE_AUTO, NUMBER_MODE_BOX, NUMBER_MODE_SLIDER };
 struct Traits {
   float min{0}, max{100}, step{1};
   float get_min_value() const { return this->min; }
   float get_max_value() const { return this->max; }
+  NumberMode get_mode() const { return NUMBER_MODE_AUTO; }
   float get_step() const { return this->step; }
 };
 class Number;

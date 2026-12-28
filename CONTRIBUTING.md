@@ -23,6 +23,7 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 | `lib/` | `make -j3 test` and `make -j3 test-versions` | `g++`, `make`, `curl`, Python 3 |
 | `components/espnow2mqtt` | `make bridge-sim` and `make bridge` | The first build downloads several GB |
 | `components/espnow2mqtt_device` | `make device-sim`, `make test-entities`, `make test-yaml` and `make esphome-examples` | |
+| What an ESP8266 keeps in its flash | `make test-esp8266-flash` | The first run installs ESPHome |
 | Discovery messages or the blueprint | `make test-ha` | Python 3.14 and `mosquitto` |
 | `custom_components/` | `make test-ha` and `make test-page` | Python 3.14, `mosquitto`, and Chrome for the page |
 | How the ESP-NOW page looks | `make pictures`, for the docs | The same |
@@ -30,6 +31,7 @@ For anything bigger than a fix, open an issue first, so that nobody writes somet
 | `examples/` | `make examples` | PlatformIO |
 | `enclosure/` | `make -j4 enclosure` and `make test-enclosure` | OpenSCAD |
 | `docs/` | `npm ci && npm test && npm run build` in `docs` | Node.js 22 |
+| Any Python file | `ruff format` and `ruff check` | [Ruff](https://docs.astral.sh/ruff/) 0.16.9, the version that the checks use |
 
 ## All checks
 
@@ -40,6 +42,7 @@ These are all the commands, for when you want to run more than the table above a
 | `make -j3 test` | Runs the library's tests and a simulation of the bridge with several devices over a bad radio and an attacker who replays packets |
 | `make bridge-sim` | Runs the bridge's ESPHome component on this computer |
 | `make test-versions` | Runs older versions of the library with this one: old bridges with new devices, and the other way around |
+| `make test-esp8266-flash` | Runs the storage code of an ESP8266 device on an emulated flash that loses its power in any write or erase: from the last release to this version, for a sketch and for ESPHome |
 | `make test-ha` | Gives the bridge's messages and the blueprint to Home Assistant's own code. Needs Python 3.14 or later |
 | `make test-yaml` | Checks what the ESPHome device component accepts and refuses |
 | `make bridge` | Builds the bridge firmware. It is for the ESP32, and `CHIP=esp32s3` picks another chip |
@@ -48,7 +51,7 @@ These are all the commands, for when you want to run more than the table above a
 | `make target` | Builds the library on its own for a chip |
 | `npm ci && npm run dev` in `docs` | Shows the website on this computer. Needs Node.js 22 |
 
-The tests need `g++`, `make`, `curl` and Python 3. `make test-ha` needs Python 3.14 or later: it uses `python3.14` if that is on the `PATH`, and otherwise `python3`. To use another interpreter, run `make test-ha HA_PYTHON=/path/to/python3.14`. The firmware builds need PlatformIO, and the first ESPHome build downloads several GB of tools. `E2M_SIM_SEEDS=5000 make -j3 sim` runs the simulation for longer.
+The tests need `g++`, `make`, `curl` and Python 3. `make test-ha` needs Python 3.14 or later: it uses `python3.14` if that is on the `PATH`, and otherwise `python3`. To use another interpreter, run `make test-ha HA_PYTHON=/path/to/python3.14`. `make test-ha` and `make test-page` run four tests at a time. With `TEST_PROCESSES=0` they run them one after another. The firmware builds need PlatformIO, and the first ESPHome build downloads several GB of tools. `E2M_SIM_SEEDS=5000 make -j3 sim` runs the simulation for longer.
 
 ## Where things are
 
@@ -69,6 +72,8 @@ If there is new firmware since the last release, first run the CI workflow by ha
 3. Merge that to `main`.
 
 When CI has passed on `main`, the release workflow creates the tag and the GitHub release, and updates the website and the PlatformIO registry. The registry needs the secret `PLATFORMIO_AUTH_TOKEN`, which is what `pio account token` prints. The device library also goes to the repository `espnow2mqtt-arduino`, for the Arduino Library Manager. That needs a deploy key with write access there, and its private part as the secret `ARDUINO_DEPLOY_KEY` here. Without a secret, its step does nothing. Only the commit that sets the version is released, and only if the changelog has a dated section for it. If CI fails on that commit and running it again doesn't help, fix the problem and release the next version.
+
+The title of that commit starts with `Release`. CI on `main` goes by it: it stops its older run on `main` and the CI runs of branches, so that the release gets the runners. When the release is out, or has failed, the release workflow starts the runs of branches again. It leaves a run alone if its branch got a newer commit in between, because that commit has a run of its own. It also leaves the run of a branch `release/...` alone, because the release checked the same.
 
 A release also moves the branch `stable` to its commit, with the workflow **Stable**. What people build in ESPHome comes from that branch, so that they get a release and not the newest commit of `main`. If the workflow fails, run it again by hand under **Actions**. If it still fails, move the branch yourself, with the version that was released:
 

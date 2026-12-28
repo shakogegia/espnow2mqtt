@@ -8,11 +8,11 @@ import re
 
 from custom_components.espnow2mqtt import channels, hub
 
-PAGE = Path(hub.__file__).parent / "frontend/espnow2mqtt-panel.js"
+PAGE = Path(hub.__file__).parent / "frontend/words.js"
 
 
 def of_the_page(name: str) -> int:
-    found = re.search(rf"^const {name} = (\d+);", PAGE.read_text(), re.MULTILINE)
+    found = re.search(rf"^export const {name} = (\d+);", PAGE.read_text(), re.MULTILINE)
     assert found, f"the page has no {name}"
     return int(found[1])
 

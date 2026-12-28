@@ -76,7 +76,7 @@ def load_key(path: Path):
 
 class Server:
     def __init__(self, args: argparse.Namespace) -> None:
-        import paho.mqtt.client as mqtt
+        import paho.mqtt.client as mqtt  # noqa: PLC0415
 
         self._messages: queue.Queue = queue.Queue()
         self._connected: queue.Queue = queue.Queue()
@@ -120,9 +120,7 @@ class Server:
             try:
                 message = self._messages.get(timeout=TIMEOUT_S)
             except queue.Empty:
-                raise Problem(
-                    f"The MQTT server doesn't let this user read {base}/#"
-                ) from None
+                raise Problem(f"The MQTT server doesn't let this user read {base}/#") from None
             if message.topic == end:
                 break
             if message.retain:
@@ -157,7 +155,7 @@ def publish(server: Server, image: bytes, updates: firmware.Updates, manifest: b
     kept = server.retained(updates.product)
     if any(kept.get(topic) != block for topic, block in blocks.items()):
         useless = firmware.useless_topics(before, base, manifest, blocks)
-        server.keep({topic: b"" for topic in useless})
+        server.keep(dict.fromkeys(useless, b""))
         raise not_kept
     server.keep({base: manifest})
     server.keep({topic: b"" for topic in before if topic != base and topic not in blocks})
@@ -197,7 +195,11 @@ def publish_command(args: argparse.Namespace) -> None:
         publish(server, image, updates, firmware.make_manifest(image, updates, key))
     finally:
         server.close()
-    name = f"{updates.version} (build {updates.build})" if updates.version else f"build {updates.build}"
+    name = (
+        f"{updates.version} (build {updates.build})"
+        if updates.version
+        else f"build {updates.build}"
+    )
     print(f"Published {updates.product} {name}, {len(image)} bytes.")
     print("Home Assistant now offers it on the page of each device that runs an older build.")
 

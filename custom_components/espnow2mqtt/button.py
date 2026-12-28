@@ -44,4 +44,4 @@ class CheckButton(UsbBridgeEntity, ButtonEntity):
 
     @override
     async def async_press(self) -> None:
-        await self._hub.async_check_bridge_update(self._mac)
+        await self._hub.bridge_actions.async_check_bridge_update(self._mac)

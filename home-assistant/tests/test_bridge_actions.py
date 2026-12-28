@@ -17,16 +17,11 @@ from pytest_homeassistant_custom_component.common import (
     mock_platform,
 )
 
-from custom_components.espnow2mqtt import handover, hub as hub_module, usb_update
+from custom_components.espnow2mqtt import bridge_actions, handover, hub as hub_module, usb_update
 from custom_components.espnow2mqtt.const import DOMAIN
 
 MAC = "b10203040506"
 MAC_TEXT = "b1:02:03:04:05:06"
-
-
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
 
 
 async def set_up(hass, entry):
@@ -58,7 +53,7 @@ class Bridge:
 
     def __init__(self, mac, action="set_led"):
         self.calls = []
-        self.answer = SimpleNamespace(success=True, error_message="")
+        self.answer = SimpleNamespace(success=True, error_message="", response_data=b"")
         self.entry = MockConfigEntry(domain="esphome", unique_id=mac)
         self.data = SimpleNamespace(
             available=True,
@@ -168,7 +163,7 @@ async def test_a_bridge_that_is_not_there(hass, entry, ask):
 
 @pytest.fixture
 async def choose(hass, entry, hass_ws_client, monkeypatch):
-    monkeypatch.setattr(hub_module, "ANTENNA_TEST", 0)
+    monkeypatch.setattr(bridge_actions, "ANTENNA_TEST", 0)
     client = await hass_ws_client(hass)
 
     async def choose(low, high):
@@ -338,9 +333,8 @@ async def test_a_new_bridge_takes_over(hass, entry, hass_ws_client, mqtt_mock):
     await say(hass, f"{DOMAIN}/bridge/availability", "offline")
     await say(hass, *discovery(MAC, "garage"))
     cleared = {c.args[0] for c in mqtt_mock.async_publish.call_args_list if c.args[1] == ""}
-    assert cleared == {
-        f"{DOMAIN}/bridge/{key}" for key in ("state", "health", "links", "availability")
-    }
+    kept = ("state", "health", "links", "connections", "availability")
+    assert cleared == {f"{DOMAIN}/bridge/{key}" for key in kept}
 
 
 @pytest.mark.parametrize("in_use", ["online", "devices", "devices of an old bridge"])
@@ -353,7 +347,10 @@ async def test_a_name_that_is_in_use_stays(hass, entry, mqtt_mock, in_use):
         }
         topic = f"{DOMAIN}/bridge/availability"
         if in_use == "devices":
-            device["availability"] = [{"topic": topic}, {"topic": f"{DOMAIN}/a1020304aaaa/reachable"}]
+            device["availability"] = [
+                {"topic": topic},
+                {"topic": f"{DOMAIN}/a1020304aaaa/reachable"},
+            ]
         else:
             device["availability_topic"] = topic
         await say(hass, f"homeassistant/device/{DOMAIN}_a1020304aaaa/config", device)
@@ -368,7 +365,7 @@ async def test_a_name_that_is_in_use_stays(hass, entry, mqtt_mock, in_use):
 async def test_a_bridge_gets_the_login_again(hass, entry, hass_ws_client, monkeypatch):
     bridge = await Bridge("b1:02:03:04:05:06", action="connect_mqtt").add(hass)
     login = {"host": "192.0.2.7", "port": 1883, "username": "me", "password": "new"}
-    monkeypatch.setattr(hub_module, "broker_for_bridge", lambda hass: login)
+    monkeypatch.setattr(bridge_actions, "broker_for_bridge", lambda hass: login)
     client = await hass_ws_client(hass)
 
     async def connect(name="bridge"):
@@ -387,56 +384,105 @@ async def test_a_bridge_gets_the_login_again(hass, entry, hass_ws_client, monkey
     def refuse(hass):
         raise handover.HandoverError("mqtt_unsupported")
 
-    monkeypatch.setattr(hub_module, "broker_for_bridge", refuse)
+    monkeypatch.setattr(bridge_actions, "broker_for_bridge", refuse)
     assert (await connect())["error"]["translation_key"] == "mqtt_unsupported"
 
 
-# The button that looks for an update
+# New firmware for the bridge
 
 
-async def test_look_for_an_update(hass, entry, hass_ws_client, aioclient_mock, monkeypatch):
-    monkeypatch.setattr(hub_module, "LOOK_TIMEOUT", 0.1)
-    monkeypatch.setattr(hub_module, "LOOK_POLL", 0)
-    client = await hass_ws_client(hass)
+async def test_look_for_updates_when_the_page_opens(
+    hass, entry, hass_ws_client, aioclient_mock, monkeypatch
+):
+    monkeypatch.setattr(bridge_actions, "LOOK_EVERY", 0)
+    asked = []
 
-    async def look():
-        await client.send_json_auto_id({"type": f"{DOMAIN}/check_for_update", "bridge": "bridge"})
-        return await client.receive_json()
+    async def ask_bridge(hass, entity_id):
+        asked.append(entity_id)
+
+    async def open_page():
+        """Return how often it asked the website, and the bridge."""
+        asked.clear()
+        aioclient_mock.mock_calls.clear()
+        client = await hass_ws_client(hass)
+        await client.send_json_auto_id({"type": f"{DOMAIN}/subscribe"})
+        assert (await client.receive_json())["success"]
+        await client.receive_json()
+        await hass.async_block_till_done(wait_background_tasks=True)
+        await client.close()
+        return len(aioclient_mock.mock_calls), len(asked)
 
     def website(**answer):
         aioclient_mock.clear_requests()
         aioclient_mock.get(usb_update.WIFI_MANIFEST, **answer)
 
-    def firmware(latest):
-        versions = {"installed_version": "1.2.0", "latest_version": latest}
+    def firmware(latest, **more):
+        versions = {"installed_version": "1.2.0", "latest_version": latest, **more}
         hass.states.async_set(own.entity_id, "on" if latest != "1.2.0" else "off", versions)
 
-    asked = []
-
-    async def ask_bridge(hass, entity_id):
-        asked.append(entity_id)
-        if finds:
-            firmware(finds)
-
-    monkeypatch.setattr(hub_module, "async_update_entity", ask_bridge)
-    website(json={"version": "1.2.0"})
-    assert (await look())["error"]["translation_key"] == "no_update_entity"
+    monkeypatch.setattr(bridge_actions, "async_update_entity", ask_bridge)
+    website(json={"version": "1.3.0"})
+    assert await open_page() == (0, 0)  # somebody built this one in ESPHome
     bridge = await Bridge(MAC_TEXT).add(hass)
     own = er.async_get(hass).async_get_or_create(
         "update", "esphome", f"{MAC_TEXT}-update-firmware", config_entry=bridge.entry
     )
     firmware("1.2.0")
-    assert (await look())["result"] == {"version": "1.2.0", "is_new": False}
+    assert await open_page() == (1, 1)
+    assert asked == [own.entity_id]
+    firmware("1.3.0")
+    assert await open_page() == (1, 0)  # the bridge knows it already
+    firmware("1.2.0", in_progress=True)
+    assert await open_page() == (0, 0)
+    firmware("1.2.0")
+    website(json={"version": "1.2.0"})
+    assert await open_page() == (1, 0)
 
-    website(json={"version": "1.3.0"})
-    finds = None
-    answer = await look()
-    assert answer["error"]["translation_key"] == "bridge_cant_look"
-    assert "1.3.0" in answer["error"]["message"]
-    finds = "1.3.0"
-    assert (await look())["result"] == {"version": "1.3.0", "is_new": True}
-    assert asked == [own.entity_id] * 2
-
+    # The next one looks again if this one couldn't
+    monkeypatch.setattr(bridge_actions, "LOOK_EVERY", 600)
     for wrong in ({"status": 404}, {"text": "<html>"}, {"json": {}}):
         website(**wrong)
-        assert usb_update.WIFI_MANIFEST in (await look())["error"]["message"]
+        assert await open_page() == (1, 0)
+    website(json={"version": "1.3.0"})
+    assert await open_page() == (1, 1)
+    assert await open_page() == (0, 0)  # that was only a moment ago
+
+    entry.runtime_data.bridge_actions._look_again.clear()
+    async_fire_mqtt_message(hass, f"{DOMAIN}/bridge/availability", "offline")
+    assert await open_page() == (0, 0)
+
+
+async def test_choose_the_channel_of_a_bridge_on_a_network_cable(hass, entry, hass_ws_client):
+    page = await hass_ws_client(hass)
+
+    async def ask(kind, **values):
+        await page.send_json_auto_id({"type": f"{DOMAIN}/{kind}", "bridge": "bridge", **values})
+        return await page.receive_json()
+
+    def shown():
+        return entry.runtime_data.snapshot()["bridges"][0]
+
+    assert not shown()["can_set_channel"]
+    bridge = await Bridge(MAC_TEXT, "set_channel").add(hass)
+    bridge.data.device_info.project_name = ""  # it has its own YAML
+    bridge.data.services[2] = SimpleNamespace(name="scan_channels")
+    assert shown()["can_set_channel"]
+    # It hasn't said on which channel it is
+    assert (await ask("suggest_channel"))["error"]["translation_key"] == "bridge_unreachable"
+    async_fire_mqtt_message(hass, f"{DOMAIN}/bridge/health", json.dumps({"channel": 1}))
+    await hass.async_block_till_done()
+
+    loads = [[1, 5, 300], [6, 2, 90], [11, 3, 200]]
+    bridge.answer.response_data = json.dumps({"channels": loads}).encode()
+    assert (await ask("suggest_channel"))["result"] == {
+        "channel": 6,
+        "reason": "quietest",
+        "current": 1,
+        "networks": {"1": 5, "6": 2, "11": 3},
+    }
+    assert (await ask("set_channel", channel=6))["success"]
+    assert bridge.calls[-1] == ("set_channel", {"channel": 6})
+
+    for nonsense in (b"", b"[]", b'{"channels": 5}', b'{"channels": [[1, 2], ["a", 1, 1], 7]}'):
+        bridge.answer.response_data = nonsense
+        assert (await ask("suggest_channel"))["result"]["networks"] == {}

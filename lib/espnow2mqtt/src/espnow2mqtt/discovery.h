@@ -13,12 +13,14 @@
 
 namespace e2m {
 
-constexpr size_t kMaxDevices = 32;  // of one bridge
+constexpr size_t kMaxDevices = 64;  // of one bridge
 
 // The Forget button that the library adds to every device.
 inline constexpr char kForgetKey[] = "e2m_forget";
 // The firmware of a device that takes updates.
 inline constexpr char kUpdateKey[] = "e2m_update";
+inline constexpr char kPlaceKey[] = "e2m_place";
+inline constexpr char kMoveKey[] = "e2m_move";
 
 std::string mac_text(const Mac& mac);
 std::string device_id(const Mac& device);
@@ -59,6 +61,11 @@ inline bool operator==(const Message& a, const Message& b) {
 // The Home Assistant states that a device asks for, for the integration that
 // publishes them. An empty list deletes the retained message.
 Message watch_message(const Mac& device, const std::vector<std::string>& paths);
+
+// The actions of a device with the names and types of their values, such as
+// {"show":{"line":"string","seconds":"int"}}, for whatever wants to offer them. Home Assistant
+// has no entity for an Action. An empty payload clears the topic of a device without one.
+Message actions_message(const Mac& device, const Description& description);
 
 Message bridge_discovery(const BridgeId& bridge, bool has_led = false, bool has_temperature = false);
 
@@ -123,7 +130,13 @@ struct Route {
   std::optional<int> relay_rssi{};  // how well the relay, or the first of two, hears the device
   std::optional<Mac> first_relay{};  // of two, if the last one said it
   unsigned relays = 1;              // how many the packet passed, if there is one. Not authenticated
+  bool is_relay = false;            // the device passes on the packets of others itself
+  bool long_range = false;         // directly, in Espressif's Long Range mode
+  bool choice_failed = false;       // somebody chose another way, and that doesn't work now
 };
+
+// Why the bridge refused the description of a device, for a person.
+const char* description_problem(Error error);
 
 // What a device on a battery does on average, as far as the bridge knows
 struct Wake {
@@ -133,8 +146,25 @@ struct Wake {
 
 // The loss is nullopt while the bridge has heard too little to say. awake says that the
 // device never sleeps, as far as the bridge knows.
+// start is why the device has just started. It is in one message only, like an event.
 Message diagnostics_message(const Mac& device, int rssi, std::optional<unsigned> loss_percent,
-                            const Route& route, bool awake, const Wake& wake = {});
+                            const Route& route, bool awake, const Wake& wake = {},
+                            StartReason start = StartReason::None,
+                            std::optional<Error> cant_show = {});
+
+// As the diagnostics message and the entity "Start" name it. nullptr for None.
+const char* start_name(StartReason start);
+
+// A line of the device's log, for whoever listens at that moment. Nobody keeps it. What is
+// not UTF-8 or can't be printed is left out of the text.
+Message log_message(const Mac& device, const LogLine& line);
+
+// For somebody who looks for a good place for the device: its latest diagnostics message, and how
+// many of the last questions it answered. per_second is how often the bridge asks at most.
+// With is_chosen, somebody tries a way: radio is a relay, the device itself, or nullopt for any.
+Message place_message(const Mac& device, const std::optional<Message>& diagnostics, size_t asked,
+                      size_t answers, unsigned per_second, bool is_chosen,
+                      const std::optional<Mac>& radio);
 
 // The text is for people. Programs read the other fields.
 struct LastPairing {
@@ -181,6 +211,7 @@ struct BridgeHealth {
   size_t devices = 0;
   std::optional<int> temperature{};  // of the chip in °C, if it has a sensor
   bool low_power = false;            // of the radio, so the range is shorter
+  std::optional<bool> long_range{};  // if it hears that mode, none if the radio can't
 };
 
 // What a bridge on a USB cable tells the computer first.

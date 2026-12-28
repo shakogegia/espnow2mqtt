@@ -44,7 +44,7 @@ No. A bridge on Wi-Fi needs only power, so it can go on any USB charger. A [brid
 
 ### How many devices can a bridge have?
 
-32, and a relay counts as one of them. For more, add [another bridge](another-bridge.md).
+Up to 64, or 32 before version 0.40.0. A relay counts as one of them. Devices with a lot of sensors can [fill its memory](boards.md#limits-of-one-bridge) before that. For more, add [another bridge](another-bridge.md).
 
 ### What if the bridge breaks?
 
@@ -58,7 +58,7 @@ No. [A paired device keeps working](bridge.md#devices-keep-working) with every n
 
 ### How far does it reach?
 
-It depends mostly on the antennas of the two boards and on the walls between them, so there is no single number. ESP-NOW uses the same radio as Wi-Fi. The **ESP-NOW** page shows the signal and the packet loss of each device. If one is too far, see [Extend the range](range.md).
+It depends mostly on the antennas of the two boards and on the walls between them, so there is no single number. ESP-NOW uses the same radio as Wi-Fi. The **ESP-NOW** page shows the signal and the packet loss of each device. If one is too far, see [Extend the range](range.md). An ESP32 also has a slower mode that [reaches farther](range.md#long-range-mode).
 
 ### Is it a mesh?
 

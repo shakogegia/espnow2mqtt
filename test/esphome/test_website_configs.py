@@ -36,12 +36,19 @@ UNFINISHED = {"doorbell"}
 class WebsiteConfigs(unittest.TestCase):
     def test_esphome_accepts_both(self):
         def run(path: Path) -> tuple[int, str, str]:
-            files = {"secrets.yaml": SECRETS, "my_components/nothing/__init__.py": "CONFIG_SCHEMA = {}\n"}
+            files = {
+                "secrets.yaml": SECRETS,
+                "my_components/nothing/__init__.py": "CONFIG_SCHEMA = {}\n",
+            }
             files |= {other.name: other.read_text() for other in path.parent.glob("common*.yaml")}
             text = path.read_text().replace(GITHUB, str(ROOT / "components"))
             return esphome(["compile", "--only-generate"], text, files)
 
-        paths = [folder / name for folder in sorted(CONFIGS.iterdir()) for name in ("before.yaml", "after.yaml")]
+        paths = [
+            folder / name
+            for folder in sorted(CONFIGS.iterdir())
+            for name in ("before.yaml", "after.yaml")
+        ]
         with ThreadPoolExecutor() as pool:
             results = dict(zip(paths, pool.map(run, paths)))
         for path, (code, output, generated) in results.items():
@@ -54,7 +61,10 @@ class WebsiteConfigs(unittest.TestCase):
                 self.assertEqual("Espnow2MqttDevice" in generated, path.name == "after.yaml")
 
     def test_the_page_knows_everything_that_needs_a_network(self):
-        CORE.data = {"core": {"target_platform": "esp32", "target_framework": "esp-idf"}, "esp32": {"variant": "ESP32"}}
+        CORE.data = {
+            "core": {"target_platform": "esp32", "target_framework": "esp-idf"},
+            "esp32": {"variant": "ESP32"},
+        }
         CORE.raw_config = {}
         CORE.config = {}
         folder = Path(loader.__file__).parent / "components"
@@ -68,7 +78,9 @@ class WebsiteConfigs(unittest.TestCase):
                     if platform := loader.get_platform(domain, name):
                         needs[f"{domain}.{name}"] = set(platform.dependencies)
         found = {"wifi", "network", "ethernet"}
-        while more := {name for name, needed in needs.items() if name not in found and needed & found}:
+        while more := {
+            name for name, needed in needs.items() if name not in found and needed & found
+        }:
             found |= more
         self.assertGreater(len(found), 50)
         unknown = [name for name in found if name not in PARTS and name.split(".")[0] not in PARTS]

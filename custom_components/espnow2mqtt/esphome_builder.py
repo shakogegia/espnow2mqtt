@@ -13,7 +13,13 @@ from pathlib import PurePosixPath
 import re
 from typing import Any
 
-from aiohttp import ClientError, ClientResponseError, ClientTimeout, WSMsgType, WSServerHandshakeError
+from aiohttp import (
+    ClientError,
+    ClientResponseError,
+    ClientTimeout,
+    WSMsgType,
+    WSServerHandshakeError,
+)
 from homeassistant.const import CONF_PASSWORD, CONF_URL, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -118,7 +124,9 @@ def product_of(name: str) -> str:
 class ESPHome:
     """An ESPHome Device Builder. Every failure is a FirmwareError."""
 
-    def __init__(self, hass: HomeAssistant, url: str, username: str = "", password: str = "") -> None:
+    def __init__(
+        self, hass: HomeAssistant, url: str, username: str = "", password: str = ""
+    ) -> None:
         """Take the login only from the options, together with the address."""
         self.url = url
         self._session = async_get_clientsession(hass)
@@ -142,7 +150,9 @@ class ESPHome:
             ):
 
                 async def ask(command: str, args: dict[str, str]) -> dict[str, Any]:
-                    await client.send_json({"command": command, "message_id": command, "args": args})
+                    await client.send_json(
+                        {"command": command, "message_id": command, "args": args}
+                    )
                     while (answer := await client.receive_json()).get("message_id") != command:
                         pass
                     return answer
@@ -150,7 +160,9 @@ class ESPHome:
                 if (await client.receive_json()).get("requires_auth", True):
                     if self._login is None:
                         raise FirmwareError("esphome_needs_login")
-                    token = ((await ask("auth/login", self._login)).get("result") or {}).get("token")
+                    token = ((await ask("auth/login", self._login)).get("result") or {}).get(
+                        "token"
+                    )
                     if not token:
                         raise FirmwareError("esphome_login_refused")
                     # It stays valid for weeks, and each login makes a new one
@@ -191,7 +203,7 @@ class ESPHome:
         """Return what is in a YAML file, or None if ESPHome can't read it."""
         try:
             config = await self._async_get("json-config", configuration=file)
-        except (ClientError, TimeoutError, ValueError):
+        except ClientError, TimeoutError, ValueError:
             return None
         return config if isinstance(config, dict) else None
 

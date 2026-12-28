@@ -1,5 +1,6 @@
 """How tools/changelog.py puts the files in changes/ into the changelog."""
 
+from itertools import pairwise
 from pathlib import Path
 import re
 import sys
@@ -76,7 +77,8 @@ class Release(unittest.TestCase):
         changelog.release(
             (ROOT / "CHANGELOG.md").read_text(),
             changelog.read_files() or {"none": "### Fixed\n\n- None\n"},
-            "999.0.0", "2026-02-02",
+            "999.0.0",
+            "2026-02-02",
         )
 
     def test_this_repo_has_the_text_of_every_release(self):
@@ -90,7 +92,7 @@ class Release(unittest.TestCase):
         for name, section in zip(versions, sections[1::2]):
             self.assertIn("\n- ", section, f"{name} has no changes")
         compared = re.findall(rf"(?m)^\[({VERSION})\]: .+/compare/v({VERSION})\.\.\.v\1$", links)
-        self.assertEqual(compared, list(zip(versions, versions[1:])))
+        self.assertEqual(compared, list(pairwise(versions)))
 
 
 if __name__ == "__main__":

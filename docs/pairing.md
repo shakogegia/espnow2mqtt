@@ -2,7 +2,7 @@
 
 Pairing gives a device its own key and tells it which bridge is its own. You do it once for each device, after you [connected it with ESPHome](esphome.md) or [with Arduino](arduino.md).
 
-1. In Home Assistant, select **Pair new device** on the **ESP-NOW** page, or turn on **Pair new devices** on the bridge's page. You have 2 minutes.
+1. In Home Assistant, select **Pair new device** on the **ESP-NOW** page and then **Start pairing**, or turn on **Pair new devices** on the bridge's page. You have 2 minutes.
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="./images/page-pairing-dark.webp">
@@ -11,7 +11,7 @@ Pairing gives a device its own key and tells it which bridge is its own. You do 
 
 2. Hold the device within about a meter of the bridge and turn it on. A new device looks for a bridge by itself: on mains power until it finds one, and on a battery for a minute after its power comes on.
 
-The device appears in Home Assistant within a few seconds. The **ESP-NOW** page then asks for its name and its area. The name helps if you have more devices with the same firmware. After that you can put it where you need it.
+The device appears in Home Assistant within a few seconds. The **ESP-NOW** page then asks for its name and its area. The name helps if you have more devices with the same firmware. A device that names its area is in it already, with `area` under `esphome:` in ESPHome or with `.area` next to `.name` in Arduino. After that you can put it where you need it.
 
 ## Use a pairing code {#code}
 
@@ -45,7 +45,7 @@ Nobody can find the code by listening, and an attacker near you gets only 10 tri
 A paired device keeps the key of its bridge and talks to that bridge only. It doesn't look for another one by itself, or anyone nearby could take it over. So you have to tell the device to pair again if:
 
 - you erased the bridge or replaced it, and there was no [backup](backup.md#backup-of-the-bridge) to restore. With a backup, the devices come back by themselves.
-- you want to move the device to another bridge.
+- you want to use the device with another bridge that can't [take it over](another-bridge.md#move), such as one in another home.
 
 This is how:
 
@@ -70,7 +70,7 @@ If a device has neither, connect it over USB, erase it with `esptool erase-flash
 If the board of a device breaks, a new one can take its place. Your automations, dashboards and the history then go on as before.
 
 1. Install the same firmware on the new board, and pair it as above. In Home Assistant it is a second device at first.
-2. On the **ESP-NOW** page, open the old device and select **Replace**, the icon with two arrows.
+2. On the **ESP-NOW** page, open the old device, select **Settings**, and then **Replace** next to **Another board**. In version 0.39.0, **Replace** is on the card of the device. Before that, it is the icon with two arrows.
 3. Choose the new device. The page shows which entities take over the old IDs, and which ones go away because the new device doesn't have them.
 4. Select **Replace**. The bridge forgets the old device.
 
@@ -84,7 +84,8 @@ The new device also gets the name, the area and the labels of the old one, and [
 |---|---|
 | `No device asked to pair in time` | **Pair new devices** turns off after 2 minutes. Turn it on again, then take the device's power off and on |
 | `Refused …: too far away` | Hold the device within a meter of the bridge. A relay doesn't help here. If it is that close already, its signal is weak: turn it, and keep metal away from its antenna. A bridge no newer than 0.12.0 also refuses [some small boards](boards.md#small-boards) that are close enough, so update it |
-| `Refused …: the bridge is full` | The bridge holds 32 devices. Press **Forget device** on one that you don't use |
+| `Refused …: the bridge is full` | The bridge holds 64 devices, or 32 before version 0.40.0. Update it, or press **Forget device** on one that you don't use |
+| `Refused …: the bridge has too little free memory left for it` | [Add another bridge](another-bridge.md) for the device. [How many devices a bridge can take](boards.md#limits-of-one-bridge) depends on its chip and on their sensors |
 | `Refused …: it is already paired` | The bridge has a device with this address. If it is yours and lost its key, press **Forget device** on its page, then pair it again |
 | `Refused …: it has another version` | Update the bridge and flash the device again, both with the same version of espnow2mqtt |
 | `Refused …: it has a pairing code` | [Enter the code](#code) of the device, then try again |
@@ -97,7 +98,7 @@ The new device also gets the name, the area and the labels of the old one, and [
 
 If nothing happens at all:
 
-- A device that was paired with another bridge doesn't look for a new one by itself. [Pair it again](#pair-a-device-again) with its button.
+- A device that was paired with another bridge doesn't look for a new one by itself. If you have both bridges, [move it](another-bridge.md#move). Otherwise, [pair it again](#pair-a-device-again) with its button.
 - After **Forget device**, a device on a battery looks for a bridge only when its power comes on, or on an ESP32 also after a reset. If the bridge restarted before the device sent something, the device doesn't know that it was forgotten. Start pairing on the device then too.
 - A device on a battery looks for a bridge for only a minute. Turn on **Pair new devices** first, then take its power off and on. On an ESP32 you can also press reset, but a sleeping ESP8266 takes that for a normal wake.
 - If the bridge is on a USB cable, its channel may work badly where you are. [Try another one](troubleshooting.md#usb-channel).

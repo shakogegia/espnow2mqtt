@@ -37,7 +37,7 @@ You need an ESP32 with Wi-Fi for the bridge, a second ESP32 or an ESP8266 to con
 2. [Add it to Home Assistant](docs/integration.md) with the ESP-NOW integration.
 3. Connect your devices [with ESPHome](docs/esphome.md) or [with Arduino](docs/arduino.md), and [pair](docs/pairing.md) them. To try the bridge first, [install the test device](https://shakogegia.github.io/espnow2mqtt/test-device) on a second board.
 
-Instead of Wi-Fi, the bridge can use [a USB cable](https://shakogegia.github.io/espnow2mqtt/usb) to the computer that runs Home Assistant. You can install either one from the browser or with ESPHome. [Set up a bridge](docs/bridges.md) helps you choose.
+Instead of Wi-Fi, the bridge can use [a USB cable](https://shakogegia.github.io/espnow2mqtt/usb) to the computer that runs Home Assistant, or [a network cable](https://shakogegia.github.io/espnow2mqtt/ethernet-browser) on a board with a network socket. You can install the first two from the browser or with ESPHome. [Set up a bridge](docs/bridges.md) helps you choose.
 
 ## What it does
 
@@ -49,10 +49,12 @@ Instead of Wi-Fi, the bridge can use [a USB cable](https://shakogegia.github.io/
 _The page in Home Assistant, with a simulated bridge and made-up devices._
 
 - **No Wi-Fi on your devices.** They talk only to the bridge. One on a battery wakes, sends its values or a button press, and sleeps again.
-- **One bridge for all of them.** A device describes its own entities once, when it pairs, and the bridge turns that description into MQTT discovery messages. You write no MQTT topics, and you never reflash the bridge to add a device. Sensors, motion and door contacts, remotes, relays, lights, blinds, valves, locks, fans and thermostats each show up as what they are, and there is [an example for most of them](docs/examples.md).
-- **Relays extend the range**, a bit like a mesh. Any device on mains power can [be a relay](docs/relay.md) for devices that are too far from the bridge, and they find it by themselves. It works with up to two relays in a row.
-- **Updates over ESP-NOW (OTA).** ESP32 devices get new firmware through the bridge, without a cable or Wi-Fi. [Updates](docs/updates.md) are signed with your key. ESP8266 devices can do this too, but [with a risk](docs/updates.md#esp8266).
-- **It works in both directions.** Home Assistant can send commands to a sleeping device: the bridge holds each one and delivers it in its reply to the device's next packet. A device can run a Home Assistant action by name, such as `light.turn_on` on `light.living_room`, if you allowed it for that device. It can also read Home Assistant states, which the bridge answers from a cache. And a button can [switch a light without Home Assistant](docs/direct-control.md).
+- **One bridge for all of them.** A device describes its own entities once, when it pairs, and the bridge turns that description into MQTT discovery messages. You write no MQTT topics, and you never reflash the bridge to add a device. Sensors, motion and door contacts, remotes, relays, lights, blinds, valves, locks, fans and thermostats each show up as what they are, and there is [an example for most of them](docs/examples.md). One bridge has room for [up to 64 devices](docs/boards.md#limits-of-one-bridge).
+- **Relays extend the range**, a bit like a mesh. Any device on mains power can [be a relay](docs/relay.md) for devices that are too far from the bridge, and they find it by themselves. It works with up to two relays in a row, and you can [choose the way of a device](docs/relay.md#choose) yourself.
+- **Find a good place.** Carry a device around, and [see on your phone](docs/range.md#place) how well the bridge hears it at each place. It can also beep, higher with a better signal.
+- **Your ESPHome config stays.** [Paste the config](https://shakogegia.github.io/espnow2mqtt/convert) of a device that is on Wi-Fi, and you get the one for the bridge, with your sensors, automations and comments.
+- **Updates over ESP-NOW (OTA).** ESP32 devices get new firmware through the bridge, without a cable or Wi-Fi. After a change in ESPHome, one button in Home Assistant builds and installs it. [Updates](docs/updates.md) are signed with your key. ESP8266 devices can do this too, but [with a risk](docs/updates.md#esp8266).
+- **It works in both directions.** Home Assistant can send commands to a sleeping device: the bridge holds each one and delivers it in its reply to the device's next packet. A device can run a Home Assistant action by name, such as `light.turn_on` on `light.living_room`, if you allowed it for that device, or fire an event. It can also read Home Assistant states, which the bridge answers from a cache. And a button can [switch a light without Home Assistant](docs/direct-control.md).
 - **Keys and a backup.** Every device has its own key. Every packet is encrypted and signed, and replays are refused. A device pairs only while you allow pairing from Home Assistant. If the bridge's board breaks, [a new one takes over](docs/backup.md) from the backup, and you don't pair your devices again.
 
 Devices must use this project's packet format. Other ESP-NOW products don't work unless someone writes a decoder for their format.
@@ -115,9 +117,7 @@ The bridge's ESPHome component is in `components/espnow2mqtt` and the one for de
 
 ## Roadmap
 
-Everything above is built. **ESP-NOW Long Range mode**, for devices that are far away, isn't yet.
-
-[Open an issue](https://github.com/shakogegia/espnow2mqtt/issues) if you miss something else.
+Everything above is built. The [open issues](https://github.com/shakogegia/espnow2mqtt/issues) have what may come next. Open one if you miss something.
 
 ## Contributing
 

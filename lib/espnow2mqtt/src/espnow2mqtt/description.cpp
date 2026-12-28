@@ -7,6 +7,7 @@
 #include <string_view>
 #include <tuple>
 
+#include "espnow2mqtt/action.h"
 #include "espnow2mqtt/alarm.h"
 #include "espnow2mqtt/attributes.h"
 #include "espnow2mqtt/date_time.h"
@@ -21,6 +22,7 @@ constexpr uint8_t kOptionsBit = 1 << 5;
 constexpr uint8_t kRangeBit = 1 << 6;
 constexpr uint8_t kAttributesBit = 1 << 7;
 constexpr uint8_t kMaxDecimals = 9;
+constexpr float kMaxRadioKhz = 4290000;  // so that it fits a uint32_t in Hz
 // An id, a kind, the lengths of a key and a name, and the mask of its fields
 constexpr size_t kMinEntitySize = 5;
 
@@ -55,7 +57,9 @@ constexpr KindRule kKindRules[] = {
     {EntityKind::Notify, false, false},
     {EntityKind::Presence, false, true},
     {EntityKind::Vacuum, false, false},     {EntityKind::LawnMower, false, false},
-    {EntityKind::Picture, false, false},
+    {EntityKind::Picture, false, false},    {EntityKind::Action, false, false},
+    {EntityKind::RadioTransmitter, false, false},
+    {EntityKind::RadioReceiver, false, false},
 };
 
 const KindRule* find_kind(uint8_t kind) {
@@ -75,6 +79,7 @@ bool valid_key(const std::string& key) {
 Result<void> check_rules(const Description& description) {
   if (description.entities.size() > 255) return Error::TooLarge;
   if (!description.product.empty() && !valid_product(description.product)) return Error::BadKey;
+  if (description.area.size() > kMaxString) return Error::BadString;
   std::array<bool, 256> ids{};
   std::set<std::string_view> keys;
   for (const Entity& entity : description.entities) {
@@ -94,8 +99,17 @@ Result<void> check_rules(const Description& description) {
         !(entity.range->max >= kMinAwayAfter && entity.range->max <= kMaxAwayAfter)) {
       return Error::MissingRange;
     }
+    if (is_radio(entity.kind) && entity.range &&
+        !(entity.range->min > 0 && entity.range->min <= entity.range->max &&
+          entity.range->max <= kMaxRadioKhz)) {
+      return Error::MissingRange;
+    }
     if (entity.kind == EntityKind::AlarmPanel &&
         !std::all_of(entity.options.begin(), entity.options.end(), is_alarm_option)) {
+      return Error::BadAttribute;
+    }
+    if (entity.kind == EntityKind::Action &&
+        !std::all_of(entity.options.begin(), entity.options.end(), is_action_variable)) {
       return Error::BadAttribute;
     }
     if (Result<void> checked = check_attributes(entity); !checked) return checked;
@@ -193,6 +207,25 @@ Result<Entity> read_entity(Reader& r) {
   return entity;
 }
 
+Bytes hints_of(const std::vector<Entity>& entities) {
+  Bytes hints;
+  for (const Entity& entity : entities) {
+    if (entity.hints != 0) hints.insert(hints.end(), {entity.id, entity.hints});
+  }
+  return hints;
+}
+
+void take_hints(std::vector<Entity>& entities, ByteView hints) {
+  Reader r(hints);
+  while (r.left() >= 2) {
+    const uint8_t id = r.u8();
+    const uint8_t of_entity = r.u8();
+    for (Entity& entity : entities) {
+      if (entity.id == id) entity.hints = of_entity;
+    }
+  }
+}
+
 }  // namespace
 
 bool operator==(const Range& a, const Range& b) {
@@ -205,16 +238,17 @@ bool operator==(const AttrSpec& a, const AttrSpec& b) {
 
 bool operator==(const Entity& a, const Entity& b) {
   return std::tie(a.id, a.kind, a.key, a.name, a.unit, a.device_class, a.state_class,
-                  a.entity_category, a.icon, a.decimals, a.options, a.range, a.attributes) ==
+                  a.entity_category, a.icon, a.decimals, a.options, a.range, a.attributes,
+                  a.hints) ==
          std::tie(b.id, b.kind, b.key, b.name, b.unit, b.device_class, b.state_class,
                   b.entity_category, b.icon, b.decimals, b.options, b.range,
-                  b.attributes);
+                  b.attributes, b.hints);
 }
 
 bool operator==(const Description& a, const Description& b) {
-  return std::tie(a.name, a.model, a.sw_version, a.expire_after_s, a.entities, a.product,
-                  a.build) == std::tie(b.name, b.model, b.sw_version, b.expire_after_s, b.entities,
-                                       b.product, b.build);
+  return std::tie(a.name, a.model, a.sw_version, a.expire_after_s, a.entities, a.product, a.build,
+                  a.area) == std::tie(b.name, b.model, b.sw_version, b.expire_after_s, b.entities,
+                                      b.product, b.build, b.area);
 }
 
 std::string with_library_version(std::string sw_version) {
@@ -240,9 +274,21 @@ Result<Bytes> encode(const Description& description) {
   w.u16(description.expire_after_s);
   w.u8(static_cast<uint8_t>(description.entities.size()));
   for (const Entity& entity : description.entities) write_entity(w, entity);
-  if (!description.product.empty()) {
+  const Bytes hints = hints_of(description.entities);
+  const std::string& area = description.area;
+  if (!description.product.empty() || !hints.empty() || !area.empty()) {
     w.str(description.product);
-    w.u32(description.build);
+    w.u32(description.product.empty() ? 0 : description.build);
+  }
+  if (!hints.empty()) {
+    w.u8(kHintsExtra);
+    w.u16(static_cast<uint16_t>(hints.size()));
+    w.bytes(hints);
+  }
+  if (!area.empty()) {
+    w.u8(kAreaExtra);
+    w.u16(static_cast<uint16_t>(area.size()));
+    w.bytes(ByteView(reinterpret_cast<const uint8_t*>(area.data()), area.size()));
   }
   return std::move(w).finish();
 }
@@ -272,11 +318,17 @@ Result<Description> decode_description(ByteView encoded) {
       return Error::TrailingBytes;
     }
   }
-  // What a later version adds. None has a meaning yet, so all of them are from a newer device.
   while (!r.failed() && !r.at_end()) {
     const uint8_t type = r.u8();
-    r.bytes(r.u16());
-    if (!r.failed() && type >= kFirstNeededExtra) return Error::Unsupported;
+    const ByteView extra = r.bytes(r.u16());
+    if (r.failed()) break;
+    if (type == kHintsExtra) take_hints(description.entities, extra);
+    // The device works without its area, so one that is too long only goes away
+    if (type == kAreaExtra && extra.size() <= kMaxString) {
+      description.area.assign(reinterpret_cast<const char*>(extra.data()), extra.size());
+    }
+    // The others are from a newer device
+    if (type >= kFirstNeededExtra) return Error::Unsupported;
   }
   if (Result<void> status = r.finish(); !status) return status.error();
   if (Result<void> rules = check_rules(description); !rules) return rules.error();

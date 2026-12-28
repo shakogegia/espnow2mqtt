@@ -24,7 +24,7 @@ platform = espressif32@9.0.0
 board = esp32dev
 framework = arduino
 monitor_speed = 115200
-lib_deps = shakogegia/espnow2mqtt@^0.32.0
+lib_deps = shakogegia/espnow2mqtt@^0.44.0
 ```
 
 Set `board` to [the name of yours](https://docs.platformio.org/en/latest/boards/index.html#espressif-32). Keep `shakogegia/` in front of the library, because another one has the same name. For an ESP8266, use `platform = espressif8266@4.2.1`.
@@ -184,6 +184,18 @@ New firmware comes over USB, or [over ESP-NOW](updates.md) if you add `updates`.
 ## Notice that the bridge is gone
 
 `device.connected()` says if the bridge answered the last packet, so a device can go on by itself while it doesn't. With `stays_awake`, it asks the bridge at least once a minute. The bridge also answers while Home Assistant or the MQTT broker is away.
+
+## Tell the owner what is wrong {#warnings}
+
+`device.warn("No answer from the sensor")` and `device.error(...)` send a line to [the page of the device](home-assistant.md#warnings) in Home Assistant, so nobody needs a cable to see it. A line has up to 120 bytes. It leaves with a packet that the device sends anyway, and a device that sleeps sends one more packet before it sleeps. The same line again says nothing new: a device that is always on repeats it after an hour at the earliest, and one that sleeps after a wake without it. So call it wherever the problem shows, also in every wake.
+
+A device with `stays_awake` can also have a live log:
+
+```cpp
+e2m::Esp32Device device({.name = "Balcony", .stays_awake = true, .live_log = true});
+```
+
+It gets the switch **Live log**. While the switch is on, every line of `device.error()`, `device.warn()`, `device.info()` and `device.debug()` arrives on [the device's page](home-assistant.md#log), also the same line again and again. While it is off, `info()` and `debug()` cost nothing. The device turns the switch off after 10 minutes. More than about ten lines a second don't fit, and the log then says how many lines it left out.
 
 ## Wake pins
 

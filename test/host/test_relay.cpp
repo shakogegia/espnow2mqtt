@@ -11,6 +11,7 @@
 #include "bridge_rig.h"
 #include "check.h"
 #include "espnow2mqtt/device_driver.h"
+#include "espnow2mqtt/ownership.h"
 #include "espnow2mqtt/relay.h"
 
 using namespace e2m;
@@ -53,16 +54,21 @@ struct Line {
   std::vector<Publish> published;
   std::vector<Air> sent;
   size_t reach = 1;
+  size_t far_reach = 2;             // in Long Range mode
+  bool bridge_hears_far = false;
   std::vector<size_t> off;           // places without power
   std::optional<size_t> deaf_to;     // the bridge misses broadcasts from here
 
-  Line(const std::vector<Mac>& macs, const std::vector<bool>& relays) {
+  // Those in long_range have that mode
+  Line(const std::vector<Mac>& macs, const std::vector<bool>& relays,
+       const std::vector<bool>& long_range = {}) {
     keep(rig::connect(bridge, now = 10000));
     for (size_t i = 0; i < macs.size(); ++i) {
       Node& node = nodes.emplace_back();
       node.config.mac = macs[i];
       node.config.listening = relays[i];
       node.config.relay = relays[i];
+      node.config.long_range = i < long_range.size() && long_range[i];
       node.config.description.name = "Node " + std::to_string(i + 1);
       node.config.description.entities = {
           rig::make_entity(1, EntityKind::Sensor, "value", "Value"),
@@ -100,7 +106,10 @@ struct Line {
 
   void deliver(const Air& a) {
     for (size_t place = 0; place <= nodes.size(); ++place) {
-      if (place == a.from || distance(place, a.from) > reach) continue;
+      if (place == a.from) continue;
+      if (distance(place, a.from) > (a.frame.long_range ? far_reach : reach)) continue;
+      const bool hears_far = place == 0 ? bridge_hears_far : nodes[place - 1].config.long_range;
+      if (a.frame.long_range && !hears_far) continue;
       if (std::count(off.begin(), off.end(), place) > 0) continue;
       if (place == 0 && deaf_to == a.from && a.frame.to == kBroadcast) continue;
       if (a.frame.to != kBroadcast && a.frame.to != mac_at(place)) continue;
@@ -406,6 +415,270 @@ TEST(a_device_goes_back_to_the_bridge_when_its_relay_is_off) {
   CHECK(tries_of_a_report(line, 2, 3) == std::vector<Mac>{kBridge});
 }
 
+namespace {
+
+const std::string kConnections = BridgeId{kBridge}.topic(kConnectionsPart);
+
+void choose(Line& line, const std::string& connections) {
+  line.keep(line.bridge.on_mqtt_message(kConnections, connections, line.now));
+}
+
+std::string way_of(const Line& line, const Mac& mac) {
+  return line.last_on("espnow2mqtt/" + mac_text(mac) + "/diagnostics");
+}
+
+bool uses(const Line& line, const Mac& mac, const Mac& relay) {
+  return way_of(line, mac).find("\"relay\":\"" + mac_text(relay)) != std::string::npos;
+}
+
+}  // namespace
+
+TEST(a_device_uses_the_relay_that_somebody_chose) {
+  Line line({kPlug, kLamp, kFar}, {true, true, false});
+  line.reach = 3;  // it needs none
+  const std::vector<Mac> broadcast = {kBroadcast}, direct = {kBridge};
+  for (int i = 0; i < 10; ++i) tries_of_a_report(line, 3, i);
+  CHECK(tries_of_a_report(line, 3, 10) == direct);
+
+  for (const Mac& relay : {kPlug, kLamp}) {
+    choose(line, mac_text(kFar) + "=" + mac_text(relay));
+    tries_of_a_report(line, 3, 20);
+    for (int i = 0; i < 12; ++i) {
+      line.run(6000);
+      CHECK(tries_of_a_report(line, 3, 30 + i) == broadcast);
+      CHECK_EQ(line.value_of(3), std::to_string(30 + i));
+    }
+    CHECK(uses(line, kFar, relay));
+    CHECK(way_of(line, kFar).find("choice_failed") == std::string::npos);
+  }
+
+  CHECK(way_of(line, kPlug).find(R"("is_relay":true)") != std::string::npos);
+  CHECK(way_of(line, kFar).find("is_relay") == std::string::npos);
+
+  // Without a choice, it takes the shortest way again
+  choose(line, "");
+  for (int i = 0; i < 8; ++i) CHECK(tries_of_a_report(line, 3, 50 + i) == broadcast);
+  line.run(61 * 1000);
+  CHECK(tries_of_a_report(line, 3, 60) == direct);
+  CHECK(way_of(line, kFar).find("relay\"") == std::string::npos);
+}
+
+TEST(a_device_uses_the_direct_way_that_somebody_chose) {
+  Line line({kPlug, kFar}, {true, false});
+  CHECK(line.nodes[1].session->set_value(1, 1).ok());
+  line.run(5000);
+  line.reach = 2;
+  choose(line, mac_text(kFar) + "=direct");
+  for (int i = 0; i < 8; ++i) tries_of_a_report(line, 2, 10 + i);
+  // The bridge misses broadcasts, so the relay would keep the device otherwise
+  line.deaf_to = 2;
+  for (int i = 0; i < 9; ++i) {
+    CHECK(tries_of_a_report(line, 2, 20 + i) == std::vector<Mac>{kBridge});
+  }
+  line.run(61 * 1000);
+  tries_of_a_report(line, 2, 30);
+  CHECK(way_of(line, kFar).find("relay\"") == std::string::npos);
+}
+
+TEST(a_choice_that_does_not_work_costs_no_packet) {
+  Line line({kPlug, kLamp, kFar}, {true, true, false});
+  line.reach = 3;
+  choose(line, mac_text(kFar) + "=" + mac_text(kPlug));
+  for (int i = 0; i < 4; ++i) tries_of_a_report(line, 3, i);
+  line.off = {1};
+  const auto tries = [&](int value) {
+    const size_t sent = tries_of_a_report(line, 3, value).size();
+    CHECK_EQ(line.value_of(3), std::to_string(value));
+    return sent;
+  };
+  CHECK_EQ(tries(10), 3u);
+  CHECK_EQ(tries(11), 3u);
+  // Now it is free for a while, and says so
+  for (int i = 0; i < 10; ++i) CHECK_EQ(tries(20 + i), 1u);
+  line.run(61 * 1000);
+  CHECK_EQ(tries(30), 1u);
+  CHECK(way_of(line, kFar).find(R"("choice_failed":true)") != std::string::npos);
+
+  // It tries again after 10 minutes, and then after 20
+  line.run(10 * 60 * 1000);
+  CHECK_EQ(tries(40), 3u);
+  CHECK_EQ(tries(41), 1u);
+  line.run(11 * 60 * 1000);
+  CHECK_EQ(tries(42), 1u);
+  line.run(10 * 60 * 1000);
+  line.off = {};
+  tries(50);
+  for (int i = 0; i < 5; ++i) CHECK_EQ(tries(51 + i), 1u);
+  line.run(61 * 1000);
+  CHECK_EQ(tries(60), 1u);
+  CHECK(uses(line, kFar, kPlug));
+  CHECK(way_of(line, kFar).find("choice_failed") == std::string::npos);
+}
+
+// Its answers come through the relay, and so must what wakes it
+TEST(a_nudge_takes_the_way_that_somebody_chose) {
+  Line line({kPlug, kLamp}, {true, true});
+  line.reach = 2;
+  choose(line, mac_text(kLamp) + "=" + mac_text(kPlug));
+  tries_of_a_report(line, 2, 1);
+  tries_of_a_report(line, 2, 2);
+  line.run(2000);  // a device says at most one Hello in a second
+  line.sent.clear();
+  line.keep(line.bridge.on_mqtt_message(command_topic(kLamp, "power"), "ON", line.now));
+  REQUIRE(!line.sent.empty());
+  CHECK(line.sent[0].frame.to == kPlug);
+  line.run(300);
+  CHECK(line.nodes[1].commands == (std::vector<ReportItem>{{2, true}}));
+}
+
+TEST(a_relay_that_is_forgotten_is_no_choice) {
+  Line line({kPlug, kLamp, kFar}, {true, true, false});
+  line.reach = 3;
+  for (int i = 0; i < 10; ++i) tries_of_a_report(line, 3, i);
+  choose(line, mac_text(kFar) + "=" + mac_text(kPlug));
+  line.keep(line.bridge.on_mqtt_message(command_topic(kPlug, kForgetKey), "PRESS",
+                                        line.now));
+  line.off = {1};
+  CHECK_EQ(tries_of_a_report(line, 3, 20).size(), 1u);
+}
+
+// Two relays that should go through each other reach the bridge anyway
+TEST(choices_in_a_circle_do_no_harm) {
+  Line line({kPlug, kLamp}, {true, true});
+  line.reach = 2;
+  choose(line, mac_text(kLamp) + "=" + mac_text(kPlug) + " " + mac_text(kPlug) + "=" +
+                   mac_text(kLamp));
+  for (int i = 0; i < 40; ++i) {
+    for (size_t place : {1, 2}) {
+      tries_of_a_report(line, place, i);
+      CHECK_EQ(line.value_of(place), std::to_string(i));
+    }
+  }
+}
+
+// Somebody looks for a good place, and compares the ways there. Home Assistant says it again and
+// again. Returns the readings of that time.
+namespace {
+
+std::vector<std::string> try_way(Line& line, const Mac& mac, const std::string& way, int seconds) {
+  const std::string topic = "espnow2mqtt/" + mac_text(mac) + "/place";
+  std::vector<std::string> readings;
+  for (int i = 0; i < seconds; ++i) {
+    if (i % 5 == 0) {
+      const std::string order = way.empty() ? "ON" : "ON " + way;
+      line.keep(line.bridge.on_mqtt_message(command_topic(mac, kPlaceKey), order, line.now));
+    }
+    line.published.clear();
+    line.run(1000);
+    for (const Publish& p : line.published) {
+      const bool is_reading = p.payload.find(R"("diagnostics":null)") == std::string::npos;
+      if (p.topic == topic && is_reading) readings.push_back(p.payload);
+    }
+  }
+  return readings;
+}
+
+bool all_have(const std::vector<std::string>& texts, const std::string& part) {
+  return std::all_of(texts.begin(), texts.end(), [&](const std::string& text) {
+    return text.find(part) != std::string::npos;
+  });
+}
+
+}  // namespace
+
+TEST(somebody_can_try_each_way_and_the_choice_of_the_device_stays) {
+  Line line({kPlug, kLamp, kFar}, {true, true, true});
+  line.reach = 3;
+  choose(line, mac_text(kFar) + "=" + mac_text(kPlug));
+  const std::string plug = R"("relay":")" + mac_text(kPlug) + '"';
+  const std::string lamp = R"("relay":")" + mac_text(kLamp) + '"';
+  try_way(line, kFar, "", 5);
+
+  // As it was chosen, and one reading for each packet
+  std::vector<std::string> readings = try_way(line, kFar, "", 10);
+  CHECK(readings.size() >= 18 && readings.size() <= 22);
+  CHECK(all_have(readings, plug));
+  CHECK(all_have(readings, R"("way":null)"));
+
+  readings = try_way(line, kFar, mac_text(kLamp), 10);
+  CHECK(readings.size() >= 18 && readings.size() <= 22);
+  CHECK(all_have(readings, lamp));
+  CHECK(all_have(readings, R"("way":")" + mac_text(kLamp) + '"'));
+  CHECK(readings.back().find(R"("asked":10,"answers":10)") != std::string::npos);
+  CHECK(readings.back().find(R"("relay_rssi":-61)") != std::string::npos);
+
+  readings = try_way(line, kFar, "direct", 10);
+  CHECK(readings.size() >= 18);
+  for (const std::string& text : readings) CHECK(text.find("relay\"") == std::string::npos);
+  CHECK(all_have(readings, R"("way":"direct")"));
+  CHECK(try_way(line, kFar, "auto", 10).size() >= 18);
+
+  // Nobody looks any more
+  line.run(25 * 1000);
+  for (int i = 0; i < 4; ++i) tries_of_a_report(line, 3, i);
+  line.run(61 * 1000);
+  tries_of_a_report(line, 3, 10);
+  CHECK(uses(line, kFar, kPlug));
+}
+
+TEST(a_way_that_somebody_tries_shows_nothing_if_it_does_not_reach_the_device) {
+  Line line({kPlug, kLamp, kFar}, {true, true, true});
+  line.reach = 3;
+  try_way(line, kFar, mac_text(kPlug), 5);
+  line.off = {1};
+  CHECK(try_way(line, kFar, mac_text(kPlug), 10).empty());
+  // Its values still arrive, and also after a time in which others would give up
+  for (int i = 0; i < 10; ++i) {
+    CHECK(line.nodes[2].session->set_value(1, i).ok());
+    CHECK(try_way(line, kFar, mac_text(kPlug), 1).empty());
+    CHECK_EQ(line.value_of(3), std::to_string(i));
+  }
+  // It works again at the next place
+  line.off = {};
+  CHECK(try_way(line, kFar, mac_text(kPlug), 10).size() >= 16);
+
+  // The relay is gone, and any other way will do
+  line.off = {1};
+  CHECK(try_way(line, kFar, "auto", 10).size() >= 14);
+
+  for (const char* wrong : {"ON plug", "ON 246f28000009", "ON direct ", "FAST", "SLOW  auto"}) {
+    CHECK(line.bridge.on_mqtt_message(command_topic(kFar, kPlaceKey), wrong, line.now).refused ==
+          Error::BadValue);
+  }
+}
+
+TEST(a_choice_that_was_removed_while_the_bridge_was_away_is_over) {
+  Line line({kPlug, kFar}, {true, false});
+  line.reach = 2;  // it needs no relay
+  const std::string through_plug = mac_text(kFar) + "=" + mac_text(kPlug);
+  choose(line, through_plug);
+  const auto reconnect = [&line](const std::string& kept_by_broker) {
+    line.bridge.on_mqtt_disconnected();
+    line.keep(rig::connect(line.bridge, line.now));
+    if (!kept_by_broker.empty()) choose(line, kept_by_broker);
+    line.run(5000);
+    for (int i = 0; i < 9; ++i) tries_of_a_report(line, 2, i);
+    line.run(61 * 1000);
+    tries_of_a_report(line, 2, 10);
+  };
+  reconnect(through_plug);
+  CHECK(uses(line, kFar, kPlug));
+  reconnect("");  // the broker sends nothing then
+  CHECK(!uses(line, kFar, kPlug));
+}
+
+TEST(connections_skip_what_they_can_not_read) {
+  const std::string far = mac_text(kFar), plug = mac_text(kPlug);
+  using Connections = std::vector<std::pair<Mac, Mac>>;
+  CHECK(parse_connections(far + "=" + plug + " " + plug + "=direct") ==
+        (Connections{{kFar, kPlug}, {kPlug, kPlug}}));
+  for (const std::string& bad : std::vector<std::string>{"", " ", far, far + "=", "=" + plug,
+                                 far + "=near", "x=direct", far + "=" + plug + "0"}) {
+    CHECK(parse_connections(bad).empty());
+    CHECK(parse_connections(bad + " " + far + "=direct") == (Connections{{kFar, kFar}}));
+  }
+}
+
 TEST(the_signal_of_a_device_stays_when_two_relays_hear_it) {
   Line line({kPlug, kLamp, kFar}, {true, true, false});
   line.reach = 2;
@@ -639,4 +912,98 @@ TEST(driver_passes_frames_on_only_as_a_relay) {
   sleeper.relay = true;
   DeviceDriver driver(chip, sleeper);
   CHECK(!driver.begin());
+}
+
+// The time that a report of the node at this place takes, or 0 if none arrives
+static uint32_t report(Line& line, size_t place, int32_t value) {
+  DeviceSession& session = *line.nodes[place - 1].session;
+  CHECK(session.set_value(1, value).ok());
+  for (uint32_t took = 1; took < 4000; ++took) {
+    line.run(1);
+    if (line.value_of(place) == std::to_string(value) && session.idle()) return took;
+  }
+  return 0;
+}
+
+static size_t sent_from(const Line& line, size_t place, bool long_range) {
+  return static_cast<size_t>(std::count_if(line.sent.begin(), line.sent.end(), [&](const Line::Air& a) {
+    return a.from == place && a.frame.long_range == long_range;
+  }));
+}
+
+TEST(long_range_reaches_the_bridge_without_a_relay) {
+  Line line({kPlug, kFar}, {false, false}, {false, true});
+  line.bridge_hears_far = true;
+  REQUIRE(report(line, 2, 20) > 0);  // its description goes first
+  line.sent.clear();
+  CHECK(report(line, 2, 21) < 10);
+  CHECK_EQ(sent_from(line, 2, true), 1u);
+  CHECK_EQ(sent_from(line, 0, true), 1u);
+  CHECK_EQ(sent_from(line, 2, false) + sent_from(line, 0, false), 0u);
+  CHECK(line.nodes[1].session->uses_long_range());
+  CHECK(line.last_on("espnow2mqtt/" + mac_text(kFar) + "/diagnostics").find("\"long_range\":true") !=
+        std::string::npos);
+  // The bridge goes on in the normal mode with the others
+  REQUIRE(report(line, 1, 5) > 0);
+  CHECK_EQ(sent_from(line, 1, true), 0u);
+  CHECK(line.last_on("espnow2mqtt/" + mac_text(kPlug) + "/diagnostics").find("long_range") ==
+        std::string::npos);
+}
+
+TEST(long_range_ends_if_the_bridge_does_not_hear_it) {
+  Line line({kFar}, {false}, {true});
+  REQUIRE(report(line, 1, 20) > 0);
+  CHECK(!line.nodes[0].session->uses_long_range());
+  line.sent.clear();
+  CHECK(report(line, 1, 21) < 10);
+  CHECK_EQ(sent_from(line, 1, true), 0u);
+
+  // Somebody turns it on for the bridge. A single try finds out.
+  line.bridge_hears_far = true;
+  for (int32_t i = 0; i < 40; ++i) REQUIRE(report(line, 1, 100 + i) > 0);
+  CHECK(line.nodes[0].session->uses_long_range());
+  line.bridge_hears_far = false;
+  REQUIRE(report(line, 1, 200) > 0);
+  CHECK(!line.nodes[0].session->uses_long_range());
+  // As long as it is off, it costs one try now and then
+  line.sent.clear();
+  for (int32_t i = 0; i < 66; ++i) REQUIRE(report(line, 1, 300 + i) > 0);
+  CHECK_EQ(sent_from(line, 1, true), 2u);
+}
+
+TEST(long_range_goes_on_after_deep_sleep) {
+  for (const bool hears : {true, false}) {
+    Line line({kFar}, {false}, {true});
+    line.bridge_hears_far = hears;
+    REQUIRE(report(line, 1, 20) > 0);
+    Line::Node& node = line.nodes[0];
+    DeviceRtc rtc = node.session->sleep();
+    node.session.emplace(*DeviceSession::wake(node.config, rtc));
+    line.sent.clear();
+    CHECK(report(line, 1, 21) < 10);
+    CHECK_EQ(sent_from(line, 1, hears), 1u);
+    CHECK_EQ(sent_from(line, 1, !hears), 0u);
+  }
+}
+
+// Only the hop that needs it. The bridge has to hear it only if a device or a relay uses it there.
+TEST(long_range_works_on_each_side_of_a_relay) {
+  // The device is two places from the relay. The bridge doesn't hear that mode.
+  Line far_device({kPlug, kLamp, kFar}, {true, false, false}, {true, false, true});
+  far_device.off = {2};
+  REQUIRE(report(far_device, 3, 20) > 0);
+  far_device.sent.clear();
+  CHECK(report(far_device, 3, 21) > 0);
+  CHECK(far_device.nodes[2].session->uses_long_range());
+  CHECK(!far_device.nodes[0].session->uses_long_range());
+  CHECK_EQ(sent_from(far_device, 0, true), 0u);
+
+  // The relay is two places from the bridge
+  Line far_relay({kLamp, kPlug, kFar}, {false, true, false}, {false, true, false});
+  far_relay.off = {1};
+  far_relay.bridge_hears_far = true;
+  REQUIRE(report(far_relay, 3, 20) > 0);
+  CHECK(far_relay.nodes[1].session->uses_long_range());
+  CHECK_EQ(sent_from(far_relay, 3, true), 0u);
+  CHECK_EQ(sent_from(far_relay, 0, false), 0u);
 }

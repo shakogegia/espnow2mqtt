@@ -1,0 +1,50 @@
+# The rules and the format that the Python code follows. Run: ruff format, then ruff check
+line-length = 100
+# The oldest Python that tools/ and the tests of the library run with
+target-version = "py310"
+# Where the tests import each other from
+src = ["home-assistant/tests", "home-assistant/page", "tools", "test/tools", "test/esphome"]
+
+[per-file-target-version]
+# Home Assistant needs Python 3.14
+"custom_components/**" = "py314"
+"home-assistant/**" = "py314"
+
+[lint]
+select = [
+    "F",    # names that are unused, missing or defined twice
+    "E",    # layout
+    "W",
+    "I",    # the order of imports
+    "B",    # likely bugs
+    "BLE",  # except Exception
+    "C4",   # comprehensions
+    "PERF",
+    "PIE",
+    "PLC0415",  # an import inside a function
+    "PLE",
+    "PLW2901",  # a loop that overwrites its own variable
+    "RET",
+    "RUF",
+    "SIM",
+    "UP",   # older ways to write what Python has a newer way for
+]
+ignore = [
+    "E501",    # long lines: ruff format wraps what it can, and long strings and comments stay
+    "B905",    # zip() without strict=
+    "B911",    # batched() without strict=
+    "RUF012",  # a list or dict as a constant of a class
+    "SIM102",  # an if in an if, which often reads better than one long condition
+    "UP037",   # quotes around a type, which only Python 3.14 can do without
+]
+
+[lint.isort]
+# As Home Assistant's own code has them
+force-sort-within-sections = true
+combine-as-imports = true
+known-first-party = ["custom_components"]
+
+[lint.per-file-ignores]
+# These tests import their fixtures from each other. They come in three families, each with its own
+# "entry" and "send" for another setup, so conftest.py has only what all of them share.
+"home-assistant/tests/*" = ["F811"]

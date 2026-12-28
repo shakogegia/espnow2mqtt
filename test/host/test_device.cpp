@@ -410,8 +410,9 @@ TEST(device_refuses_inputs_that_the_bridge_would_refuse) {
   CHECK_ERROR(rig.session.add_event(kDoor, 0), Error::BadValue);
   CHECK_ERROR(rig.session.add_call(Call{"light", "", ""}), Error::BadAction);
   CHECK_ERROR(rig.session.watch({"light/desk"}), Error::BadPath);
-  CHECK_ERROR(rig.session.watch(std::vector<std::string>(20, "sensor.a_long_name")),
-              Error::TooLarge);
+  std::vector<std::string> many;
+  for (char c = 'a'; c < 'a' + 20; ++c) many.push_back(std::string("sensor.a_long_name_") + c);
+  CHECK_ERROR(rig.session.watch(many), Error::TooLarge);
   for (size_t i = 0; i < kMaxQueuedEvents; ++i) CHECK(rig.session.add_event(kButton, 0).ok());
   CHECK_ERROR(rig.session.add_event(kButton, 0), Error::QueueFull);
   CHECK(rig.session.set_value(kDoor, true).ok());
@@ -464,7 +465,7 @@ TEST(device_stays_longer_where_the_bridge_answered_a_moment_ago) {
   CHECK_EQ((std::set<uint8_t>(channels.begin(), channels.end()).size()), 13u);
 
   // After a search that failed, it doesn't wait again
-  rig.tick(4000);
+  rig.tick(6000);
   CHECK(rig.last.send.has_value());
   CHECK(stay() < 400);
 }
@@ -744,7 +745,7 @@ TEST(a_listening_device_with_a_short_presence_says_hello_more_often) {
   CHECK(quiet <= 10000);
 }
 
-TEST(a_nudge_asks_for_one_hello_per_second) {
+TEST(a_nudge_asks_for_two_hellos_per_second_at_most) {
   Rig rig(true);
   rig.tick();
   // Arrives before the answer, which may be older than the news.
@@ -755,7 +756,7 @@ TEST(a_nudge_asks_for_one_hello_per_second) {
   CHECK(!rig.last.send.has_value());
   uint64_t waited = 0;
   while (!rig.tick(10).send && waited < 5000) waited += 10;
-  CHECK(waited >= 970 && waited <= 1000);
+  CHECK(waited >= 470 && waited <= 500);
   rig.ack();
   CHECK(!rig.tick(5000).send.has_value());
   rig.hear(flag(0, &Ack::nudge));
@@ -772,7 +773,23 @@ TEST(a_listening_device_tries_again_by_itself) {
   rig.ignore();
   uint64_t waited = 0;
   while (!rig.tick(100).send && waited < 60000) waited += 100;
-  CHECK(waited >= 3000 && waited <= 5000);
+  CHECK(waited >= 3000 && waited <= 6000);
+}
+
+// Or they would only be in each other's way, again and again
+TEST(devices_that_started_together_do_not_try_again_together) {
+  std::set<uint64_t> starts;
+  for (uint8_t i = 0; i < 32; ++i) {
+    DeviceConfig own = config(true);
+    own.mac.back() = i;
+    Rig rig(*DeviceSession::boot(own, paired_flash()));
+    rig.tick();
+    rig.ignore();
+    while (!rig.tick(1).send) {
+    }
+    starts.insert(rig.now / 60);  // about how long all of them need the channel for one try
+  }
+  CHECK(starts.size() >= 16);
 }
 
 // States
@@ -811,6 +828,8 @@ TEST(a_path_that_is_watched_twice_is_answered_once) {
   rig.hear(State{Ack{rig.sent().header.seq.counter}, {"on"}});
   CHECK_EQ(rig.last.states.size(), size_t{1});
   CHECK(rig.session.idle());
+  // It also takes room only once
+  REQUIRE_OK(rig.session.watch(std::vector<std::string>(20, "sensor.a_long_name")));
 }
 
 TEST(states_that_did_not_fit_are_asked_for_at_once) {
@@ -1104,4 +1123,31 @@ TEST(a_forgotten_device_drops_its_key_and_what_waits) {
     CHECK(!rig.tick(60000).send);
     CHECK_ERROR(rig.session.add_event(kButton, 0), Error::NotPaired);
   }
+}
+
+// An ESP8266 with ESPHome has moved its pairing out of ESPHome's preferences.
+TEST(old_flash_counts_until_it_has_moved_and_if_an_older_version_ran_again) {
+  DeviceFlash old;
+  old.paired = 1;
+  old.epoch = 7;
+  old.key.bytes.fill(1);
+  CHECK(old_flash_counts(old, nullptr));
+  CHECK(old_flash_counts(DeviceFlash{}, nullptr));
+
+  // It has moved. Until the old place is empty, the device may have gone on.
+  DeviceFlash moved = old;
+  CHECK(!old_flash_counts(old, &moved));
+  moved.epoch = 9;
+  CHECK(!old_flash_counts(old, &moved));
+  CHECK(!old_flash_counts(DeviceFlash{}, &moved));
+
+  // An older version went on from where it was
+  old.epoch = 10;
+  CHECK(old_flash_counts(old, &moved));
+  // or found nothing and was paired again
+  old.epoch = 1;
+  old.key.bytes.fill(2);
+  CHECK(old_flash_counts(old, &moved));
+  moved = DeviceFlash{};
+  CHECK(old_flash_counts(old, &moved));
 }

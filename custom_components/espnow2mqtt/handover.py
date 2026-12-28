@@ -5,7 +5,7 @@ key, and then the bridge accepts the login through its action connect_mqtt.
 """
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 import ipaddress
 import socket
 from typing import Any
@@ -85,7 +85,7 @@ async def _async_broker_address(hass: HomeAssistant) -> str | None:
         found = await hass.loop.getaddrinfo(
             _broker(hass)[mqtt.CONF_BROKER], None, family=socket.AF_INET, type=socket.SOCK_STREAM
         )
-    except (OSError, UnicodeError):
+    except OSError, UnicodeError:
         return None
     address = found[0][4][0]
     return None if ipaddress.ip_address(address).is_loopback else address
@@ -159,15 +159,28 @@ def wifi_bridge(hass: HomeAssistant, mac_end: str) -> ConfigEntry | None:
 
 
 @callback
-def bridges_with_action(hass: HomeAssistant, name: str) -> list[ConfigEntry]:
-    """Return the bridges in ESPHome's integration that have this action."""
-    return [entry for entry in _bridges(hass) if _action(entry.runtime_data, name)]
+def bridges_with_action(
+    hass: HomeAssistant, name: str, macs: Collection[str] = ()
+) -> list[ConfigEntry]:
+    """Return the bridges in ESPHome's integration that have this action.
+
+    One with its own YAML has another project, so it counts only if its address is in macs.
+    """
+    entries = {entry.entry_id: entry for entry in _bridges(hass)}
+    for mac in macs:
+        if entry := _with_mac(hass.config_entries.async_loaded_entries(ESPHOME), mac):
+            entries[entry.entry_id] = entry
+    return [e for e in entries.values() if _action(getattr(e, "runtime_data", None), name)]
 
 
 @callback
 def bridge_with_action(hass: HomeAssistant, mac: str | None, name: str) -> ConfigEntry | None:
-    """Return the bridge with this MAC address, if it has the action."""
-    return _with_mac(bridges_with_action(hass, name), mac)
+    """Return the bridge with this MAC address, if it has the action.
+
+    It can have its own YAML, so its project doesn't matter.
+    """
+    entry = _with_mac(hass.config_entries.async_loaded_entries(ESPHOME), mac)
+    return entry if entry and _action(getattr(entry, "runtime_data", None), name) else None
 
 
 @callback
@@ -183,7 +196,8 @@ def update_of_bridge(hass: HomeAssistant, mac: str | None) -> str | None:
 
 
 def _action(data: Any, name: str) -> Any | None:
-    return next((a for a in data.services.values() if a.name == name), None)
+    services = getattr(data, "services", None) or {}
+    return next((a for a in services.values() if a.name == name), None)
 
 
 async def async_call_bridge(
@@ -193,8 +207,11 @@ async def async_call_bridge(
     values: dict[str, Any],
     *,
     may_reload: bool = False,
-) -> None:
+    has_answer: bool = False,
+) -> bytes:
     """Run an action of the bridge, only over an encrypted connection. Raises HandoverError.
+
+    With has_answer, this returns the JSON that the action answers with.
 
     Not through Home Assistant's own action, because everyone could then see the secrets in its
     events.
@@ -205,12 +222,13 @@ async def async_call_bridge(
 
     try:
         answer = await client.execute_service(
-            action, values, return_response=False, timeout=ANSWER_TIMEOUT
+            action, values, return_response=has_answer, timeout=ANSWER_TIMEOUT
         )
     except (APIConnectionError, TimeoutError) as err:
         raise HandoverError("no_answer") from err
     if not answer.success:
         raise HandoverError("refused", answer.error_message)
+    return answer.response_data if has_answer else b""
 
 
 async def _async_esphome_entry(
@@ -232,9 +250,7 @@ async def _async_esphome_entry(
     for flow in entries.flow.async_progress_by_handler(ESPHOME):
         if flow["context"].get("unique_id") == mac:
             entries.flow.async_abort(flow["flow_id"])
-    result = await entries.flow.async_init(
-        ESPHOME, context={"source": SOURCE_ZEROCONF}, data=found
-    )
+    result = await entries.flow.async_init(ESPHOME, context={"source": SOURCE_ZEROCONF}, data=found)
     # At any other step it asks for a key that only the owner of the bridge's YAML has
     if result.get("step_id") != "discovery_confirm":
         raise HandoverError("esphome_failed")

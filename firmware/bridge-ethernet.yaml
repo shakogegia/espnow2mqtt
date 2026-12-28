@@ -1,0 +1,123 @@
+# The espnow2mqtt bridge for a board with a network socket, which uses a network cable instead of Wi-Fi. You can paste
+# this file into ESPHome as it is: set the chip and the pins of your board below, and add the names from
+# secrets.example.yaml to ESPHome's secrets. It needs no Wi-Fi password.
+# https://shakogegia.github.io/espnow2mqtt/ethernet has the steps, and the pins of more boards.
+#
+# bridge.yaml says more about the settings that both have.
+
+substitutions:
+  # Where ESPHome gets the bridge's code
+  source: github://shakogegia/espnow2mqtt@stable
+
+esphome:
+  name: espnow2mqtt-bridge
+  friendly_name: ESP-NOW Bridge
+
+esp32:
+  # Your board's chip, such as esp32 or esp32s3
+  variant: esp32
+  framework:
+    type: esp-idf
+
+external_components:
+  - source: ${source}
+    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
+    components: [espnow2mqtt]
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  # The bridge works without an API client, so don't reboot when none connects.
+  reboot_timeout: 0s
+  # Home Assistant's ESP-NOW integration uses these.
+  actions:
+    # Home Assistant keeps the key of the bridge's backup, and gives it to a new board that takes over.
+    - action: set_backup_key
+      variables:
+        key: string
+      then:
+        - lambda: id(bridge).set_backup_key(key);
+        - api.respond:
+            success: !lambda return id(bridge).backup_key_error().empty();
+            error_message: !lambda return id(bridge).backup_key_error();
+    # For a new board that takes the place of one of several bridges.
+    - action: set_name
+      variables:
+        name: string
+      then:
+        - lambda: id(bridge).rename(name);
+        - api.respond:
+            success: !lambda return id(bridge).rename_error().empty();
+            error_message: !lambda return id(bridge).rename_error();
+    # The ESP-NOW page finds a good channel and changes it with these two.
+    - action: set_channel
+      variables:
+        channel: int
+      then:
+        - lambda: id(bridge).set_channel(channel);
+        - api.respond:
+            success: !lambda return id(bridge).channel_error().empty();
+            error_message: !lambda return id(bridge).channel_error();
+    - action: scan_channels
+      then:
+        - lambda: id(bridge).scan_channels();
+        - wait_until:
+            condition:
+              lambda: return id(bridge).scan_done();
+        - api.respond:
+            success: !lambda return id(bridge).scan_error().empty();
+            error_message: !lambda return id(bridge).scan_error();
+            data: !lambda |-
+              JsonArray loads = root["channels"].to<JsonArray>();
+              for (const auto &load : id(bridge).channel_loads()) {
+                JsonArray channel = loads.add<JsonArray>();
+                for (const auto number : load)
+                  channel.add(number);
+              }
+
+ota:
+  - platform: esphome
+    # Uses the key of the api above.
+    encryption:
+
+# These are the pins of a WT32-ETH01.
+ethernet:
+  type: LAN8720
+  mdc_pin: GPIO23
+  mdio_pin: GPIO18
+  clk:
+    mode: CLK_EXT_IN
+    pin: GPIO0
+  phy_addr: 1
+  power_pin: GPIO16
+
+mqtt:
+  broker: !secret mqtt_broker
+  username: !secret mqtt_username
+  password: !secret mqtt_password
+  # For a broker with TLS: https://shakogegia.github.io/espnow2mqtt/install#tls
+  # The rest is as in bridge.yaml, where the comments say why.
+  discovery: false
+  discover_ip: false
+  log_topic: null
+  clean_session: true
+  max_payload_size: 4096
+
+espnow:
+  # Until the bridge has chosen one. A bridge that was on Wi-Fi before stays on the channel of its devices.
+  channel: 1
+  # Lets ESP32s get their updates in frames of up to 1042 bytes. Costs up to 14 KB of RAM.
+  max_payload_size: 1042
+
+espnow2mqtt:
+  id: bridge
+  connection: ethernet
+  # A new bridge takes the quietest of the channels 1, 6 and 11. Remove this line to stay on the one above.
+  choose_channel: true
+  # Only for a second bridge on the same MQTT server. Without a name, it finds one.
+  # name: garage
+  # The key for the encrypted backup of the paired devices, only if you don't use the ESP-NOW
+  # integration, which makes one. Add backup_key to your secrets and keep a copy: openssl rand -base64 32
+  # backup_key: !secret backup_key

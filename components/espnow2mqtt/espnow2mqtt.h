@@ -4,6 +4,7 @@
 
 #include <nvs.h>
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <optional>
@@ -22,6 +23,7 @@
 #include "antenna.h"
 #include "cable_power.h"
 #include "led.h"
+#include "long_range.h"
 #include "mqtt_login.h"
 #include "way_back.h"
 
@@ -63,6 +65,9 @@ class Espnow2MqttComponent final : public Component,
   void set_name(BridgeName *name) { this->name_ = name; }
   void set_connection(Connection *connection) { this->connection_ = connection; }
   void set_antenna(Antenna *antenna) { this->antenna_ = antenna; }
+#ifdef USE_ESPNOW2MQTT_LONG_RANGE
+  void set_long_range(LongRange *long_range) { this->long_range_ = long_range; }
+#endif
   /// The key as base64, from the YAML
   void set_config_backup_key(const char *key) { this->config_backup_key_ = key; }
   /// The LED's pin from the YAML
@@ -95,6 +100,17 @@ class Espnow2MqttComponent final : public Component,
   /// the user.
   bool prepare_switch();
   const std::string &switch_error() const { return this->switch_error_; }
+#ifdef USE_ESPNOW2MQTT_OWN_CHANNEL
+  /// For Home Assistant, on a bridge without Wi-Fi. If it returns false, channel_error() has a sentence for the user.
+  bool set_channel(int32_t channel);
+  const std::string &channel_error() const { return this->channel_error_; }
+  /// Listens how busy the channels are. scan_done() tells when scan_error() has the result, and channel_loads() then has
+  /// the channel, the number of networks and how busy they are, for each one.
+  void scan_channels();
+  bool scan_done() const { return !this->scans_; }
+  const std::string &scan_error() const { return this->scan_error_; }
+  std::vector<std::array<uint16_t, 3>> channel_loads() const;
+#endif
   /// For a bridge that chooses its channel itself. Between the first two of these, no frame goes in or out. The first one
   /// returns false if the bridge has to answer a device first.
   bool leave_channel();
@@ -189,6 +205,7 @@ class Espnow2MqttComponent final : public Component,
   void send_(Answer answer);
   void on_sent_(bool confirmed);
   void finish_send_();
+  bool hears_long_range_() const;
   void publish_health_();
   bool has_low_power_() const;
   void keep_channel_(uint8_t channel);
@@ -221,7 +238,16 @@ class Espnow2MqttComponent final : public Component,
   bool is_away_{false};  ///< On another channel for a moment
   bool peer_added_{false};
   e2m::Rate sending_rate_{};   ///< Of all of them
+  bool sending_far_{false};    ///< The same, in Long Range mode
   Power sending_power_{};      ///< The same
+#ifdef USE_ESPNOW2MQTT_OWN_CHANNEL
+  std::string channel_error_;
+  std::string scan_error_;
+  bool scans_{false};
+#endif
+#ifdef USE_ESPNOW2MQTT_LONG_RANGE
+  LongRange *long_range_{nullptr};
+#endif
   std::optional<CablePower> power_;  ///< Only on a cable
   uint32_t on_air_since_{0};  ///< In microseconds, for the first frame that has not left yet
   nvs_handle_t settings_{0};

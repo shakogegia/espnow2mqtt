@@ -38,7 +38,7 @@ On an ESP8266, the lines also have [`accept_risk: true`](#esp8266). After the in
 
 All your devices can have the same key. For the next one, only steps 3 and 4 are left. A new device can [get the key with its first firmware](esphome.md#_2-install-it), so it needs the cable only once.
 
-The public key isn't secret. The private one is in Home Assistant's backups. Without it, you can only update over USB, so select **Save key** if you have no backups.
+The public key isn't secret. The private one is in Home Assistant's backups. Without it, you can only update over USB, so select **Save key** if you have no backups. To see both again later, open the device, select **Settings**, and then **Show** next to **Key for updates**. Before version 0.42.0, select **Key** next to **Install new firmware**.
 
 ## Install new firmware
 
@@ -52,7 +52,7 @@ You need [the setup](#set-it-up-once) for both ways. Leave the `name` and the `p
 ### Upload a file {#file}
 
 1. Build the firmware and get its file:
-   - **ESPHome:** select **Install** and **Download firmware binary**, and take the **OTA format**. The factory format doesn't work here. For an ESP8266, take the **Standard format**.
+   - **ESPHome:** select **Install**, **Advanced options** and **Download firmware binary**, and take the **OTA format**. The factory format doesn't work here. For an ESP8266, take the **Standard format**.
    - **Arduino:** see [where the file is](#arduino).
 2. On the **ESP-NOW** page, open the device and drop the file on **Install new firmware**.
 
@@ -61,7 +61,7 @@ You need [the setup](#set-it-up-once) for both ways. Leave the `name` and the `p
 1. Change the device's YAML in ESPHome and save it. The device's page has a link to it under **Install new firmware**.
 2. On the **ESP-NOW** page, open the device and select **Install from ESPHome**.
 
-ESPHome builds the firmware, and the bridge sends it. The first build of a device takes several minutes. It goes on if you close the page. If the build fails, the page says so, and ESPHome shows why when you open the device there.
+ESPHome builds the firmware, and the bridge sends it. The first build of a device takes several minutes. It goes on if you close the page. If the build fails, the page says so and links to the device in ESPHome, which shows why.
 
 If the YAML has changes that the device doesn't have yet, the list of devices says **Update available**, and the page of the device says **Changed in ESPHome**. As in ESPHome, every saved edit counts, even a comment. Select **Update them** below the list to update all of these devices, one after the other.
 
@@ -177,7 +177,7 @@ The device and the integration need version 0.18.0 or later. The **ESP-NOW** pag
 
 **It needs free space.** The old and the new firmware must fit into the flash together. With 4 MB, as on a NodeMCU or a D1 mini, they always do. With 1 MB, as on many ESP-01 boards, each can have about 450 KB. If there is no room, the device says so and keeps its old firmware.
 
-This is new. It has worked several times on one real ESP8266 so far, and nobody has tried yet what happens if the power fails. **Did it work on your board, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml).**
+**Did it work on your board, or not? [Tell us](https://github.com/shakogegia/espnow2mqtt/issues/new?template=board.yml).**
 
 ## Keep the key on your computer {#command-line}
 

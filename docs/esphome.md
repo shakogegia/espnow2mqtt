@@ -29,6 +29,8 @@ Or do it by hand. Take the config that you have. Remove the lines with a minus, 
 -ota:
 -  - platform: esphome
 -
+-captive_portal:
+-
 +external_components:
 +  - source: github://shakogegia/espnow2mqtt@stable
 +    refresh: 0s
@@ -54,21 +56,26 @@ Everything that has a `name` shows up in Home Assistant, with its unit and icon.
 |---|---|
 | `captive_portal`, `mqtt`, `web_server`, `http_request`, `improv_serial`, `bluetooth_proxy` | Remove it, because it needs a network |
 | `safe_mode`, also as a button or a switch | Remove it, because it waits for an update over Wi-Fi |
-| The sensors `wifi_signal` and `wifi_info`, and the binary sensor `status` | Remove them. The [ESP-NOW page](home-assistant.md) shows the signal, and if the device is there |
-| `platform: homeassistant` under `sensor`, `text_sensor` or `binary_sensor` | [Read the state](#options) with `watch` |
-| `homeassistant.action` or `homeassistant.service` | Use [`espnow2mqtt_device.call`](#options) |
+| The sensors `wifi_signal` and `wifi_info`, and the binary sensor `status` | Remove them. In Home Assistant, the bridge gives each device the sensors **Signal strength**, **Packet loss** and **Last seen**, and the entities of a device are unavailable while it is away. The [ESP-NOW page](home-assistant.md) shows the same |
+| `platform: homeassistant` under `sensor`, `text_sensor` or `binary_sensor` | Change it to `platform: espnow2mqtt_device`, which [reads the state](device-actions.md#read-a-state) through the bridge |
+| `platform: homeassistant` under `switch`, `number`, `select`, `button` or `text` | Change it to `platform: espnow2mqtt_device`, which [controls the entity](device-actions.md#control-an-entity) through the bridge. A select also needs its `options` |
+| `platform: homeassistant` under `light` | Remove it. A `switch` as above turns the light on and off |
+| `homeassistant.action` or `homeassistant.service` | Use [`espnow2mqtt_device.call`](#options). It takes one entity, so an action for several entities becomes one for each. `data_template` and `variables` [stay as they are](device-actions.md#templates) |
+| `homeassistant.event` | Use [`espnow2mqtt_device.event`](device-actions.md#fire-an-event), which fires the same event |
+| `actions` under `api` | Move them to the [`actions`](types.md#actions) of `espnow2mqtt_device`. In Home Assistant they get a new name |
 | `api.connected` or `wifi.connected` in a condition | Ask [if the bridge answers](#connected) with `espnow2mqtt_device.connected` |
+| `on_connect` and `on_disconnect` under `wifi`, `on_client_connected` and `on_client_disconnected` under `api` | Move their actions to [`on_connect` and `on_disconnect`](#connected) of `espnow2mqtt_device`. They run when the bridge answers, and when it stops |
 | `platform: homeassistant` or `sntp` under `time` | [Take the time from the bridge](types.md#dates-and-times) with `platform: espnow2mqtt_device` |
 
 Does the device send video, sound or other large data? Then leave it on Wi-Fi. ESP-NOW is for short messages.
 
 ## 2. Install it
 
-Connect the board over USB and choose **Install** in ESPHome. The first time needs the cable. Later, a new version can [come over ESP-NOW](updates.md).
+Connect the board to your computer over USB, select **Install** and then **Plug into this computer**. ESPHome also offers **On the network**, but a device without Wi-Fi can't get anything that way. Later, a new version can [come over ESP-NOW](updates.md) instead.
 
 If you want that, add your key before you install, so you need the cable only once. On the **ESP-NOW** page, select **Pair new device**, **Create it in ESPHome** and **Get the lines for its YAML**, and copy the lines with the key. Without an ESPHome that Home Assistant knows, the page has **Prepare it in ESPHome** instead. An ESP8266 needs [one more line](updates.md#esp8266), and for it such an update has a risk.
 
-ESPHome then shows the device as offline. That is normal, because it has no Wi-Fi.
+ESPHome can show the device as offline or unknown afterwards. That is normal, because it has no Wi-Fi.
 
 ## 3. Pair it
 
@@ -164,7 +171,7 @@ In an automation, the condition `espnow2mqtt_device.connected` asks for the same
 
 - A device that is always on asks the bridge at least once a minute, so it takes up to about a minute to notice.
 - After each start, and so after each deep sleep, the device is not connected until the first answer.
-- The bridge also answers while Home Assistant or the MQTT broker is away. To notice that too, [read a state](#options) with `watch`, such as one that an automation changes every few minutes.
+- The bridge also answers while Home Assistant or the MQTT broker is away. To notice that too, [read a state](device-actions.md#read-a-state), such as one that an automation changes every few minutes.
 - ESPHome's [`status_led`](https://esphome.io/components/status_led/) blinks while a device that is always on can't reach the bridge, or isn't paired yet.
 
 ## Start with a new device {#first-device}
@@ -179,7 +186,7 @@ The **ESP-NOW** page makes the config for you:
 
 This needs an ESPHome that Home Assistant knows: its own app, or one whose address is in the [options](updates.md#esphome-address) of the integration. It never replaces a config that is there.
 
-Or do it by hand: create a new device in ESPHome and replace its config with this. Set `variant` to [the chip of your board](boards.md), in lowercase and without the dash, such as `esp32s3`.
+Or do it by hand: in ESPHome, select **Create device**, **Advanced set up options** and **Empty Configuration**. Enter a name, and replace the config that you see with this. Set `variant` to [the chip of your board](boards.md), in lowercase and without the dash, such as `esp32s3`.
 
 ```yaml
 esphome:
@@ -235,12 +242,17 @@ espnow2mqtt_device:
 
 [Device types](types.md) has all the lists.
 
-- A device can have 64 entities, and each thing that a light, a cover, a fan, a siren, a robot, a humidifier, a water heater or a thermostat can do counts as one more. The names, units and icons of all of them together can have 2,048 bytes, which is enough for about 35 sensors.
+- A device can have 64 entities, and each thing that a light, a cover, a fan, a siren, a robot, a humidifier, a water heater or a thermostat can do counts as one more. The names, units and icons of all of them together can have 4,096 bytes, which is enough for about 64 sensors. A bridge with a version before 0.33.0 takes only half of that, or about 35 sensors, so [update the bridge](bridge.md#updates) before you install such a device. ESPHome refuses a config with more, and says how many to leave out. Give `internal: true` to entities that you don't need in Home Assistant. A device that needs more than this stays on Wi-Fi.
 - A few details of ESPHome don't reach Home Assistant: the separate brightness of a color and of a white light that are on together, the away mode and the two targets of a water heater, and everything after the first 63 bytes of a text.
+- The `area` under `esphome:` counts as on Wi-Fi. Home Assistant puts a new device into that area, and makes the area if it isn't there. A current Home Assistant also starts the entity IDs with it, such as `sensor.kitchen_meter_power`. All of that happens only when Home Assistant sees the device for the first time. Later you move it on the [ESP-NOW page](home-assistant.md). It needs a bridge with version 0.37.0 or newer. One from 0.32.0 on leaves the area out, and **an older one refuses the whole device**. So update the bridge first.
 - With a `pairing_code`, the device pairs only with a bridge that has the same code. [Use a pairing code](pairing.md#code) says how.
-- The action `espnow2mqtt_device.call` runs a Home Assistant action, and `espnow2mqtt_device.pair` starts pairing.
+- `watch` gives a state of Home Assistant to an automation. A sensor can also [have that state](device-actions.md#read-a-state).
+- The action `espnow2mqtt_device.call` runs a Home Assistant action, `espnow2mqtt_device.event` [fires an event](device-actions.md#fire-an-event) there, and `espnow2mqtt_device.pair` starts pairing.
 - `sleep_when_delivered: true` goes to deep sleep as soon as every sensor has a value and everything is delivered. It needs ESPHome's `deep_sleep` with a `run_duration`.
 - `sleep_switch: save_battery` lets a switch of the device decide if it sleeps. While the switch is off, the device stays awake and listens. When it changes, the device restarts. `relay_switch` does the same for a [relay](relay.md#set-it-up).
 - An entity in `sensors`, `binary_sensors` or `text_sensors` with `optional: true`, such as `- {id: pressure, optional: true}`, reaches Home Assistant only after its first value. So one firmware fits boards with different sensors. The device remembers what it has found until you pair it again.
-- To reach a bridge that is far away, [use a relay](relay.md).
+- `flash_lights: true` lets an automation in Home Assistant [flash a light](types.md#flash).
+- The device sends the warnings and errors of its log to Home Assistant, where [the page of the device](home-assistant.md#warnings) lists them. So you see without a cable that a sensor doesn't answer. Each line takes up to 120 bytes of a packet that the device sends anyway. A device that sleeps sends one more packet in a wake with a new line. `send_warnings: false` turns it off.
+- `live_log: true` gives a device that is always on the switch **Live log**. While it is on, the device sends every line that ESPHome's `logger` writes, and [the device's page](home-assistant.md#log) shows them as they arrive. So you can read the log of a device in a wall or on a roof. From version 0.41.0, what ESPHome hides in its log, such as the name of the Wi-Fi network, is left out. The device sends up to four packets a second for it, and it turns the switch off after 10 minutes. A device with `deep_sleep` has no live log, unless it has a `sleep_switch`.
+- To reach a bridge that is far away, [use a relay](relay.md). `long_range: true` lets the device use the ESP32's [Long Range mode](range.md#long-range-mode).
 - To let the device sleep between its reports, see [Run on a battery](battery.md).

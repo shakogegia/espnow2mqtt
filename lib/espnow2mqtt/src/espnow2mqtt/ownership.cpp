@@ -113,6 +113,25 @@ std::optional<Claim> parse_claim(std::string_view text) {
   return claim;
 }
 
+std::vector<std::pair<Mac, Mac>> parse_connections(std::string_view text) {
+  std::vector<std::pair<Mac, Mac>> connections;
+  while (!text.empty()) {
+    std::string_view word = next_word(text);
+    const size_t equals = std::min(word.find('='), word.size());
+    const std::string_view way = word.substr(std::min(equals + 1, word.size()));
+    Mac device;
+    Mac radio;
+    if (!read(word.substr(0, equals), device)) continue;
+    if (way == "direct") {
+      radio = device;
+    } else if (!read(way, radio)) {
+      continue;
+    }
+    connections.emplace_back(device, radio);
+  }
+  return connections;
+}
+
 std::string owner_topic(const Mac& device) { return device_topic(device, kOwner); }
 
 std::optional<Mac> parse_owner_topic(std::string_view topic) {

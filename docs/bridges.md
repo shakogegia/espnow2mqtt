@@ -22,7 +22,9 @@ The bridge passes everything that your devices send on to Home Assistant, over y
 | If the router is off | Devices can't reach Home Assistant | Nothing changes, if your MQTT broker runs on the same computer |
 | If the router changes its channel | Devices have to search for the bridge | Nothing changes, the bridge has a channel of its own |
 
-In both cases, your devices never join your Wi-Fi. They talk to the bridge over ESP-NOW.
+If your board has a network socket, it can also use [a network cable](ethernet-browser.md) instead of both.
+
+In all cases, your devices never join your Wi-Fi. They talk to the bridge over ESP-NOW.
 
 ## 2. How you install it {#install}
 
@@ -42,6 +44,7 @@ Each page has all the steps for that combination.
 |---|---|---|
 | **Over Wi-Fi** | [Wi-Fi from the browser](flash.md) | [Wi-Fi with ESPHome](install.md) |
 | **Over USB** | [USB from the browser](usb.md) | [USB with ESPHome](usb-esphome.md) |
+| **On a network cable** | [Network cable from the browser](ethernet-browser.md) | [Network cable with ESPHome](ethernet.md) |
 
 You can also have [more than one bridge](another-bridge.md), such as one on Wi-Fi and one on a cable.
 

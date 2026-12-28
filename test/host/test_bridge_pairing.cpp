@@ -481,28 +481,82 @@ TEST(one_candidate_at_a_time) {
   CHECK(describe(bridge, first.device, kNow + 5001).refused == Error::UnknownDevice);
 }
 
-TEST(bridge_stops_at_32_devices) {
-  std::vector<Device> devices(32, hall_device());
-  for (size_t i = 0; i < devices.size(); ++i) devices[i].mac[0] = static_cast<uint8_t>(i);
+TEST(a_full_bridge_takes_no_more_devices) {
+  std::vector<Device> devices(kMaxDevices, hall_device());
+  for (size_t i = 0; i < devices.size(); ++i) devices[i].mac[0] = static_cast<uint8_t>(100 + i);
   Bridge bridge = bridge_with(devices);
   permit(bridge);
   Joiner extra;
   CHECK(receive(bridge, extra.request()).refused == Error::TooManyDevices);
 }
 
+TEST(a_bridge_with_little_memory_refuses_what_would_not_fit) {
+  size_t free = 100 * 1024;
+  Device big = hall_device();
+  Description many = hall_node();
+  while (many.entities.size() < 60) {
+    many.entities.push_back(many.entities[0]);
+    many.entities.back().id = static_cast<uint8_t>(many.entities.size() + 100);
+    many.entities.back().key = "more_" + std::to_string(many.entities.size());
+  }
+  Bridge bridge = ready_bridge(big);
+  bridge.set_free_memory([&] { return free; });
+  const Bytes small = big.description;
+  big.set(many);
+  const std::string topic = std::string("espnow2mqtt/") + kMac + "/diagnostics";
+
+  // It keeps what it has, and says why it takes no more
+  free = 36 * 1024;
+  const Effects refused = describe(bridge, big);
+  CHECK(refused.refused == Error::NoMemory);
+  CHECK(refused.save.empty());
+  CHECK(payload_on(refused, topic).find("too little free memory") != std::string::npos);
+  const Bytes full = big.description;
+  big.description = small;
+  CHECK(!describe(bridge, big).refused);
+
+  // There is still enough for a small device, but not for one more after that
+  permit(bridge);
+  Joiner extra;
+  extra.device.mac[0] ^= 8;
+  CHECK(!receive(bridge, extra.request()).refused);
+  free = 20 * 1024;
+  Joiner another;
+  another.device.mac[0] ^= 4;
+  permit(bridge);
+  CHECK(receive(bridge, another.request()).refused == Error::NoMemory);
+
+  // The one that it has can always change, if that takes no more memory
+  CHECK(!describe(bridge, big).refused);
+  free = 100 * 1024;
+  big.description = full;
+  CHECK(!describe(bridge, big).refused);
+}
+
+// Or it would restart again and again
+TEST(a_bridge_starts_without_the_descriptions_that_do_not_fit) {
+  Device device = hall_device();
+  Bridge bridge(kBridge, kBridgeEpoch, kBooted);
+  bridge.set_free_memory([] { return size_t{10 * 1024}; });
+  bridge.restore({device.mac, {device.key, device.description}}, {});
+  CHECK_EQ(bridge.device_count(), 1u);
+  connect(bridge);
+  CHECK(describe(bridge, device).refused == Error::NoMemory);
+}
+
 TEST(a_device_that_moved_to_another_bridge_makes_room) {
-  std::vector<Device> devices(32, hall_device());
-  for (size_t i = 0; i < devices.size(); ++i) devices[i].mac[0] = static_cast<uint8_t>(i);
+  std::vector<Device> devices(kMaxDevices, hall_device());
+  for (size_t i = 0; i < devices.size(); ++i) devices[i].mac[0] = static_cast<uint8_t>(100 + i);
   Bridge bridge = bridge_with(devices);
   bridge.on_mqtt_message(owner_topic(devices[7].mac), owner_text({{1, 2, 3, 4, 5, 6}, 1, 1}), kNow);
-  CHECK_EQ(bridge.device_count(), 31u);
+  CHECK_EQ(bridge.device_count(), kMaxDevices - 1);
   permit(bridge);
   Joiner extra;
   REQUIRE_OK(extra.accept(receive(bridge, extra.request())));
   const Effects paired = describe(bridge, extra.device);
   CHECK(!paired.refused);
   CHECK(paired.erase == std::vector<Mac>{devices[7].mac});
-  CHECK_EQ(bridge.device_count(), 32u);
+  CHECK_EQ(bridge.device_count(), kMaxDevices);
 }
 
 TEST(a_refused_description_shows_up_as_the_pairing_result) {
@@ -519,4 +573,49 @@ TEST(a_refused_description_shows_up_as_the_pairing_result) {
            status("OFF", "",
                   {"Paired, but can't show its entities (246f28a1b2c3): a key can't start with e2m_",
                    "paired", kMac, "ReservedKey"}));
+}
+
+TEST(a_paired_device_says_why_its_new_description_is_refused) {
+  Device device = hall_device();
+  Bridge bridge = ready_bridge(device);
+  const std::string topic = std::string("espnow2mqtt/") + kMac + "/diagnostics";
+  const Bytes good = device.description;
+
+  // The kind is in front of the key and its length
+  const std::string key = hall_node().entities[0].key;
+  const auto at = std::search(device.description.begin(), device.description.end(), key.begin(), key.end());
+  *(at - 2) = 200;
+  Effects refused = describe(bridge, device);
+  CHECK(refused.refused == Error::UnknownKind);
+  CHECK(payload_on(refused, topic)
+            .find("\"problem\":\"it has a kind of entity that this version of the bridge doesn't know, "
+                  "update the bridge\"") != std::string::npos);
+  // It tries again and again, and later messages say it too
+  CHECK_EQ(payload_on(describe(bridge, device), topic), std::string("(nothing)"));
+  CHECK(payload_on(describe(bridge, device, kNow + 61 * 1000), topic).find("problem") != std::string::npos);
+
+  device.description = Bytes(4097, 1);
+  CHECK(payload_on(describe(bridge, device, kNow + 62 * 1000), topic).find("\"it is too large\"") !=
+        std::string::npos);
+
+  // An extra that the bridge has to know, after a product and its build
+  device.description = good;
+  for (uint8_t byte : {1, 0x61, 9, 0, 0, 0, 0x80, 0, 0}) device.description.push_back(byte);
+  CHECK(payload_on(describe(bridge, device, kNow + 63 * 1000), topic)
+            .find("it has something that this version") != std::string::npos);
+
+  // It got its old firmware back, and the bridge knows that one without a description
+  device.description = good;
+  const Effects back = receive(bridge, device.report(Report{}), kNow + 63 * 1000);
+  CHECK(payload_on(back, topic) != "(nothing)");
+  CHECK(payload_on(back, topic).find("problem") == std::string::npos);
+
+  // Or a corrected one
+  device.description = Bytes(4097, 1);
+  CHECK(payload_on(describe(bridge, device, kNow + 63 * 1000), topic).find("problem") != std::string::npos);
+  device.description = good;
+  const Effects shown = describe(bridge, device, kNow + 63 * 1000);
+  CHECK(!shown.refused);
+  CHECK(payload_on(shown, topic) != "(nothing)");
+  CHECK(payload_on(shown, topic).find("problem") == std::string::npos);
 }

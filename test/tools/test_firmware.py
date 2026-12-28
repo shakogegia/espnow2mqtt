@@ -38,13 +38,20 @@ class SiteTest(unittest.TestCase):
         """What a bridge remembers of a manifest: the file and its checksum."""
         manifest = json.loads((site / "bridge" / name).read_text())
         return [
-            (urljoin(f"bridge/{name}", b["ota"]["path"]), b["ota"]["md5"]) for b in manifest["builds"]
+            (urljoin(f"bridge/{name}", b["ota"]["path"]), b["ota"]["md5"])
+            for b in manifest["builds"]
         ]
 
     def test_an_update_stays_available_after_the_next_release(self):
         old, new = self.release("v1.0.0"), self.release("v1.1.0")
         before, after = self.site(old), self.site(new, old)
-        for name in ("manifest.json", "manifest-uart.json", "manifest-usb.json", "manifest-usb-uart.json"):
+        for name in (
+            "manifest.json",
+            "manifest-uart.json",
+            "manifest-usb.json",
+            "manifest-usb-uart.json",
+            "manifest-ethernet-wt32-eth01.json",
+        ):
             known, now = self.updates(before, name), self.updates(after, name)
             self.assertTrue(set(known).isdisjoint(now))
             for path, md5 in known + now:
@@ -74,12 +81,26 @@ class SiteTest(unittest.TestCase):
         self.assertEqual(s3, ["cdc", "uart"])
         self.assertEqual(serial("manifest-uart.json"), ["uart"] * 6)
         self.assertEqual(serial("manifest-usb-uart.json"), ["uart"] * 6)
+        # Another board with the same chip has other pins
+        for board, chip in firmware.ETHERNET_BOARDS.items():
+            (only,) = builds(f"manifest-ethernet-{board}.json")
+            self.assertEqual(only["chipFamily"], firmware.CHIPS[chip])
+            self.assertIn(board, only["parts"][0]["path"])
         self.assertEqual(len(builds("manifest-test-device.json")), 9)
         self.assertEqual(len(builds("manifest-sensor.json")), 9)
         # The ESP8266 can be a device, but not the bridge
         for name in ("manifest.json", "manifest-usb.json"):
             self.assertNotIn("ESP8266", [build["chipFamily"] for build in builds(name)])
         self.assertIn("ESP8266", [build["chipFamily"] for build in builds("manifest-sensor.json")])
+
+    def test_the_boards_with_a_network_socket(self):
+        """The page offers all of them, and an update is for the same board again."""
+        page = (ROOT / "docs/ethernet-browser.md").read_text()
+        for board, chip in firmware.ETHERNET_BOARDS.items():
+            config = (ROOT / f"firmware/bridge-ethernet-{board}.yaml").read_text()
+            self.assertIn(f"/firmware/bridge/manifest-ethernet-{board}.json\n", config)
+            self.assertIn(f"  chip: {chip}\n", config)
+            self.assertIn(f"'{board}'", page)
 
     def test_a_release_from_before_the_usb_bridge(self):
         old = self.release("v0.1.0")

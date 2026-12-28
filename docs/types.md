@@ -27,17 +27,60 @@ This is what a device can be, how it appears in Home Assistant, and the name of 
 | Setting, text to show, action | Number, select, text, button | `numbers`, `selects`, `texts`, `buttons` |
 | Alarm clock, timer | Date, time, or both | [`datetimes`](#dates-and-times) |
 | Infrared remote for a television, an air conditioner or a fan | Infrared, which Home Assistant's integrations for these brands use | [`infrared`](#infrared) |
+| Radio remote for sockets, blinds or a cooker hood on 433 MHz | Radio frequency, which Home Assistant's integrations for these brands use | [`radio_frequencies`](#radio) |
 | Alarm system | Alarm panel with a keypad for the code | [`alarm_control_panels`](#alarm-panels) |
 | Display or speaker for messages | Notify, which the action `notify.send_message` writes to | [`messages`](#messages) |
+| Something to run with several values, such as a text and for how long to show it | Nothing, an automation [gives it the values](#actions) | [`actions`](#actions) |
 | Tag for keys, a bag or a car | Device tracker, home or away | [`presence`](#presence) |
 | Any text that the device reports | Sensor | `text_sensors` |
-| Display with a temperature or a door from Home Assistant | Nothing, it [only reads](device-actions.md) | `watch` |
+| Display with a temperature or a door from Home Assistant | Nothing, it [only reads](device-actions.md#read-a-state) | `platform: espnow2mqtt_device` of a sensor, or `watch` |
 
 Not every light, blind or thermostat can do everything in the table. Home Assistant shows only what the device says it can do.
 
-Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, water heaters, dates, times, infrared, alarm panels, messages, presence, robots and cameras need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
+Lights, covers, valves, locks, fans, thermostats, texts, tag readers, sirens, humidifiers, water heaters, dates, times, infrared, radios, alarm panels, messages, presence, robots, cameras and actions need a bridge with the same version as the device, or a newer one. An older bridge pairs such a device but can't show its entities, and **Last pairing result** says so. Update the bridge first.
 
-A light, a blind, a lock, a siren, a robot, an alarm panel or an infrared remote should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
+A light, a blind, a lock, a siren, a robot, an alarm panel, an infrared remote or a radio should listen all the time, so give it mains power. On a battery, it would do what you ask only when it next wakes.
+
+## How Home Assistant shows them {#hints}
+
+These settings of ESPHome's entities work, too:
+
+| Setting | In Home Assistant |
+|---|---|
+| `disabled_by_default: true` of any entity | The entity is off until you enable it |
+| `mode: password` of a `text` | Dots instead of the text |
+| `mode: box` or `mode: slider` of a `number` | A field to type in, or a slider |
+| `assumed_state: true` of a `switch` | One button for on and one for off, because the device can't know if the switch is on |
+
+- They need a bridge with version 0.34.0 or newer. One with 0.32.0 or 0.33.0 shows the entity without them, and **an older one refuses the whole device**. So update the bridge first.
+- `disabled_by_default` counts only when Home Assistant sees the entity for the first time.
+- `mode: password` hides the text only on the screen. Everyone who can read your MQTT broker can still read it, and so can Home Assistant's automations and its history.
+
+In Arduino, add `.hints` to the entity, such as `.hints = kHintPassword`. The others are `kHintDisabled`, `kHintBox`, `kHintSlider` and `kHintAssumed`.
+
+## Let a light flash {#flash}
+
+An automation can let a light flash, such as when somebody is at the door. The light then goes back to what it did before:
+
+```yaml
+action: light.turn_on
+target:
+  entity_id: light.hall
+data:
+  flash: short
+  rgb_color: [255, 0, 0]
+```
+
+`short` takes 2 seconds, and `long` takes 10. For this, add a line to the device:
+
+```yaml
+espnow2mqtt_device:
+  flash_lights: true
+```
+
+**Update the bridge first**, because one before 0.32.0 refuses the whole device then. It needs 0.35.0 for the flash. Without the line, the light turns on and stays on.
+
+In Arduino, add `.hints = kHintFlash` to the light. Your code gets the seconds as `Attr::Flash`, and has to go back by itself.
 
 ## Alarm panels
 
@@ -160,9 +203,90 @@ espnow2mqtt_device:
 - You need no codes. Add the integration for your brand in Home Assistant, such as **LG Infrared**, and choose this device in it. Home Assistant [lists them all](https://www.home-assistant.io/integrations/infrared/).
 - Signals go out one after the other, in the order in which Home Assistant sent them. One that can't go out within a minute is dropped.
 - The device itself can still use both, such as with `on_nec`.
+- ESPHome's own `infrared` entity, with the platform `ir_rf_proxy`, works too. Without lists it goes to Home Assistant like everything that has a name. With lists, name its transmitter or receiver here. One with a `frequency` is a radio. ESPHome now has [`radio_frequency`](#radio) for that.
 - `icon` and `key` work as for other entities.
 
 In Arduino, add an entity of the kind `EntityKind::InfraredEmitter`. Its handler gets what to send with `signal_of(value)`: a frequency, and times in microseconds that are negative while the light is off. For an `EntityKind::InfraredReceiver`, call `device.hear(receiver, signal)`.
+
+## Radio
+
+A transmitter or a receiver for 433 MHz works in the same way, for remotes that send with radio waves. In ESPHome, it is a [`radio_frequency`](https://esphome.io/components/radio_frequency/) entity:
+
+```yaml
+espnow2mqtt_device:
+  radio_frequencies: [radio]
+
+radio_frequency:
+  - platform: ir_rf_proxy
+    id: radio
+    name: Radio
+    frequency: 433.92MHz
+    remote_transmitter_id: radio_module
+
+remote_transmitter:
+  - id: radio_module
+    pin: GPIO4
+    carrier_duty_percent: 100%
+```
+
+- Home Assistant gets it from the [ESP-NOW integration](integration.md), because MQTT has no radios. It is still on the page of its device. Update the integration together with the bridge.
+- You need no codes. Add the integration for your brand in Home Assistant, such as **KlikAanKlikUit**, and choose this device in it. Home Assistant [lists them all](https://www.home-assistant.io/integrations/radio_frequency/).
+- For a receiver, use `remote_receiver_id` with a `remote_receiver`. Home Assistant 2026.10 only has transmitters, so a receiver needs a newer one.
+- A receiver hears noise all the time, so the device sends only signals with at least 16 times. A button that somebody holds gives one signal, not one for each repeat.
+- Without `frequency`, Home Assistant may send on any frequency. That fits a module that can change it, such as a CC1101.
+- It works only with remotes that turn the radio wave on and off, which are most of the cheap ones. ESPHome calls it OOK or ASK.
+- ESPHome says that `radio_frequency` is experimental, so a new version of ESPHome can change it.
+
+The [example](../examples/esphome/radio.yaml) has two simple modules, one to send and one to receive.
+
+A CC1101 does both, and gets the frequency from Home Assistant. It has to know when to send and when to receive:
+
+```yaml
+espnow2mqtt_device:
+  radio_frequencies: [radio, radio_receiver]
+
+spi:
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+
+cc1101:
+  id: radio_chip
+  cs_pin: GPIO5
+  frequency: 433.92MHz
+
+remote_transmitter:
+  - id: radio_sender
+    pin: GPIO32  # GDO0 of the CC1101
+    carrier_duty_percent: 100%
+    on_transmit:
+      - cc1101.begin_tx: radio_chip
+    on_complete:
+      - cc1101.set_frequency: 433.92MHz  # to receive again
+      - cc1101.begin_rx: radio_chip
+
+remote_receiver:
+  - id: radio_ear
+    pin: GPIO33  # GDO2 of the CC1101
+    filter: 50us
+    idle: 4ms
+
+radio_frequency:
+  - platform: ir_rf_proxy
+    id: radio
+    name: Radio
+    remote_transmitter_id: radio_sender
+    on_control:
+      - cc1101.set_frequency:
+          id: radio_chip
+          value: !lambda return x.get_frequency().value_or(433920000);
+  - platform: ir_rf_proxy
+    id: radio_receiver
+    name: Radio receiver
+    remote_receiver_id: radio_ear
+```
+
+In Arduino, add an entity of the kind `EntityKind::RadioTransmitter`. Its handler gets what to send with `radio_signal_of(value)`: a frequency in Hz, how many times to send it, and times in microseconds that are negative while the radio is silent. For an `EntityKind::RadioReceiver`, call `device.hear_radio(receiver, signal)`. The `range` of both says which frequencies they can use, in kHz. Leave it out if they can use any.
 
 ## Messages
 
@@ -194,6 +318,51 @@ A `texts` entity is better for a text that stays, because Home Assistant shows w
 
 In Arduino, add an entity of the kind `EntityKind::Notify`. Its handler gets the text.
 
+## Actions with values {#actions}
+
+A device can run something with several values that belong together, such as a text and for how long to show it. It works like an action under `api:` on Wi-Fi, so those lines only move here:
+
+```yaml
+espnow2mqtt_device:
+  actions:
+    - action: show
+      variables:
+        line: string
+        seconds: int
+      then:
+        - lambda: id(screen).show(line, seconds);
+```
+
+With the [integration](integration.md), Home Assistant gets an action for it, named after the device. The editor of an automation shows a field for each value:
+
+```yaml
+action: espnow2mqtt.hall_display_show
+data:
+  line: The washing machine is done
+  seconds: 30
+```
+
+Without the integration, an automation gives it the values over MQTT. The topic has the address of the device, which its page in Home Assistant shows, and the name of the action:
+
+```yaml
+action: mqtt.publish
+data:
+  topic: espnow2mqtt/246f28a1b2c3/set/show
+  payload: '{"line": "The washing machine is done", "seconds": 30}'
+```
+
+- A variable is a `bool`, an `int`, a `float` or a `string`. A list can't come through the bridge.
+- The action runs only when every variable has a value of its type, and nothing else is in the payload. The bridge refuses anything else and writes that to its log. The action of the integration says what is wrong right away.
+- If you rename the device in Home Assistant, the action of the integration gets the new name, so change the automations that use it.
+- Each one runs, in the order in which they came. A battery device gets them when it next wakes, unless they waited for longer than an hour or its expiry time.
+- All values together can have 1980 bytes. A letter outside of English can take 2 to 4 of them.
+- The name has small letters, digits and `_`, and no entity can have it as its key. Home Assistant shows no entity for an action, and it counts as one of the 64 that a device can have.
+- The bridge needs version 0.35.0 or newer.
+
+For a single value, a `numbers`, `texts` or `buttons` entity is easier, because Home Assistant shows it.
+
+In Arduino, add an entity of the kind `EntityKind::Action`, with its values in `options`, such as `line:string`. Its handler gets the JSON, and `parse_action_values()` reads it.
+
 ## Presence
 
 The bridge can say if a device is near it. Put the device on your keys or in your car, and Home Assistant shows it as home or away:
@@ -224,7 +393,7 @@ espnow2mqtt_device:
     - id: robot
       name: Robot
       start_action: [button.press: clean]
-      pause_action: [button.press: pause]
+      pause_action: [button.press: wait]
       dock_action: [button.press: home]
   lawn_mowers:
     - id: mower

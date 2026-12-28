@@ -186,6 +186,8 @@ esp_err_t esp_wifi_get_mac(wifi_interface_t, uint8_t *mac) {
 }
 
 esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t *router) {
+  if (chip.usb || chip.ethernet)
+    return ESP_FAIL;
   *router = {{}, chip.router_channel, WIFI_SECOND_CHAN_NONE, -55};
   return ESP_OK;
 }
@@ -197,6 +199,18 @@ esp_err_t esp_wifi_get_max_tx_power(int8_t *power) {
 
 esp_err_t esp_wifi_set_max_tx_power(int8_t power) {
   chip.max_tx_power = power;
+  return ESP_OK;
+}
+
+esp_err_t esp_wifi_get_protocol(wifi_interface_t, uint8_t *modes) {
+  if (!chip.radio_on)
+    return ESP_FAIL;
+  *modes = chip.modes;
+  return ESP_OK;
+}
+
+esp_err_t esp_wifi_set_protocol(wifi_interface_t, uint8_t modes) {
+  chip.modes = modes;
   return ESP_OK;
 }
 

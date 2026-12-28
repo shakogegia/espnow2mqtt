@@ -19,9 +19,10 @@ struct Boot {
   number::Number level;
   event::Event button;
   deep_sleep::DeepSleepComponent sleep;
+  logger::Logger log;
   Espnow2MqttDevice device;
 
-  explicit Boot(e2m::WakeReason reason = e2m::WakeReason::Reset) {
+  explicit Boot(e2m::WakeReason reason = e2m::WakeReason::Reset, bool live_log = false) {
     world->started_at = world->now;
     world->reason = reason;
     world->radio = false;
@@ -29,7 +30,10 @@ struct Boot {
     logged.clear();
     App.restarts = false;
     this->button.types = {"press", "hold"};
+    logger::global_logger = &this->log;
+    this->device.listen_to_log(true, live_log);
   }
+  ~Boot() { logger::global_logger = nullptr; }
 
   void add_all() {
     this->device.add("temperature", &this->temperature);
@@ -99,6 +103,17 @@ void esphome::log(const char *format, ...) {
   vsnprintf(line, sizeof line, format, args);
   va_end(args);
   logged.emplace_back(line);
+}
+
+void esphome::warn(const char *tag, const char *format, ...) {
+  char line[256];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(line, sizeof line, format, args);
+  va_end(args);
+  logged.emplace_back(line);
+  if (logger::global_logger != nullptr)
+    logger::global_logger->write(ESPHOME_LOG_LEVEL_WARN, tag, line);
 }
 
 TEST(states_from_before_and_after_the_start_arrive) {
@@ -369,6 +384,20 @@ TEST(a_switch_decides_if_the_device_sleeps) {
   CHECK_EQ(world->state("relay"), std::string("OFF"));
 }
 
+TEST(a_device_can_send_in_long_range_mode) {
+  Test test;
+  pair(false);
+  for (const bool long_range : {false, true}) {
+    Boot boot;
+    boot.add_all();
+    boot.device.set_long_range(long_range);
+    boot.device.setup();
+    boot.run(2000);
+    CHECK_EQ(world->long_range, long_range);
+    CHECK_EQ(world->sent_long_range, long_range);
+  }
+}
+
 TEST(a_switch_decides_if_the_device_is_a_relay) {
   Test test;
   const auto start = [](Boot &boot, bool relays, bool sleeps) {
@@ -464,6 +493,93 @@ TEST(a_broken_sensor_does_not_hold_back_the_others) {
   CHECK(world->states("temperature").empty());
 }
 
+TEST(home_assistant_gets_the_warnings_and_errors_of_the_log) {
+  Test test;
+  pair(false);
+  Boot boot;
+  // A sensor that fails in its setup(), which runs before the one of the device
+  boot.log.write(ESPHOME_LOG_LEVEL_ERROR, "component", "sht4x was marked as failed");
+  boot.add_all();
+  boot.device.setup();
+  boot.run(5000);
+  // ESPHome says this after every slow step, and nobody needs it without a cable
+  boot.log.write(ESPHOME_LOG_LEVEL_WARN, "component", "sht4x took a long time for an operation (63 ms), max is 30 ms");
+  boot.log.write(ESPHOME_LOG_LEVEL_WARN, "sht4x", "No answer");
+  boot.log.write(ESPHOME_LOG_LEVEL_WARN, "component", "sht4x cleared Warning flag");
+  boot.log.write(3, "sht4x", "For the cable only");
+  // What ESPHome hides from a terminal, also in a line that was cut off
+  boot.log.write(ESPHOME_LOG_LEVEL_WARN, "wifi", "No network '\033[8mhall\033[28m' (\033[8mkey\033[28m) here");
+  boot.log.write(ESPHOME_LOG_LEVEL_WARN, "wifi", "Too long: \033[8mhal");
+  boot.run(70000);
+  CHECK(world->on(PREFIX + "log") == (Strings{R"({"level":"error","text":"component: sht4x was marked as failed"})",
+                                             R"({"level":"warning","text":"sht4x: No answer"})",
+                                             R"({"level":"warning","text":"wifi: No network '(hidden)' ((hidden)) here"})",
+                                             R"x({"level":"warning","text":"wifi: Too long: (hidden)"})x"}));
+
+  // What the device says about a bridge that doesn't answer is no reason for another packet
+  world->in_range = false;
+  const size_t before = logged.size();
+  boot.temperature.publish_state(21);
+  boot.run(3 * 60000);
+  CHECK(logged.size() > before);
+  world->in_range = true;
+  boot.run(3 * 60000);
+  CHECK_EQ(world->on(PREFIX + "log").size(), size_t{4});
+}
+
+TEST(the_whole_log_arrives_while_its_switch_is_on) {
+  Test test;
+  world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+  Boot boot(e2m::WakeReason::Reset, true);
+  boot.add_all();
+  boot.device.setup();
+  boot.temperature.publish_state(20);
+  boot.run(5000);
+  CHECK(world->states("live_log") == Strings{"OFF"});
+  boot.log.write(ESPHOME_LOG_LEVEL_DEBUG, "sensor", "'Temperature': Sending state 20.0");
+  boot.run(61000);
+  CHECK(world->on(PREFIX + "log").empty());
+
+  world->mqtt(PREFIX + "set/live_log", "ON");
+  boot.run(3000);
+  boot.log.write(3, "app", "Running");
+  boot.log.write(4, "sht4x", "Address: 0x44");
+  boot.log.write(ESPHOME_LOG_LEVEL_DEBUG, "sensor", "'Temperature': Sending state 20.0");
+  boot.log.write(6, "i2c", "Too much for anybody");
+  boot.log.write(ESPHOME_LOG_LEVEL_WARN, "component", "sht4x took a long time for an operation (63 ms), max is 30 ms");
+  boot.run(2000);
+  CHECK(world->on(PREFIX + "log") ==
+        (Strings{R"({"level":"info","text":"app: Running"})", R"({"level":"info","text":"sht4x: Address: 0x44"})",
+                 R"({"level":"debug","text":"sensor: 'Temperature': Sending state 20.0"})",
+                 R"({"level":"warning","text":"component: sht4x took a long time for an operation (63 ms), max is 30 ms"})"}));
+
+  world->mqtt(PREFIX + "set/live_log", "OFF");
+  boot.run(3000);
+  boot.log.write(3, "app", "Running");
+  boot.run(61000);
+  CHECK_EQ(world->on(PREFIX + "log").size(), size_t{4});
+}
+
+TEST(a_sleeping_device_says_a_warning_before_it_sleeps) {
+  Test test;
+  pair(true);
+  for (int wake = 0; wake < 3; ++wake) {
+    Boot boot(e2m::WakeReason::Timer);
+    boot.log.write(ESPHOME_LOG_LEVEL_WARN, "sht4x", "No answer");
+    boot.add_all();
+    boot.sleep_when_delivered();
+    boot.device.setup();
+    boot.temperature.publish_state(20 + wake);
+    boot.contact.publish_state(false);
+    boot.run(60000);
+    CHECK(boot.sleep.sleeps);
+    CHECK(boot.shut_down());
+    // Once, and not after every wake
+    CHECK(world->on(PREFIX + "log") == Strings{R"({"level":"warning","text":"sht4x: No answer"})"});
+    world->now += 60000;
+  }
+}
+
 TEST(a_device_without_an_answer_sleeps_anyway) {
   Test test;
   pair(true);
@@ -524,6 +640,24 @@ TEST(pairing_keeps_a_device_awake) {
   CHECK(world->states("temperature") == Strings{"18"});
 }
 
+TEST(the_area_of_the_config_reaches_home_assistant) {
+  const auto device_of = [](const char *area) -> std::string {
+    Test test;
+    world->mqtt("espnow2mqtt/bridge/set/permit_join", "ON");
+    Boot boot;
+    boot.add_all();
+    if (area)
+      boot.device.set_area(area);
+    boot.device.setup();
+    boot.run(3000);
+    const Strings configs = world->on("homeassistant/device/espnow2mqtt_246f28a1b2c3/config");
+    CHECK(!configs.empty());
+    return configs.empty() ? "" : configs.back().substr(0, configs.back().find("\"origin\""));
+  };
+  CHECK(device_of("Kitchen").find(R"("suggested_area":"Kitchen")") != std::string::npos);
+  CHECK(device_of(nullptr).find("suggested_area") == std::string::npos);
+}
+
 TEST(an_action_from_before_the_start_still_runs) {
   Test test;
   pair(false);
@@ -540,6 +674,37 @@ TEST(an_action_from_before_the_start_still_runs) {
   REQUIRE(calls.size() == 1);
   CHECK(calls[0].find("light.toggle") != std::string::npos);
   CHECK(calls[0].find("light.desk") != std::string::npos);
+}
+
+TEST(an_action_takes_its_data_and_its_templates_along) {
+  Test test;
+  pair(false);
+  Boot boot;
+  boot.add_all();
+  boot.device.setup();
+  boot.run(2000);
+  espnow2mqtt_device::CallAction<> action;
+  action.set_parent(&boot.device);
+  action.set_action("notify.phone");
+  action.add_json("title", "\"Air\"");
+  action.add_data("level", [] { return 3; });
+  action.add_template("message", "It is {{ humidity }} % in the {{ room }}");
+  action.add_template("lambda", [] { return std::string("{{ room }}"); });
+  action.add_variable("humidity", [] { return 45.5f; });
+  action.add_variable("room", [] { return "hall"; });
+  action.play();
+  boot.run(2000);
+  const Strings calls = world->on(PREFIX + "call");
+  REQUIRE(calls.size() == 1);
+  // The data is a text inside the message, so its quotes have a backslash
+  std::string data;
+  for (const char c : calls[0]) {
+    if (c != '\\')
+      data += c;
+  }
+  const std::string templates = R"("data_template":[{"message":"It is {{ humidity }} % in the {{ room }}",)"
+                                R"("lambda":"{{ room }}"},{"humidity":45.5,"room":"hall"}])";
+  CHECK(data.find(R"({"title":"Air","level":3,)" + templates + "}") != std::string::npos);
 }
 
 TEST(a_siren_sounds_as_long_as_it_should) {

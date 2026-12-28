@@ -42,6 +42,7 @@ Effects Bridge::on_mqtt_connected(uint64_t now) {
   Effects out;
   link_ = Link::Asking;
   heard_links_.reset();
+  heard_choices_ = false;
   out.unsubscribe = std::exchange(asked_states_, {});
   asked_first_ = now;
   listens_since_ = now;
@@ -110,7 +111,10 @@ void Bridge::give_up_name(Effects& out) {
   code_.clear();
   out.unsubscribe.push_back(own_.topic(kPermitJoinPart));
   out.unsubscribe.push_back(own_.topic(kPairingCodePart));
+  out.unsubscribe.push_back(own_.topic(kTryLinkPart));
+  out.unsubscribe.push_back(own_.topic(kMovePart));
   if (led_) out.unsubscribe.push_back(own_.topic(kLedPart));
+  if (long_range_) out.unsubscribe.push_back(own_.topic(kLongRangePart));
 }
 
 void Bridge::start_work(uint64_t now, Effects& out) {
@@ -121,10 +125,14 @@ void Bridge::start_work(uint64_t now, Effects& out) {
     works_since_ = now;
     out.subscribe.push_back(own_.topic(kPermitJoinPart));
     out.subscribe.push_back(own_.topic(kPairingCodePart));
+    out.subscribe.push_back(own_.topic(kTryLinkPart));
+    out.subscribe.push_back(own_.topic(kMovePart));
     if (led_) out.subscribe.push_back(own_.topic(kLedPart));
+    if (long_range_) out.subscribe.push_back(own_.topic(kLongRangePart));
   }
   out.subscribe.push_back(own_.topic(kTimePart));
   out.subscribe.push_back(own_.topic(kLinksPart));
+  out.subscribe.push_back(own_.topic(kConnectionsPart));
   append(out.subscribe, states_.topics());
   append(out.subscribe, firmware_topics());
   retain(bridge_discovery(own_, led_.has_value(), has_temperature_), out);
@@ -134,6 +142,8 @@ void Bridge::settle(Effects& out) {
   link_ = Link::Settled;
   start_backup(out);
   settle_links(out);
+  // The broker has none, so the last one was removed while the bridge was away
+  if (!heard_choices_) choices_.clear();
   publish_status(out);
 }
 
@@ -206,13 +216,14 @@ void Bridge::on_owner(const Mac& mac, std::string_view text, Effects& out) {
     leave_device(mac, device, out);
     return;
   }
-  // The other bridge and this one share a backup. The epoch jumps when a bridge
-  // restores one, so the higher one is the replacement.
+  // The other bridge got the key from a backup or from this one. The epoch jumps for both, so
+  // the higher one is the bridge that has the device now.
   if (owner->epoch < epoch_ || (owner->epoch == epoch_ && owner->bridge > own_.mac)) {
     own_device(mac, device, out);
     return;
   }
   // Two bridges must never use one key, so this copy goes.
+  device_left(mac, device, owner->epoch, out);
   leave_device(mac, device, out);
   drop_copy(mac, out);
 }

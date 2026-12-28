@@ -4,6 +4,7 @@
 #ifndef ESP8266
 
 #include <algorithm>
+#include <bitset>
 #include <charconv>
 #include <iterator>
 #include <utility>
@@ -28,6 +29,15 @@ constexpr uint64_t kCommandLifetimeMs = 60 * 60 * 1000;  // for a device without
 // For what opens a door, and for a device that listens: it gets a command at once or
 // something is wrong.
 constexpr uint64_t kPromptCommandLifetimeMs = 60 * 1000;
+// What the network, the broker's connection and the queue of the messages may need at once
+constexpr size_t kSpareMemory = 28 * 1024;
+// How much more than its description a device needs for a moment, measured in a simulation
+constexpr size_t kAnnouncingTakes = 8;
+constexpr uint32_t kPlaceLapsesMs = 20 * 1000;  // so that it ends when nobody looks any more
+// Without an answer after this long, the question counts as lost. Older firmware says at most one
+// Hello in a second, so its answer can take that long.
+constexpr uint32_t kPlaceAnswerMs = 1500;
+constexpr uint8_t kPlaceAsks = 10;              // the last ones count
 constexpr uint32_t kNudgeGapsMs[] = {1000, 2000};  // after the first and the second nudge
 
 // A packet that can make something happen must be sealed for an epoch that is at most
@@ -166,8 +176,8 @@ void Bridge::restore(const DeviceRecord& record, const Bytes& settings) {
   device.key_mark = key_mark(device.key);
   const Bytes& encoded = record.saved.description;
   Result<Description> description = decode_description(encoded);
-  if (description && check_storable(encoded, *description)) {
-    device.stored = Stored{encoded, description_hash(encoded)};
+  if (description && check_storable(encoded, *description) && has_room_for(encoded.size())) {
+    device.stored = Stored{encoded, description_hash(encoded), description->product};
     follow_silence(device, *description, booted_);
     for (ReportItem& item : decode_settings(settings, device.stored->hash)) {
       const Entity* entity = find_entity(*description, item.entity_id);
@@ -219,7 +229,7 @@ void Bridge::publish_backup(Effects& out) {
     publish({own_.topic(kOldBackupPart), std::move(unreadable_backup_)}, true, out);
     unreadable_backup_.clear();
   }
-  Backup backup{own_.mac, reserved_epoch_, {}};
+  Backup backup{own_.mac, std::max(reserved_epoch_, given_epoch_), {}};
   for (const auto& [mac, device] : devices_) backup.devices.push_back({mac, device.key});
   Result<std::string> sealed = seal_backup(*backup_key_, backup);
   backup_error_.reset();
@@ -254,6 +264,12 @@ void Bridge::read_backup(std::string_view text, Effects& out) {
 Effects Bridge::receive(ByteView frame, const RadioInfo& radio, uint64_t now) {
   Effects out;
   if (Result<void> used = handle(frame, radio, now, out); !used) out.refused = used.error();
+  if (const Result<Header> header = peek_header(frame); header) {
+    // In the mode of this very frame, because the device may just look which one works
+    for (Frame& answer : out.send) {
+      if (answer.to == radio.source) set_long_range(answer, header->long_range);
+    }
+  }
   if (!connected()) {
     // The next connect makes up for it
     out.publish.clear();
@@ -296,6 +312,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   if (from_candidate) packet = open(candidate_->key, frame);
   if (!packet) {
     const Error reason = packet.error();
+    if (hear_moved(mac, frame, now, out)) return Error::UnknownDevice;
     auto forgotten = forgotten_.find(mac);
     if (forgotten == forgotten_.end()) return reason;
     packet = open(forgotten->second, frame);
@@ -307,6 +324,8 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
                              encode(ack), radio.source, out);
     return sent ? Error::UnknownDevice : sent;
   }
+  // What this bridge used now, the next one would get once more
+  if (!from_candidate && is_silent_for(device->key)) return Error::Busy;
   const Header& header = packet->header;
   Incoming incoming(*packet, device);
   if (offline && !works_offline(*device, incoming)) {
@@ -315,7 +334,8 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     return put_off(device->key, header, radio, out);
   }
 
-  if (header.peer_epoch < oldest_epoch_ || header.peer_epoch > epoch_) {
+  const uint32_t oldest = std::max(oldest_epoch_, device && !from_candidate ? device->first_epoch : 0);
+  if (header.peer_epoch < oldest || header.peer_epoch > epoch_) {
     return ask_again(from_candidate ? candidate_->key : device->key, header, radio, now, out);
   }
   if (from_candidate) {
@@ -328,13 +348,22 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   // An old packet, which anyone can send again, says nothing about the device as it is now:
   // not that its radio is in range, and not how many of its packets get lost.
   if (last && header.seq < *last) return Error::Replayed;
-  if (last && header.seq.epoch > last->epoch) device->commands.device_restarted();
-  device->commands.drop_expired(now);
+  if (last && header.seq.epoch > last->epoch) {
+    device->commands.device_restarted();
+    device->is_relay = false;  // a switch can turn that off, and the device restarts then
+  }
+  drop_expired(*device, now);
   if (radio.source == mac) device->heard_at = now;
+  if (const auto sender = devices_.find(radio.source); sender != devices_.end()) {
+    sender->second.long_range = header.long_range;
+    if (sender->first != mac) sender->second.is_relay = true;
+  }
   if (!offline) device->loss.add(header.seq, header.tries, radio.source != mac);
   // A device resends its last packet when the answer was lost.
   if (last == header.seq) {
     if (device->refused) return *device->refused;
+    note_chosen_way(*device, header, radio, now, out);
+    if (!should_answer(*device, header, radio, now)) return {};
     const std::optional<Mac> path = path_of_copy(*device, header, radio, now);
     return path ? answer(*device, *packet, *path, now, out) : Result<void>();
   }
@@ -353,6 +382,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     device->refused = used.error();
     return used;
   }
+  if (!should_answer(*device, header, radio, now)) return {};
   return answer(*device, *packet, path_of(*device, *packet, radio, now), now, out);
 }
 
@@ -433,18 +463,31 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   // If it was announced before, the answer to this packet goes first
   if (device.to_announce && !announced) announce(mac, device, now, out);
   // A packet with another description can be an old one
-  if (device.presence && header.type != PacketType::Describe &&
-      header.desc_hash == device.stored->hash) {
-    tell_presence(mac, device, true, out);
-  }
-  if (!device.diagnostics_at || now - *device.diagnostics_at >= kDiagnosticsMs) {
+  const bool is_as_stored =
+      header.type != PacketType::Describe && header.desc_hash == device.stored->hash;
+  if (device.presence && is_as_stored) tell_presence(mac, device, true, out);
+  // It got its old firmware back
+  const bool shows_again = is_as_stored && device.cant_show;
+  if (shows_again) device.cant_show.reset();
+  const bool has_start = device.start_to_tell != StartReason::None;
+  if (has_start || shows_again || !device.diagnostics_at ||
+      now - *device.diagnostics_at >= kDiagnosticsMs) {
     publish_diagnostics(header, device, now, out);
   }
+  const std::optional<Mac> chosen = chosen_radio(mac, device, now);
+  if (!chosen || *chosen == radio.source) hear_in_place(header, device, now, out);
 }
 
 void Bridge::publish_diagnostics(const Header& header, Device& device, uint64_t now,
                                  Effects& out) {
   device.diagnostics_at = now;
+  // The device says it once, so only this message has it
+  const StartReason start = std::exchange(device.start_to_tell, StartReason::None);
+  publish(diagnostics(header, device, now, start), false, out);
+}
+
+Message Bridge::diagnostics(const Header& header, const Device& device, uint64_t now,
+                            StartReason start) const {
   std::optional<unsigned> loss;
   if (device.loss.has_enough()) loss = device.loss.percent();
   Route way = route(header, device.contact->source);
@@ -452,13 +495,89 @@ void Bridge::publish_diagnostics(const Header& header, Device& device, uint64_t 
       two && way.relays == 2 && way.relay == two->last && now - two->at <= kFirstRelayLapsesMs) {
     way.first_relay = two->first;
   }
+  way.is_relay = device.is_relay;
+  way.long_range = !way.relay && device.long_range;
+  way.choice_failed = choice_failed(header.origin, now);
   // The last of two relays can hear the device too, but the packet didn't come that way
   const std::optional<Mac>& hears_it = way.relays == 2 ? way.first_relay : way.relay;
   for (const RelaySignal& signal : device.relay_signals) {
     if (hears_it == signal.relay) way.relay_rssi = signal.rssi;
   }
-  publish(diagnostics_message(header.origin, device.contact->rssi, loss, way, device.listening,
-                              device.wakes ? device.wakes->usual : Wake{}),
+  return diagnostics_message(header.origin, device.contact->rssi, loss, way, device.listening,
+                             device.wakes ? device.wakes->usual : Wake{}, start, device.cant_show);
+}
+
+// A place for a device
+
+// Home Assistant says it again and again while somebody looks at the signal. The answer tells it
+// that this bridge can do it, long before a device that sleeps says something.
+Result<void> Bridge::find_place(const Mac& mac, Device& device, std::string_view order,
+                                uint64_t now, Effects& out) {
+  const std::string_view speed = next_word(order);
+  if (speed != "ON" && speed != "SLOW") return Error::BadValue;
+  PlaceWay way;
+  if (!order.empty()) {
+    way.is_chosen = true;
+    if (order == "direct") {
+      way.radio = mac;
+    } else if (order != "auto") {
+      way.radio = parse_mac(order);
+      if (!way.radio || *way.radio == mac || devices_.count(*way.radio) == 0) {
+        return Error::BadValue;
+      }
+    }
+  }
+  // The answers to the questions before say nothing about another way
+  if (!device.place || !(device.place->way == way)) device.place = Place{};
+  device.place->way = way;
+  device.place->until = now + kPlaceLapsesMs;
+  device.place->per_second = speed == "SLOW" ? 1 : 2;
+  tell_place(mac, *device.place, std::nullopt, out);
+  return {};
+}
+
+// The device sent something, and it came the way that counts
+void Bridge::hear_in_place(const Header& header, Device& device, uint64_t now, Effects& out) {
+  if (!device.place) return;
+  if (header.type == PacketType::Hello && device.place->asked > 0) device.place->answers |= 1;
+  tell_place(header.origin, *device.place, diagnostics(header, device, now), out);
+}
+
+// One that sleeps says something only when it wakes, such as after a press of its button.
+void Bridge::ask_from_place(const Mac& mac, Device& device, uint64_t now, Effects& out) {
+  Place& place = *device.place;
+  if (now >= place.until) {
+    device.place.reset();
+    return;
+  }
+  if (!device.listening) return;
+  // So a device gets the next question only when it can answer it, however old its firmware is
+  const bool answered = place.answers & 1;
+  const uint32_t gap = answered ? 1000 / place.per_second : kPlaceAnswerMs;
+  if (place.asked_at && now - *place.asked_at < gap) return;
+  place.asked_at = now;
+  if (!nudge(device, now, out)) return;
+  const Mac last = device.contact->source;
+  if (place.asked > 0 && !answered) {
+    // The way of its last packet may be one that doesn't work any more
+    const Mac way = place.way.radio.value_or(mac);
+    if (last != mac) nudge(device, mac, now, out);
+    if (way != last && way != mac) nudge(device, way, now, out);
+  }
+  place.answers = static_cast<uint16_t>(place.answers << 1 & ((1 << kPlaceAsks) - 1));
+  place.asked = std::min<uint8_t>(place.asked + 1, kPlaceAsks);
+  // A relay says in its Hello how well it hears the device, and the last of two which one is first
+  const Mac first = device.two_relays ? device.two_relays->first : last;
+  for (const auto& [radio, relay] : devices_) {
+    if (&relay != &device && (radio == last || radio == first)) nudge(relay, now, out);
+  }
+}
+
+void Bridge::tell_place(const Mac& mac, const Place& place, const std::optional<Message>& heard,
+                        Effects& out) {
+  const size_t answers = std::bitset<kPlaceAsks>(place.answers).count();
+  publish(place_message(mac, heard, place.asked, answers, place.per_second,
+                        place.way.is_chosen, place.way.radio),
           false, out);
 }
 
@@ -522,11 +641,14 @@ Result<void> Bridge::use(Device& device, Incoming& incoming, uint64_t now, Effec
       device.listened_at = now;
       device.watched = std::move(hello->paths);
       device.passes_long_frames = hello->passes_long_frames;
+      if (hello->passes_long_frames) device.is_relay = true;
       if (hello->listening) device.wakes.reset();
-      if (hello->wakes) {
-        use_wakes(device, *hello->wakes, now);
-        publish_diagnostics(header, device, now, out);  // the next packet can be hours away
-      }
+      if (hello->wakes) use_wakes(device, *hello->wakes, now);
+      if (hello->start != StartReason::None) device.start_to_tell = hello->start;
+      // The next packet can be hours away. Without MQTT, the start waits for a packet with it.
+      const bool has_start = device.start_to_tell != StartReason::None;
+      if ((hello->wakes || has_start) && connected()) publish_diagnostics(header, device, now, out);
+      for (const LogLine& line : hello->lines) publish(log_message(header.origin, line), false, out);
       tell_watched(header, device, out);
       if (hello->confirm) device.commands.confirm(*hello->confirm);
       for (const HeardDevice& signal : hello->signals) {
@@ -539,7 +661,9 @@ Result<void> Bridge::use(Device& device, Incoming& incoming, uint64_t now, Effec
       for (const FirstRelay& first : hello->first_relays) {
         const auto far = devices_.find(first.device);
         // No frame is authenticated for a relay, so it can name a radio that isn't one
-        if (far == devices_.end() || devices_.count(first.relay) == 0) continue;
+        const auto relay = devices_.find(first.relay);
+        if (far == devices_.end() || relay == devices_.end()) continue;
+        relay->second.is_relay = true;
         far->second.two_relays = {header.origin, first.relay, now};
       }
       return {};
@@ -581,7 +705,12 @@ void Bridge::join_parts(Device& device, Report& report) {
 Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now, Effects& out) {
   Result<std::optional<Bytes>> assembled =
       device.assembler.add(packet.header.desc_hash, packet.payload);
-  if (!assembled) return assembled.error();
+  if (!assembled) {
+    if (assembled.error() == Error::TooLarge) {
+      say_what_shows(device, packet.header, assembled.error(), now, out);
+    }
+    return assembled.error();
+  }
   if (!*assembled) return {};
   Bytes& encoded = **assembled;
   const Mac& mac = packet.header.origin;
@@ -589,7 +718,12 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   Result<Description> description = decode_description(encoded);
   Result<void> storable =
       description ? check_storable(encoded, *description) : Result<void>(description.error());
+  const bool grows = !device.stored || encoded.size() > device.stored->encoded.size();
+  if (storable && grows && !has_room_for(encoded.size())) {
+    storable = Error::NoMemory;
+  }
   const bool just_paired = device.newly_paired;
+  say_what_shows(device, packet.header, storable, now, out);
   if (just_paired) {
     device.newly_paired = false;
     const std::string name = " (" + mac_text(mac) + ")";
@@ -597,7 +731,8 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
       set_last_pairing({"Paired " + description->name + name, "paired", mac_text(mac)}, out);
     } else {
       set_last_pairing(
-          {"Paired, but can't show its entities" + name + ": " + error_text(storable.error()),
+          {"Paired, but can't show its entities" + name + ": " +
+               description_problem(storable.error()),
            "paired", mac_text(mac), error_name(storable.error())},
           out);
     }
@@ -630,14 +765,38 @@ Result<void> Bridge::describe(Device& device, const Packet& packet, uint64_t now
   drop_recent(mac);
   device.commands.keep_same_controls(previous, *description);
   device.known.clear();
+  device.known_before.clear();
   restart_links(mac, now, out);
-  device.stored = Stored{std::move(encoded), packet.header.desc_hash};
+  encoded.shrink_to_fit();  // it stays in RAM, and it grew piece by piece
+  device.stored = Stored{std::move(encoded), packet.header.desc_hash, description->product};
   save_device(mac, device, device.stored->encoded, out);
   if (description->build >= device.update.target) device.update = {};
   follow_products(out);
   publish_update(mac, device, out);
   ask_known_states(out);
   return {};
+}
+
+// Whether the memory is enough to take a description, and later for the discovery message of
+// each device.
+bool Bridge::has_room_for(size_t description) const {
+  if (!free_memory_) return true;
+  size_t largest = description;
+  for (const auto& [mac, device] : devices_) {
+    if (device.stored) largest = std::max(largest, device.stored->encoded.size());
+  }
+  return free_memory_() >= kSpareMemory + kAnnouncingTakes * largest;
+}
+
+// With a description that the bridge refuses, Home Assistant goes on with the old entities, and
+// they get no values. So the diagnostics say why.
+void Bridge::say_what_shows(Device& device, const Header& header, const Result<void>& described,
+                            uint64_t now, Effects& out) {
+  std::optional<Error> cant_show;
+  if (!described) cant_show = described.error();
+  if (device.cant_show == cant_show) return;
+  device.cant_show = cant_show;
+  if (device.stored && connected()) publish_diagnostics(header, device, now, out);
 }
 
 void Bridge::save_device(const Mac& mac, const Device& device, Bytes description, Effects& out) {
@@ -710,6 +869,7 @@ Result<void> Bridge::answer(Device& device, const Packet& packet, const Mac& to,
 
 Result<void> Bridge::send(PacketType type, const Key& key, uint32_t device_epoch,
                           uint16_t desc_hash, ByteView payload, const Mac& to, Effects& out) {
+  if (is_silent_for(key)) return Error::Busy;
   Result<Seq> seq = seq_.next();
   if (!seq) return seq.error();
   const Header header{type, own_.mac, *seq, device_epoch, desc_hash, kTtl};
@@ -718,7 +878,13 @@ Result<void> Bridge::send(PacketType type, const Key& key, uint32_t device_epoch
                             : seal(key, header, payload);
   if (!frame) return frame.error();
   out.send.push_back(Frame{to, std::move(*frame)});
+  set_long_range(out.send.back(), uses_long_range(to));
   return {};
+}
+
+bool Bridge::uses_long_range(const Mac& radio) const {
+  const auto known = devices_.find(radio);
+  return known != devices_.end() && known->second.long_range;
 }
 
 // MQTT
@@ -775,10 +941,23 @@ Effects Bridge::on_mqtt_message(std::string_view topic, std::string_view payload
     const bool on = payload == "ON";
     if (on != led_->on) out.led = led_->on = on;
     publish_status(out);
+  } else if (long_range_ && own == kLongRangePart) {
+    if (payload != "ON" && payload != "OFF") {
+      out.refused = Error::BadValue;
+      return out;
+    }
+    const bool on = payload == "ON";
+    if (on != *long_range_) out.long_range = long_range_ = on;
   } else if (own == kTimePart) {
     if (Result<void> used = on_time(payload, now); !used) out.refused = used.error();
+  } else if (own == kConnectionsPart) {
+    on_connections(payload);
   } else if (own == kLinksPart) {
     on_links(payload, out);
+  } else if (own == kTryLinkPart) {
+    try_link(payload, now, out);
+  } else if (own == kMovePart) {
+    on_move(payload, now, out);
   } else if (own == kBackupPart) {
     read_backup(payload, out);
   } else if (std::optional<FirmwareTopic> firmware = parse_firmware_topic(topic)) {
@@ -810,24 +989,29 @@ Result<void> Bridge::command(const CommandTarget& target, std::string_view paylo
     return {};
   }
   Device& device = found->second;
+  if (target.key == kMoveKey) {
+    move(target.device, device, payload, now, out);
+    return {};
+  }
   if (!device.stored) return Error::UnknownEntity;
   if (target.key == kUpdateKey) {
     return payload == "INSTALL" ? install(target.device, device, now, out) : Error::BadValue;
+  }
+  if (target.key == kPlaceKey) {
+    return find_place(target.device, device, payload, now, out);
   }
   const Description description = device.stored->decode();
   const Entity* entity = find_entity(description, target.key);
   if (!entity) return Error::UnknownEntity;
   const std::optional<uint64_t> usual =
       command_deadline(description, *entity, device.listening, now);
-  // What a link sets back in the end may not get lost if somebody wants it earlier
-  const std::string_view to = turned_to(*entity, payload);
-  const bool ends_links = can_wait(*entity, to) && is_open(target.device, target.key, to);
+  const bool ends_open = ends_links(target.device, *entity, payload);
   const CommandQueue::Lifetime life =
-      ends_links ? back_lifetime(usual, now) : CommandQueue::Lifetime{usual};
+      ends_open ? back_lifetime(usual, now) : CommandQueue::Lifetime{usual};
   Result<void> done = set_control(target.device, device, *entity, payload, life, now, out);
   if (!done) return done;
-  if (ends_links) {
-    end_links(target.device, *entity, to, out);
+  if (ends_open) {
+    end_links(target.device, *entity, payload, out);
   } else {
     // Now it is as somebody wants it, and no link sets it back
     close_links(target.device, target.key, {}, out);
@@ -850,7 +1034,7 @@ Result<void> Bridge::set_control(const Mac& mac, Device& device, const Entity& e
                                  uint64_t now, Effects& out) {
   Result<Value> value = parse_command(entity, command);
   if (!value) return value.error();
-  note_state(device, entity, *value);
+  note_command(device, entity, *value);
   if (const Part* whole = std::get_if<Part>(&*value)) {
     Result<void> pushed = push_parts(device, entity, *whole, life.deadline);
     if (!pushed) return pushed;
@@ -1016,6 +1200,7 @@ void Bridge::tell_heard(const Mac& mac, Device& device, Effects& out) {
 bool Bridge::is_silent(const Device& device, uint64_t listens_since, uint64_t now) {
   const uint32_t gone_after = device.stays_awake ? kGoneAfterMs : device.expires_after_ms;
   if (gone_after == 0) return false;  // it can be silent for months, and still work
+  listens_since = std::max(listens_since, device.joined_at);
   const uint64_t since =
       device.contact ? std::max(listens_since, device.contact->at) : listens_since;
   return now - since >= gone_after;
@@ -1074,13 +1259,18 @@ void Bridge::drop_old_recent(uint64_t now) {
 void Bridge::announce(const Mac& mac, Device& device, uint64_t now, Effects& out) {
   device.to_announce = false;
   // A restored device that never comes back can still be forgotten.
-  const Description description = device.stored ? device.stored->decode() : Description{};
-  append(out.clear, command_topics(mac, description));
+  std::vector<Message> discovery;
+  {
+    // Nothing else is in memory next to the two
+    const Description description = device.stored ? device.stored->decode() : Description{};
+    append(out.clear, command_topics(mac, description));
+    if (device.stored) discovery = device_discovery(mac, own_, description);
+  }
   out.subscribe.push_back(command_filter(mac));
   if (!device.stored) return;
   // An old bridge didn't say it, and then Home Assistant would wait for it
   if (!device.reachable) tell_reachable(mac, device, Reachable::Unknown, out);
-  publish_all(device_discovery(mac, own_, description), true, out);
+  publish_all(std::move(discovery), true, out);
   if (device.told) publish(watch_message(mac, *device.told), true, out);
   follow_products(out);
   publish_update(mac, device, out);
@@ -1112,9 +1302,11 @@ Effects Bridge::tick(uint64_t now) {
   }
   for (auto& [mac, device] : devices_) {
     if (device.nudge && now >= device.nudge->next) send_nudge(device, now, out);
+    if (device.place) ask_from_place(mac, device, now, out);
   }
   if (download_ && now - download_->used_at >= kDownloadLapsesMs) end_download(out);
   tick_link(now, out);
+  continue_move(now, out);
   set_back(now, out);
   if (!connected()) return out;
   find_absent(now, out);
@@ -1132,18 +1324,24 @@ Effects Bridge::tick(uint64_t now) {
 void Bridge::send_nudge(Device& device, uint64_t now, Effects& out) {
   const uint8_t sent = device.nudge ? device.nudge->sent : 0;
   device.nudge.reset();
-  if (!device.listening || !device.contact) return;
-  if (now - device.contact->at > kListeningLapsesMs) return;
-  if (sent > std::size(kNudgeGapsMs)) return;
+  if (sent > std::size(kNudgeGapsMs) || !nudge(device, now, out)) return;
+  const uint32_t gap = sent < std::size(kNudgeGapsMs) ? kNudgeGapsMs[sent] : 0;
+  device.nudge = Nudge{static_cast<uint8_t>(sent + 1), now + gap};
+}
+
+bool Bridge::nudge(const Device& device, uint64_t now, Effects& out) {
+  return device.contact && nudge(device, device.contact->source, now, out);
+}
+
+bool Bridge::nudge(const Device& device, const Mac& through, uint64_t now, Effects& out) {
+  if (!device.listening || !device.contact) return false;
+  if (now - device.contact->at > kListeningLapsesMs) return false;
   Ack ack;
   ack.nudge = true;
   const uint16_t desc_hash = device.stored ? device.stored->hash : 0;
-  if (!send(PacketType::Ack, device.key, device.contact->epoch, desc_hash, encode(ack),
-            device.contact->source, out)) {
-    return;
-  }
-  const uint32_t gap = sent < std::size(kNudgeGapsMs) ? kNudgeGapsMs[sent] : 0;
-  device.nudge = Nudge{static_cast<uint8_t>(sent + 1), now + gap};
+  return send(PacketType::Ack, device.key, device.contact->epoch, desc_hash, encode(ack),
+              through, out)
+      .ok();
 }
 
 // Pairing
@@ -1171,7 +1369,11 @@ Result<void> Bridge::pair(const Packet& packet, const RadioInfo& radio, uint64_t
     refusal = Error::TooFarAway;
   }
   if (known == devices_.end()) {
-    if (device_count() >= kMaxDevices) refusal = Error::TooManyDevices;
+    if (device_count() >= kMaxDevices) {
+      refusal = Error::TooManyDevices;
+    } else if (!has_room_for(kUsualDescription)) {
+      refusal = Error::NoMemory;
+    }
   } else if (known->second.has_its_key && !known->second.elsewhere) {
     // Anyone can use its address, and would get its name and what the user allowed it
     refusal = Error::AlreadyPaired;
@@ -1259,6 +1461,8 @@ void Bridge::refuse_pairing(const Mac& mac, Error reason, uint64_t now, Effects&
 // one arrives, to remove its entities from Home Assistant.
 Bridge::Device& Bridge::admit(const Mac& mac, Effects& out) {
   forgotten_.erase(mac);
+  moved_.erase(mac);
+  if (move_ && move_->mac == mac) move_.reset();  // it was for the old key
   if (devices_.count(mac) == 0) make_room(out);
   Device renewed;
   renewed.key = candidate_->key;

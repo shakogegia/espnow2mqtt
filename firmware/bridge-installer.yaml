@@ -1,43 +1,18 @@
 # The bridge without secrets, for the firmware that people install from the browser. To build your own bridge from
 # YAML, use bridge.yaml instead.
 #
-# - Wi-Fi: the install page asks for it over USB (Improv).
-# - API key: Home Assistant makes one when it adds the bridge.
-# - MQTT: Home Assistant hands over the login with the action connect_mqtt. Until then the MQTT client stays off.
+# The install page asks for the Wi-Fi over USB (Improv). bridge-installer-base.yaml has the rest.
 #
 # Build it for another chip with: esphome -s chip esp32s3 compile firmware/bridge-installer.yaml
 
+packages:
+  base: !include bridge-installer-base.yaml
+
 substitutions:
-  version: dev
-  # Any ESP32 with Wi-Fi
-  chip: esp32
-  # A path here is relative to this file
-  source: github://shakogegia/espnow2mqtt@stable
   # Written by the release workflow, in the format of ESP Web Tools
   update_manifest: https://shakogegia.github.io/espnow2mqtt/firmware/bridge/manifest.json
   # The firmware for a USB cable, for the same kind of USB port
   usb_manifest: https://shakogegia.github.io/espnow2mqtt/firmware/bridge/manifest-usb.json
-
-esphome:
-  name: espnow2mqtt
-  friendly_name: ESP-NOW Bridge
-  name_add_mac_suffix: true
-  project:
-    # Home Assistant's integration finds the bridge by this name.
-    name: shakogegia.espnow2mqtt
-    version: ${version}
-
-esp32:
-  variant: ${chip}
-  framework:
-    type: esp-idf
-
-external_components:
-  - source: ${source}
-    refresh: 0s  # or ESPHome keeps using its copy for a day after an update
-    components: [espnow2mqtt]
-
-logger:
 
 # No fallback access point: anyone in range could upload firmware through it, to a bridge that holds pairing keys.
 improv_serial:
@@ -45,109 +20,7 @@ improv_serial:
   next_url: https://my.home-assistant.io/redirect/integrations/
 
 api:
-  # Without a key in here, the first Home Assistant that adds the bridge sets one, and the bridge then refuses everyone
-  # who doesn't have it.
-  encryption:
-  # The bridge works without an API client, so don't reboot when none connects.
-  reboot_timeout: 0s
-  on_client_connected:
-    - lambda: id(bridge).on_api_client(client_info, client_address);
   actions:
-    - action: connect_mqtt
-      description: Tries an MQTT login, and keeps it if it works.
-      variables:
-        host:
-          type: string
-          required: false
-          description: The server's address. Leave it empty if the server runs on the same machine as Home Assistant.
-        port:
-          type: int
-          default: 1883
-          description: 1883, unless you changed it.
-        username:
-          type: string
-          required: false
-          description: Leave it empty if the server needs no login.
-        password:
-          type: string
-          required: false
-          description: Kept on the bridge only.
-      then:
-        - lambda: id(bridge).connect_mqtt(host, port, username, password);
-        - wait_until:
-            condition:
-              lambda: return id(bridge).mqtt_login_done();
-        - api.respond:
-            success: !lambda return id(bridge).mqtt_login_error().empty();
-            error_message: !lambda return id(bridge).mqtt_login_error();
-    - action: set_backup_key
-      description: Keeps an encrypted backup of the paired devices on the MQTT server. A new bridge restores it with the same key.
-      variables:
-        key:
-          type: string
-          description: 32 random bytes in base64. Keep a copy, because the bridge doesn't show it again.
-      then:
-        - lambda: id(bridge).set_backup_key(key);
-        - api.respond:
-            success: !lambda return id(bridge).backup_key_error().empty();
-            error_message: !lambda return id(bridge).backup_key_error();
-    - action: set_name
-      description: Gives a bridge without devices the name of a dead one, so that it restores the backup of that bridge.
-      variables:
-        name:
-          type: string
-          description: Such as bridge_0d0e0f, as in the topics of the dead bridge.
-      then:
-        - lambda: id(bridge).rename(name);
-        - api.respond:
-            success: !lambda return id(bridge).rename_error().empty();
-            error_message: !lambda return id(bridge).rename_error();
-    - action: set_led
-      description: Adds a switch for the LED on the bridge's board. The LED blinks three times first.
-      variables:
-        pin:
-          type: int
-          description: The number of the GPIO that the LED is on, or -1 to remove the switch.
-        inverted:
-          type: bool
-          default: false
-          description: For an LED that lights up when the pin is low.
-      then:
-        - lambda: id(bridge).set_led(pin, inverted);
-        - wait_until:
-            condition:
-              lambda: return id(bridge).led_done();
-        - api.respond:
-            success: !lambda return id(bridge).led_error().empty();
-            error_message: !lambda return id(bridge).led_error();
-    - action: set_color_led
-      description: The same for a color LED, such as a WS2812. Many boards with an ESP32-S3 or an ESP32-C6 have one.
-      variables:
-        pin:
-          type: int
-          description: The number of the GPIO that the LED is on.
-      then:
-        - lambda: id(bridge).set_color_led(pin);
-        - wait_until:
-            condition:
-              lambda: return id(bridge).led_done();
-        - api.respond:
-            success: !lambda return id(bridge).led_error().empty();
-            error_message: !lambda return id(bridge).led_error();
-    - action: set_antenna
-      description: Chooses the antenna of a board that has more than one, for a minute. Run it again within that minute to keep the choice.
-      variables:
-        low:
-          type: int[]
-          description: The numbers of the GPIOs that have to be low. Leave both lists empty to go back to a board that switches nothing.
-        high:
-          type: int[]
-          description: The numbers of the GPIOs that have to be high.
-      then:
-        - lambda: id(bridge).set_antenna(low, high);
-        - api.respond:
-            success: !lambda return id(bridge).antenna_error().empty();
-            error_message: !lambda return id(bridge).antenna_error();
     - action: use_usb_cable
       description: Installs the firmware for a USB cable, which has no Wi-Fi. If Home Assistant doesn't reach the bridge over the cable within 5 minutes, it goes back to Wi-Fi.
       then:
@@ -179,10 +52,6 @@ api:
                   error_message: The bridge can't download the other firmware
               - script.execute: keep_wifi
 
-# Updates come from the releases, with a button in Home Assistant. There is no platform esphome here: with a key that
-# Home Assistant makes, it would also accept firmware from anyone on the network without a login.
-http_request:
-
 ota:
   - platform: http_request
     on_abort: &keep_wifi
@@ -200,42 +69,8 @@ script:
             id(firmware_update).check();
           }
 
-update:
-  - platform: http_request
-    id: firmware_update
-    name: Firmware
-    source: ${update_manifest}
-
-# The bridge looks for an update when it starts and every 6 hours. This is for people who don't want to wait.
-button:
-  - platform: template
-    name: Check for updates
-    device_class: update
-    entity_category: config
-    on_press:
-      - update.check: firmware_update
-
 wifi:
   # Power save turns the radio off between beacons, and packets get lost.
   power_save_mode: none
   # Scanning for a better access point leaves the channel, and packets get lost.
   post_connect_roaming: false
-
-mqtt:
-  # Both come from Home Assistant.
-  broker: ""
-  enable_on_boot: false
-  # The rest is as in bridge.yaml, where the comments say why.
-  discovery: false
-  discover_ip: false
-  log_topic: null
-  clean_session: true
-  max_payload_size: 4096
-
-espnow:
-  # Lets ESP32s get their updates in frames of up to 1042 bytes. Costs up to 14 KB of RAM.
-  max_payload_size: 1042
-
-espnow2mqtt:
-  id: bridge
-  mqtt_login_from_home_assistant: true

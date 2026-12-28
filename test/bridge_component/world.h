@@ -12,6 +12,7 @@
 #include "espnow2mqtt/device.h"
 #include "mqtt_connection.h"
 #include "ota/usb_update.h"
+#include "own_channel.h"
 #include "power_choice.h"
 #include "usb_connection.h"
 
@@ -73,10 +74,12 @@ struct Program {
   esphome::espnow::ESPNowComponent radio;
   esphome::mqtt::MQTTClientComponent mqtt;
   esphome::espnow2mqtt::MqttConnection mqtt_connection;
+  esphome::espnow2mqtt::OwnChannel channel;
   esphome::espnow2mqtt::UsbConnection usb;
   esphome::espnow2mqtt::UsbUpdate usb_update;
   esphome::espnow2mqtt::Antenna antenna;
   esphome::espnow2mqtt::BridgeName name;
+  esphome::espnow2mqtt::LongRange long_range;
   esphome::espnow2mqtt::Espnow2MqttComponent component;
 };
 
@@ -101,20 +104,16 @@ struct Node {
 
 class World {
  public:
-  inline static bool over_usb = false;
+  inline static bool over_usb = false, over_ethernet = false;
 
   explicit World(size_t devices = 1, bool listening = true, bool installer = false, std::string backup_key = "")
       : backup_key(std::move(backup_key)), installer_(installer) {
     chip = Chip{};
     chip.usb = over_usb;
+    chip.ethernet = over_ethernet;
     chip.transmit = [this](const Frame &frame) { this->bridge_sends_(frame); };
-    for (size_t i = 0; i < devices; i++) {
-      Node &node = this->nodes_.emplace_back();
-      node.config.mac = {0x02, 0, 0, 0, 0, static_cast<uint8_t>(i + 1)};
-      node.config.description = describe("Node " + std::to_string(i + 1));
-      node.config.listening = listening;
-      node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
-    }
+    for (size_t i = 0; i < devices; i++)
+      this->add(describe("Node " + std::to_string(i + 1)), listening);
     this->start();
     this->run(4000);  // the bridge ignores every frame for 3 s, and then it knows that it can keep its name
   }
@@ -141,6 +140,15 @@ class World {
     CHECK_EQ(chip.double_subscriptions, 0u);
   }
 
+  Node &add(Description description, bool listening = true) {
+    Node &node = this->nodes_.emplace_back();
+    node.config.mac = {0x02, 0, 0, 0, 0, static_cast<uint8_t>(this->nodes_.size())};
+    node.config.description = std::move(description);
+    node.config.listening = listening;
+    node.session.emplace(std::move(*DeviceSession::boot(node.config, node.flash)));
+    return node;
+  }
+
   Node &node(size_t i = 0) { return this->nodes_[i]; }
   Program &program() { return *this->program_; }
 
@@ -153,19 +161,26 @@ class World {
     this->program_->component.set_name(&this->program_->name);
     this->program_->mqtt_connection.set_reboot_timeout(15 * 60 * 1000);
     esphome::espnow2mqtt::Connection *connection = &this->program_->mqtt_connection;
+    if (chip.usb || chip.ethernet) {
+      this->program_->channel.set_parent(&this->program_->radio);
+      this->program_->channel.set_bridge(&this->program_->component);
+      if (this->chooses_channel)
+        this->program_->channel.set_choose();
+    }
+    if (chip.ethernet)
+      this->program_->mqtt_connection.set_channel(&this->program_->channel);
     if (chip.usb) {
       connection = &this->program_->usb;
-      this->program_->usb.set_parent(&this->program_->radio);
+      this->program_->usb.set_channel(&this->program_->channel);
       this->program_->usb.set_bridge(&this->program_->component, &this->program_->name);
       this->program_->usb_update.set_manifest(MANIFEST);
       this->program_->usb.set_update(&this->program_->usb_update);
-      if (this->chooses_channel)
-        this->program_->usb.set_choose_channel();
       esphome::App.usb_connection = &this->program_->usb;
       chip.millisecond = this->other_end;
     }
     this->program_->component.set_connection(connection);
     this->program_->component.set_antenna(&this->program_->antenna);
+    this->program_->component.set_long_range(&this->program_->long_range);
     this->program_->name.set_connection(connection);
     if (!this->fixed_name.empty())
       this->program_->name.set_fixed(this->fixed_name.c_str());
@@ -191,12 +206,16 @@ class World {
     chip.away = false;
     chip.scan_ends = 0;
     chip.max_tx_power = 80;
+    chip.modes = WIFI_PROTOCOL_11B;
+    chip.radio_on = !chip.usb && !chip.ethernet;  // or only the component that needs it starts it
     chip.on_air.clear();
     chip.pins.clear();
     chip.claimed = 0x3f000;
     this->guard_([this] {
       this->program_->antenna.setup();
       this->program_->name.setup();
+      this->program_->long_range.setup();
+      chip.radio_on = true;
       this->program_->component.setup();
     });
   }
@@ -310,8 +329,11 @@ class World {
       }
       esphome::App.wake_requested = false;
       program.antenna.loop();
+      program.long_range.loop();
       if (!program.component.is_failed())
         program.component.loop();
+      if (chip.usb || chip.ethernet)
+        program.channel.loop();
       if (chip.usb)
         program.usb.loop();
       // espnow turns its loop off when it has nothing to do, and ESPHome puts one that starts again last
@@ -324,7 +346,9 @@ class World {
 
   void bridge_sends_(const Frame &frame) {
     // Only a restart with an old epoch gives two frames the same nonce
-    const Seq seq = peek_header(frame.bytes)->seq;
+    const Header header = *peek_header(frame.bytes);
+    const Seq seq = header.seq;
+    CHECK_EQ(chip.sends_long_range(frame), header.long_range);
     CHECK(this->seqs_.emplace(seq.epoch, seq.counter).second);
     uint32_t epoch = 0;
     memcpy(&epoch, chip.flash.at(EPOCH).data(), sizeof epoch);
@@ -344,7 +368,8 @@ class World {
       node.states[state.path].push_back(std::move(state.value));
     if (effects.channel)
       node.channel = *effects.channel;
-    if (effects.send && node.channel == CHANNEL && !chip.away)
+    if (effects.send && node.channel == CHANNEL && !chip.away &&
+        (chip.has_long_range() || !effects.send->long_range))
       chip.on_air.push_back({node.config.mac, effects.send->to, effects.send->bytes, node.rssi});
     if (effects.firmware) {
       const Bytes &data = effects.firmware->data;

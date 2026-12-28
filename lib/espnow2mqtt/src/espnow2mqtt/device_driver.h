@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -16,6 +17,7 @@
 #include "espnow2mqtt/device.h"
 #include "espnow2mqtt/firmware.h"
 #include "espnow2mqtt/infrared.h"
+#include "espnow2mqtt/radio.h"
 #include "espnow2mqtt/payloads.h"
 #include "espnow2mqtt/protocol.h"
 #include "espnow2mqtt/report.h"
@@ -65,6 +67,8 @@ class DevicePort {
   virtual Mac mac() = 0;
   virtual uint64_t now_ms() = 0;
   virtual WakeReason wake_reason() = 0;
+  // Why the chip started, if wake_reason() is Reset. The bridge passes it on to Home Assistant.
+  virtual StartReason start_reason() { return StartReason::None; }
   // The pins that ended the deep sleep, with the level that did it.
   virtual PinLevels wake_pins() { return {}; }
 
@@ -92,6 +96,11 @@ class DevicePort {
   virtual void set_low_power(bool) {}
   virtual std::optional<HeardFrame> receive() = 0;  // the oldest frame that waits, if any
   virtual bool takes_long_frames() { return false; }  // more than kMaxFrame
+  // Espressif's Long Range mode. A chip without it has nothing to change here. After
+  // use_long_range(), which comes right after start_radio(), the radio hears both modes, and
+  // send() uses it for the frames that say so.
+  virtual bool has_long_range() { return false; }
+  virtual void use_long_range() {}
 
   // A new firmware. A chip that can't update has nothing to change here.
   virtual bool can_update() { return false; }
@@ -122,6 +131,9 @@ struct DeviceOptions {
   std::string name{};
   std::string model{};
   std::string sw_version{};
+  // Where the device is, such as "Kitchen". Home Assistant puts the device there when it sees
+  // it for the first time. With it, the device needs a bridge from 0.32.0 on
+  std::string area{};
   std::string pairing_code{};   // such as 6 random digits, which the user enters to pair it; may be empty
   // Then its values become unavailable; 0 for never. A device that stays_awake repeats
   // the last value of a BinarySensor and a TextSensor before that, but not of a Sensor.
@@ -130,12 +142,20 @@ struct DeviceOptions {
   bool stays_awake = false;
   // Passes on the packets of devices that are too far from the bridge. Needs stays_awake.
   bool relay = false;
+  // For a device that is far away. It sends in Espressif's Long Range mode, which reaches farther
+  // and is much slower, if the bridge hears that: somebody has to turn it on for the bridge.
+  // Else it uses the normal mode. An ESP8266 and an ESP32-C2 don't have it.
+  bool long_range = false;
   // Lets the device get new firmware through the bridge. A constant that lives as
   // long as the program. Its version replaces sw_version.
   const Updates* updates = nullptr;
   // An ESP8266 takes updates only with this. It copies the new firmware over the old one, so
   // it needs a USB cable if the new one doesn't work, or if the power fails during the copy.
   bool accept_update_risk = false;
+  // Adds a switch "Live log" with the key live_log. While it is on, the device sends every line
+  // of log(), also info() and debug(), as it is written. It turns itself off after 10 minutes.
+  // Needs stays_awake. Anybody who can read the MQTT broker can read these lines.
+  bool live_log = false;
 };
 
 // Any number, text, bool, EnumIndex or AlarmState as a Value. NaN is an unknown value.
@@ -179,10 +199,12 @@ class DeviceDriver {
   //
   // on_command gets the bool of a Switch, the float of a Number, the EnumIndex
   // of a Select, the text of a Text, a Date, a Time or a DateTime, or true for a Button. For an
-  // InfraredEmitter, signal_of() has what to send. For an AlarmPanel, it gets a text, and
+  // InfraredEmitter, signal_of() has what to send, and for a RadioTransmitter, radio_signal_of().
+  // For an AlarmPanel, it gets a text, and
   // parse_alarm_command() has the action and the code in it: check the code. For a Notify,
-  // it gets the message, which can be longer than any other text. For a light and the
-  // other kinds with attributes, it gets the Attributes that change. The driver then reports
+  // it gets the message, which can be longer than any other text. For an Action, it gets the
+  // values as JSON, and parse_action_values() reads them. For a light and the other kinds with
+  // attributes, it gets the Attributes that change. The driver then reports
   // that value as the new state, unless on_command calls set() with another one. A cover,
   // a valve, a lock, a robot or an alarm decides itself, so it reports nothing for them: call set().
   uint8_t add(Entity entity, CommandHandler on_command = {});
@@ -219,11 +241,27 @@ class DeviceDriver {
   bool scan(uint8_t scanner, std::string_view tag);
   // For an InfraredReceiver, with what it has just heard.
   bool hear(uint8_t receiver, const Signal& signal);
+  // The same for a RadioReceiver. Call it for all that the receiver hears: this leaves out noise,
+  // and the repeats that a remote sends for one press. It returns false for what it leaves out.
+  bool hear_radio(uint8_t receiver, const RadioSignal& signal);
   // For a Picture, with a whole JPEG file of up to 64 KB, which stays in memory until it has
   // left. False while the last one is still on its way.
   bool send_picture(uint8_t camera, std::shared_ptr<const uint8_t> data, size_t size);
   bool sending_picture() const { return session_ && session_->sending_picture(); }
   bool call(const Call& call);
+
+  // A warning or an error for the owner, who reads it on the device's page in Home Assistant
+  // without a cable. Up to 120 bytes of text, also before begin(). A device that sleeps sends
+  // one more packet for it before it sleeps, but not for a line that it already said in its
+  // last wake. A device that is always on says a line again after an hour at the earliest.
+  void warn(std::string_view text) { log(LogLevel::Warning, text); }
+  void error(std::string_view text) { log(LogLevel::Error, text); }
+  // These two only leave while the switch "Live log" is on
+  void info(std::string_view text) { log(LogLevel::Info, text); }
+  void debug(std::string_view text) { log(LogLevel::Debug, text); }
+  void log(LogLevel level, std::string_view text);
+  // If somebody reads along, so that a line is worth its text
+  bool live_log() const { return live_until_.has_value(); }
 
   // Looks for a bridge that permits joining, for a minute. An old pairing
   // stays until the new one works.
@@ -234,6 +272,8 @@ class DeviceDriver {
   // minute. Without Home Assistant or MQTT, the bridge still answers.
   bool connected() const { return session_ && session_->connected(); }
   bool pairing() const { return session_ && pairing_; }
+  // If it sends in Long Range mode now, see DeviceOptions
+  bool uses_long_range() const { return session_ && session_->uses_long_range(); }
   bool idle() const { return !session_ || session_->idle(); }
   WakeReason wake_reason() const { return port_.wake_reason(); }
   // True if this pin woke the device by going to this level. A short press is
@@ -264,6 +304,7 @@ class DeviceDriver {
 
   bool open_session(bool& woke, const std::optional<SigningKey>& update_key);
   bool queue_value(uint8_t entity, Value value);
+  bool is_a(uint8_t id, EntityKind kind) const;
   void keep_repeating(ReportItem item);
   void repeat_values();
   bool expires(const Entity& entity) const;
@@ -286,9 +327,11 @@ class DeviceDriver {
   std::string pairing_code_;
   bool stays_awake_;
   bool relay_;
+  bool long_range_;
   std::vector<CommandHandler> on_command_;  // in the order of the entities
   std::vector<Attributes> attributes_;      // in the same order
   std::vector<Watch> watches_;
+  std::map<uint8_t, RadioFilter> radio_filters_;  // by the id of the receiver
   std::vector<ReportItem> repeated_;  // the last values, to report them again
   uint64_t repeat_at_ = 0;
   uint64_t repeat_expiring_at_ = 0;
@@ -296,6 +339,10 @@ class DeviceDriver {
   LogHandler on_log_;
 
   std::optional<DeviceSession> session_;  // from begin() to suspend() or fail()
+  std::vector<LogLine> early_lines_;      // from before that
+  std::optional<uint8_t> live_entity_;    // the switch "Live log"
+  std::optional<uint64_t> live_until_;
+  void set_live_log(bool on);
   bool radio_on_ = false;
   bool talked_ = false;  // sent something since begin()
   uint8_t failed_starts_ = 0;  // before this one, in a row
@@ -307,6 +354,7 @@ class DeviceDriver {
 
   std::string update_key_;  // as in Updates, empty if the device can't update
   bool accept_update_risk_;
+  bool wants_live_log_;
   std::optional<uint64_t> trial_ends_;  // of a new firmware
 };
 

@@ -6,16 +6,19 @@
 #include <cmath>
 
 #include "describe.h"
-#ifdef USE_ESP8266
-#include "esphome/components/esp8266/preferences.h"
-#endif
 #include "esphome/core/application.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
 #include "esphome/core/progmem.h"
+#ifdef USE_ESPNOW2MQTT_LOG
+#include "esphome/components/logger/logger.h"
+#endif
 #include "espnow2mqtt/date_time.h"
 #include "espnow2mqtt/state_cache.h"
+#ifdef USE_ESP8266
+#include "preferences_port.h"
+#endif
 
 namespace esphome::espnow2mqtt_device {
 
@@ -29,7 +32,7 @@ static constexpr uint32_t FIND_MS = 6000;
 static constexpr uint32_t FIND_MORE_MS = 2500;
 static constexpr size_t MAX_OPTIONAL = 32;
 /// What __init__.py reserves on an ESP8266 as RTC_BYTES
-static_assert(sizeof(e2m::DeviceRtc) == 68, "change __init__.py too");
+static_assert(sizeof(e2m::DeviceRtc) == 76, "change __init__.py too");
 
 #ifdef ESPHOME_PROJECT_VERSION
 static constexpr const char *SW_VERSION = ESPHOME_PROJECT_VERSION;
@@ -38,47 +41,6 @@ static constexpr const char *SW_VERSION = "ESPHome " ESPHOME_VERSION;
 #endif
 
 #ifdef USE_ESP8266
-/// ESPHome uses the flash sector and the RTC memory that the library would take, so this keeps the
-/// device's data in ESPHome's preferences.
-class PreferencesPort final : public e2m::Esp8266Port {
- public:
-  // Before every other component's, because a preference is found by the order in which they are
-  // made. So another change in the YAML doesn't lose the pairing.
-  PreferencesPort()
-      : flash_(global_preferences->make_preference<e2m::DeviceFlash>(PREFERENCES_KEY, true)),
-        rtc_(global_preferences->make_preference<e2m::DeviceRtc>(PREFERENCES_KEY, false)) {}
-
-  std::optional<e2m::DeviceFlash> load() override {
-    e2m::DeviceFlash flash;
-    if (!this->flash_.load(&flash))
-      return e2m::DeviceFlash{};
-    return flash;
-  }
-  bool save(const e2m::DeviceFlash &flash) override { return this->flash_.save(&flash) && global_preferences->sync(); }
-
-  e2m::DeviceRtc take_rtc() override {
-    e2m::DeviceRtc rtc;
-    const e2m::DeviceRtc none{};
-    if (!this->rtc_.load(&rtc) || !this->rtc_.save(&none))
-      return none;
-    return rtc;
-  }
-  void keep_rtc(const e2m::DeviceRtc &rtc) override { this->rtc_.save(&rtc); }
-
-  std::optional<e2m::UpdateProblem> store_firmware(const e2m::FirmwarePart &part) override {
-    const auto problem = e2m::Esp8266Port::store_firmware(part);
-    // Until the restart, the order to install it is in RTC memory that ESPHome uses too
-    if (!problem && part.last)
-      esp8266::preferences_prevent_write(true);
-    return problem;
-  }
-
- protected:
-  static constexpr uint32_t PREFERENCES_KEY = 0xE2D10001;
-  ESPPreferenceObject flash_;
-  ESPPreferenceObject rtc_;
-};
-
 static e2m::DevicePort &port() {
   static PreferencesPort port;
   return port;
@@ -195,7 +157,12 @@ void Espnow2MqttDevice::add(const char *key, text_sensor::TextSensor *sensor) {
 #ifdef USE_SWITCH
 void Espnow2MqttDevice::add(const char *key, switch_::Switch *a_switch) {
   Entry entry{};
-  entry.describe = [key, a_switch] { return describe(e2m::EntityKind::Switch, key, a_switch); };
+  entry.describe = [key, a_switch] {
+    e2m::Entity described = describe(e2m::EntityKind::Switch, key, a_switch);
+    if (a_switch->assumed_state())
+      described.hints |= e2m::kHintAssumed;
+    return described;
+  };
   entry.obey = [a_switch](const e2m::Value &value) { a_switch->control(std::get<bool>(value)); };
   this->add_stateful_(key, a_switch, std::move(entry));
 }
@@ -209,6 +176,10 @@ void Espnow2MqttDevice::add(const char *key, number::Number *number) {
     described.unit = unless_empty(view(number->get_unit_of_measurement_ref()));
     described.range = e2m::Range{number->traits.get_min_value(), number->traits.get_max_value(),
                                  number->traits.get_step()};
+    if (number->traits.get_mode() == number::NUMBER_MODE_BOX)
+      described.hints |= e2m::kHintBox;
+    if (number->traits.get_mode() == number::NUMBER_MODE_SLIDER)
+      described.hints |= e2m::kHintSlider;
     return described;
   };
   entry.obey = [number](const e2m::Value &value) {
@@ -243,6 +214,8 @@ void Espnow2MqttDevice::add(const char *key, text::Text *text) {
     const int max = std::min<int>(text->traits.get_max_length(), e2m::kMaxString);
     const int min = std::clamp(text->traits.get_min_length(), 0, max);
     described.range = e2m::Range{static_cast<float>(min), static_cast<float>(max), 1};
+    if (text->traits.get_mode() == text::TEXT_MODE_PASSWORD)
+      described.hints |= e2m::kHintPassword;
     return described;
   };
   entry.obey = [text](const e2m::Value &value) {
@@ -360,6 +333,24 @@ void Espnow2MqttDevice::add(const char *key, Notifier *notifier) {
   this->entries_.push_back(std::move(entry));
 }
 
+void Espnow2MqttDevice::add(const char *key, ActionEntity *action) {
+  Entry entry{};
+  entry.describe = [key, action] {
+    // It has no name of its own: Home Assistant shows no entity for it
+    e2m::Entity described = describe_own(e2m::EntityKind::Action, key, key, "");
+    described.options = action->variables();
+    return described;
+  };
+  entry.obey = [key, action](const e2m::Value &value) {
+    const e2m::Result<e2m::ActionValues> values = e2m::parse_action_values(std::get<std::string>(value));
+    // The bridge checks them too, so this is a bridge that got another description
+    if (!values || !action->run(*values)) {
+      ESP_LOGW(TAG, "The action '%s' got values that don't fit it, so it didn't run", key);
+    }
+  };
+  this->entries_.push_back(std::move(entry));
+}
+
 e2m::Entity Presence::describe(const char *key) const {
   e2m::Entity described = describe_own(e2m::EntityKind::Presence, key, this->name_, this->icon_);
   described.range = e2m::Range{0, static_cast<float>(this->away_after_s_), 0};
@@ -406,6 +397,49 @@ void Espnow2MqttDevice::add(const char *key, Infrared *infrared) {
   entry.obey = [infrared](const e2m::Value &value) {
     if (const auto signal = e2m::signal_of(value))
       infrared->send(*signal);
+  };
+  this->entries_.push_back(std::move(entry));
+}
+#endif
+
+#ifdef USE_RADIO_FREQUENCY
+void Espnow2MqttDevice::add(const char *key, radio_frequency::RadioFrequency *radio) {
+  using namespace radio_frequency;
+  static_assert(RADIO_FREQUENCY_MODULATION_OOK == static_cast<int>(e2m::Modulation::OnOff));
+  Entry entry{};
+  entry.entity = radio;
+  entry.describe = [key, radio] {
+    // Those of ESPHome do one of the two. One that does both can only send here
+    const bool hears = !radio->get_supports_transmitter();
+    e2m::Entity described =
+        describe(hears ? e2m::EntityKind::RadioReceiver : e2m::EntityKind::RadioTransmitter, key, radio);
+    const RadioFrequencyTraits &traits = radio->get_traits();
+    // Whole kHz, because a float has no room for all of the Hz. Home Assistant refuses a frequency
+    // that is outside, so the range is never smaller than that of the radio
+    const uint32_t min = traits.get_frequency_min_hz() / 1000;
+    const uint32_t max = traits.get_frequency_max_hz() / 1000 + (traits.get_frequency_max_hz() % 1000 != 0);
+    if (min > 0 && max >= min)
+      described.range = e2m::Range{static_cast<float>(min), static_cast<float>(max), 0};
+    return described;
+  };
+  entry.subscribe = [this, radio](uint8_t id) {
+    radio->add_on_receive_callback([this, id](remote_base::RemoteReceiveData data) {
+      if (!this->usable_())
+        return;
+      const auto timings = data.get_raw_data();
+      if (this->device_->hear_radio(id, {0, e2m::Modulation::OnOff, 1, {timings.begin(), timings.end()}}))
+        this->urgent_ = true;
+    });
+  };
+  entry.obey = [radio](const e2m::Value &value) {
+    if (const auto signal = e2m::radio_signal_of(value)) {
+      radio->make_call()
+          .set_frequency(signal->frequency)
+          .set_modulation(static_cast<RadioFrequencyModulation>(signal->modulation))
+          .set_repeat_count(signal->times)
+          .set_raw_timings(signal->timings)
+          .perform();
+    }
   };
   this->entries_.push_back(std::move(entry));
 }
@@ -489,7 +523,11 @@ void Espnow2MqttDevice::add(const char *key, button::Button *button) {
 #endif
 
 void Espnow2MqttDevice::add_watch(const char *path, Trigger<std::string> *on_value) {
-  this->watches_.push_back({path, on_value});
+  this->watches_.push_back({path, on_value, nullptr});
+}
+
+void Espnow2MqttDevice::add_watch(const char *path, StateListener *listener) {
+  this->watches_.push_back({path, nullptr, listener});
 }
 
 bool Espnow2MqttDevice::find_optional_() {
@@ -539,6 +577,80 @@ void Espnow2MqttDevice::follow_switches_() {
 }
 #endif
 
+#ifdef USE_ESPNOW2MQTT_LOG
+/// What a line of ESPHome's log says, without its level, its line number and the colors for a terminal:
+/// "sht4x: No answer" for "\033[0;33m[W][sht4x:123]: No answer\033[0m". What ESPHome hides from a terminal, such
+/// as a password, stays on the device.
+static std::string plain_line(std::string_view line) {
+  std::string plain;
+  plain.reserve(line.size());
+  static constexpr std::string_view HIDE = "\033[8m";
+  static constexpr std::string_view SHOW = "\033[28m";
+  for (size_t i = 0; i < line.size(); ++i) {
+    if (line.substr(i, HIDE.size()) == HIDE) {
+      plain += "(hidden)";
+      const size_t end = line.find(SHOW, i);
+      if (end == std::string_view::npos)
+        break;
+      i = end + SHOW.size() - 1;
+      continue;
+    }
+    if (line[i] == '\033' && i + 1 < line.size() && line[i + 1] == '[') {
+      i += 2;
+      while (i < line.size() && (line[i] < '@' || line[i] > '~'))
+        ++i;
+      continue;
+    }
+    plain += line[i];
+  }
+  const size_t tag = plain.find("][");
+  const size_t text = plain.find("]: ");
+  if (plain.empty() || plain[0] != '[' || tag == std::string::npos || text == std::string::npos || tag > text)
+    return plain;
+  // After the tag come its line and, from another task, the name of the task
+  std::string_view name = std::string_view(plain).substr(tag + 2, text - tag - 2);
+  name = name.substr(0, name.find_first_of(":]"));
+  return std::string(name) + ": " + plain.substr(text + 3);
+}
+
+void Espnow2MqttDevice::listen_to_log(bool send_warnings, bool live_log) {
+  this->send_warnings_ = send_warnings;
+  this->live_log_ = live_log;
+  if (logger::global_logger == nullptr)
+    return;
+  logger::global_logger->add_log_callback(
+      this, [](void *self, uint8_t level, const char *tag, const char *line, size_t size) {
+        static_cast<Espnow2MqttDevice *>(self)->on_log_(level, line, size);
+      });
+}
+
+// Warnings of ESPHome that nobody has to act on: a slow step, with a time that is new each time, and the end of
+// a warning or an error
+static bool is_noise(const std::string &text) {
+  return text.find("took a long time for an operation") != std::string::npos ||
+         text.find(" cleared Warning flag") != std::string::npos || text.find(" cleared Error flag") != std::string::npos;
+}
+
+void Espnow2MqttDevice::on_log_(uint8_t level, const char *line, size_t size) {
+  const bool live = this->device_.has_value() && this->device_->live_log();
+  const bool bad = level == ESPHOME_LOG_LEVEL_ERROR || level == ESPHOME_LOG_LEVEL_WARN;
+  // Somebody who reads along gets all but the two most verbose levels
+  if (level == 0 || level > ESPHOME_LOG_LEVEL_DEBUG || this->says_packets_ || !(live || (bad && this->send_warnings_)))
+    return;
+  std::string text = plain_line(std::string_view(line, size));
+  if (!live && is_noise(text))
+    return;
+  e2m::LogLevel how_bad = level == ESPHOME_LOG_LEVEL_ERROR ? e2m::LogLevel::Error : e2m::LogLevel::Warning;
+  if (!bad)
+    how_bad = level == ESPHOME_LOG_LEVEL_DEBUG ? e2m::LogLevel::Debug : e2m::LogLevel::Info;
+  if (this->device_.has_value()) {
+    this->device_->log(how_bad, text);
+  } else if (this->early_lines_.size() < e2m::kMaxLogLines) {
+    this->early_lines_.push_back({how_bad, std::move(text)});
+  }
+}
+#endif
+
 void Espnow2MqttDevice::setup() {
 #ifdef USE_SWITCH
   this->follow_switches_();
@@ -579,14 +691,30 @@ void Espnow2MqttDevice::start_() {
   options.name = cut(view(name));
   options.model = ESPHOME_VARIANT;
   options.sw_version = cut(SW_VERSION);
+  options.area = cut(this->area_);
   options.pairing_code = this->pairing_code_;
   options.expire_after_s = this->expire_after_s_;
   options.updates = this->updates_;
   options.accept_update_risk = true;  // the YAML has asked for it, on a chip where there is one
   options.relay = this->relay_;
+  options.long_range = this->long_range_;
+#ifdef USE_ESPNOW2MQTT_LOG
+  options.live_log = this->live_log_ && this->stays_awake_();
+#endif
   options.stays_awake = this->stays_awake_();
   this->device_.emplace(port(), std::move(options));
+#ifdef USE_ESPNOW2MQTT_LOG
+  this->device_->on_log([this](const char *text) {
+    this->says_packets_ = true;
+    ESP_LOGW(TAG, "%s", text);
+    this->says_packets_ = false;
+  });
+  for (const e2m::LogLine &line : this->early_lines_)
+    this->device_->log(line.level, line.text);
+  this->early_lines_.clear();
+#else
   this->device_->on_log([](const char *text) { ESP_LOGW(TAG, "%s", text); });
+#endif
 
   for (const Entry &entry : this->entries_) {
     // add() counts from 1
@@ -612,7 +740,11 @@ void Espnow2MqttDevice::start_() {
   }
   for (const Watch &watch : this->watches_) {
     this->device_->watch(watch.path, [this, &watch](const std::optional<std::string> &state) {
-      watch.on_value->trigger(state.value_or("unknown"));
+      if (watch.listener != nullptr) {
+        watch.listener->on_state(state);
+      } else {
+        watch.on_value->trigger(state.value_or("unknown"));
+      }
       this->changed_at_ = millis();
     });
   }
@@ -693,8 +825,12 @@ void Espnow2MqttDevice::loop() {
 }
 
 void Espnow2MqttDevice::warn_without_bridge_() {
-  if (this->stays_awake_())
-    this->status_set_warning(LOG_STR("no bridge answers"));
+  if (!this->stays_awake_())
+    return;
+  // Its line in the log is no reason for a packet either
+  this->says_packets_ = true;
+  this->status_set_warning(LOG_STR("no bridge answers"));
+  this->says_packets_ = false;
 }
 
 void Espnow2MqttDevice::follow_connection_() {
@@ -806,6 +942,7 @@ void Espnow2MqttDevice::dump_config() {
   ESP_LOGCONFIG(TAG, "espnow2mqtt device:");
   ESP_LOGCONFIG(TAG, "  Paired: %s", YESNO(this->device_.has_value() && this->device_->paired()));
   ESP_LOGCONFIG(TAG, "  Relay: %s", YESNO(this->relay_));
+  ESP_LOGCONFIG(TAG, "  Long Range mode: %s", YESNO(this->long_range_));
   ESP_LOGCONFIG(TAG, "  Entities: %u", static_cast<unsigned>(this->entries_.size()));
 }
 
