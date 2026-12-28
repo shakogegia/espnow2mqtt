@@ -62,7 +62,6 @@ test('what the person still has to do is on the right line', () => {
   const found = convert(file('doorbell/before.yaml')).todos.flatMap(({ line }) => (line ? lines[line - 1].trim() : []))
   assert.deepEqual(found, [
     '- homeassistant.action:',
-    '- homeassistant.action:',
     'ESP_LOGI("bell", "Signal: %.0f", id(signal_db).state);',
   ])
 })
@@ -241,6 +240,45 @@ test('actions of the API that the device can’t take stay a thing to do', () =>
   assert.doesNotMatch(own.text, /actions:/)
   const two = api(item('') + '    - service: beep\n      variables:\n        codes: int[]\n      then:\n        - logger.log: y\n')
   assert.match(todos(two).join(), /could call `show`, `beep` on this device. Put them under `actions`/)
+})
+
+test('an action for several entities is one action for each of them', () => {
+  const press = (actions: string) => `${ESP}${WIFI}api:\nbutton:\n  - platform: template\n    name: B\n    on_press:\n${actions}`
+  const said = /An action for several entities is one action for each of them now/
+  const list = convert(
+    press(
+      '      # Both at once\n      - homeassistant.service:\n          service: light.turn_on\n          data:\n            brightness: 10\n            entity_id:\n              - light.hall\n              - light.stairs\n            transition: 2\n      - logger.log: done\n',
+    ),
+  )
+  const one = (entity: string) =>
+    `      - espnow2mqtt_device.call:\n          action: light.turn_on\n          entity_id: ${entity}\n          data:\n            brightness: 10\n            transition: 2\n`
+  assert.ok(list.text.endsWith(`    on_press:\n      # Both at once\n${one('light.hall')}${one('light.stairs')}      - logger.log: done\n`), list.text)
+  assert.deepEqual(list.todos, [])
+  assert.match(list.changes.join(), said)
+
+  const short = convert(press('      - homeassistant.action: {action: light.turn_off, data: {entity_id: "light.a, light.b", transition: 1}}\n'))
+  assert.ok(
+    short.text.endsWith(
+      '      - espnow2mqtt_device.call: {action: light.turn_off, entity_id: light.a, data: {transition: 1}}\n' +
+        '      - espnow2mqtt_device.call: {action: light.turn_off, entity_id: light.b, data: {transition: 1}}\n',
+    ),
+    short.text,
+  )
+  const three = convert(press('      - homeassistant.action:\n          action: light.toggle\n          data: {entity_id: [light.a, light.b, light.c]}\n'))
+  assert.equal(three.text.match(/- espnow2mqtt_device\.call:\n          action: light\.toggle\n          entity_id: light\.[abc]\n/g)?.length, 3)
+
+  // One entity is no reason to say it
+  assert.doesNotMatch(convert(press('      - homeassistant.action:\n          action: light.toggle\n          data:\n            entity_id: light.a\n')).changes.join(), said)
+
+  // Where no second action fits, or a name is no entity, it stays for the person
+  for (const actions of [
+    '      homeassistant.action:\n        action: light.toggle\n        data:\n          entity_id: light.a, light.b\n',
+    '      - homeassistant.action:\n          action: light.toggle\n          data:\n            entity_id: light.a, all\n',
+  ]) {
+    const { text, todos: left } = convert(press(actions))
+    assert.match(left.map((todo) => todo.text).join(), /The bridge takes one entity at a time/, actions)
+    assert.ok(text.endsWith(actions), actions)
+  }
 })
 
 test('an event in Home Assistant goes through the bridge', () => {
