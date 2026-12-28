@@ -231,6 +231,41 @@ async def test_a_firmware_shows_as_an_update(hass, send, messages, mqtt_mock):
     await send("changed")
 
 
+async def test_a_firmware_shows_when_it_was_built(hass, send, freezer):
+    """ESPHome numbers a build by its time, which nobody can read."""
+    freezer.move_to("2026-12-28T20:00:00Z")
+    await hass.config.async_update(time_zone="Asia/Tokyo")
+
+    async def versions(name):
+        await send(name)
+        shown = hass.states.get("update.test_firmware")
+        return shown.state, *(shown.attributes[f"{of}_version"] for of in ("installed", "latest"))
+
+    await send("updating")
+    async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "online")
+    dated = ("on", "29 Dec 2026, 04:24", "1.3.0 (29 Dec 2026, 04:27)")
+    assert await versions("update_dated") == dated
+    # Two builds of one minute stay two versions
+    seconds = ("on", "29 Dec 2026, 04:27:41", "29 Dec 2026, 04:27:59")
+    assert await versions("update_same_minute") == seconds
+    same = ("off", "29 Dec 2026, 04:27", "29 Dec 2026, 04:27")
+    assert await versions("update_same") == same
+    # Numbers that somebody chose
+    assert await versions("update_numbered") == ("on", "build 5", "build 4000000001")
+
+
+async def test_an_update_says_that_it_waits(hass, send):
+    def summary():
+        return hass.states.get("update.test_firmware").attributes["release_summary"]
+
+    await send("updating")
+    async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "online")
+    await send("update_waits")
+    assert "starts when it wakes up" in summary()
+    await send("update_runs")
+    assert summary() == ""
+
+
 async def test_diagnostics_and_bridge_state(hass, send):
     await send("diagnostics")
     await send("bridge_state")
