@@ -13,7 +13,13 @@ from pathlib import PurePosixPath
 import re
 from typing import Any
 
-from aiohttp import ClientError, ClientResponseError, ClientTimeout, WSMsgType, WSServerHandshakeError
+from aiohttp import (
+    ClientError,
+    ClientResponseError,
+    ClientTimeout,
+    WSMsgType,
+    WSServerHandshakeError,
+)
 from homeassistant.const import CONF_PASSWORD, CONF_URL, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession

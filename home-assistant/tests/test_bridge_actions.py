@@ -24,11 +24,6 @@ MAC = "b10203040506"
 MAC_TEXT = "b1:02:03:04:05:06"
 
 
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
-
-
 async def set_up(hass, entry):
     return True
 
@@ -58,7 +53,7 @@ class Bridge:
 
     def __init__(self, mac, action="set_led"):
         self.calls = []
-        self.answer = SimpleNamespace(success=True, error_message="")
+        self.answer = SimpleNamespace(success=True, error_message="", response_data=b"")
         self.entry = MockConfigEntry(domain="esphome", unique_id=mac)
         self.data = SimpleNamespace(
             available=True,
@@ -440,3 +435,39 @@ async def test_look_for_an_update(hass, entry, hass_ws_client, aioclient_mock, m
     for wrong in ({"status": 404}, {"text": "<html>"}, {"json": {}}):
         website(**wrong)
         assert usb_update.WIFI_MANIFEST in (await look())["error"]["message"]
+
+
+async def test_choose_the_channel_of_a_bridge_on_a_network_cable(hass, entry, hass_ws_client):
+    page = await hass_ws_client(hass)
+
+    async def ask(kind, **values):
+        await page.send_json_auto_id({"type": f"{DOMAIN}/{kind}", "bridge": "bridge", **values})
+        return await page.receive_json()
+
+    def shown():
+        return entry.runtime_data.snapshot()["bridges"][0]
+
+    assert not shown()["can_set_channel"]
+    bridge = await Bridge(MAC_TEXT, "set_channel").add(hass)
+    bridge.data.device_info.project_name = ""  # it has its own YAML
+    bridge.data.services[2] = SimpleNamespace(name="scan_channels")
+    assert shown()["can_set_channel"]
+    # It hasn't said on which channel it is
+    assert (await ask("suggest_channel"))["error"]["translation_key"] == "bridge_unreachable"
+    async_fire_mqtt_message(hass, f"{DOMAIN}/bridge/health", json.dumps({"channel": 1}))
+    await hass.async_block_till_done()
+
+    loads = [[1, 5, 300], [6, 2, 90], [11, 3, 200]]
+    bridge.answer.response_data = json.dumps({"channels": loads}).encode()
+    assert (await ask("suggest_channel"))["result"] == {
+        "channel": 6,
+        "reason": "quietest",
+        "current": 1,
+        "networks": {"1": 5, "6": 2, "11": 3},
+    }
+    assert (await ask("set_channel", channel=6))["success"]
+    assert bridge.calls[-1] == ("set_channel", {"channel": 6})
+
+    for nonsense in (b"", b"[]", b'{"channels": 5}', b'{"channels": [[1, 2], ["a", 1, 1], 7]}'):
+        bridge.answer.response_data = nonsense
+        assert (await ask("suggest_channel"))["result"]["networks"] == {}

@@ -1,12 +1,11 @@
 """Runs the integration behind the ESP-NOW page in Home Assistant, on the bridge's messages."""
 
+from datetime import timedelta
 import json
 import os
-import subprocess
-from datetime import timedelta
 from pathlib import Path
+import subprocess
 
-import pytest
 from homeassistant.components.mqtt.const import MQTT_CONNECTION_STATE
 from homeassistant.config_entries import (
     SOURCE_MQTT,
@@ -15,12 +14,12 @@ from homeassistant.config_entries import (
     ConfigFlow,
 )
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import device_registry as dr, issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.json import json_bytes
 from homeassistant.helpers.service_info.mqtt import MqttServiceInfo
 from homeassistant.util import dt as dt_util
+import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     MockModule,
@@ -39,11 +38,6 @@ BASE = f"espnow2mqtt/{MAC}"
 BRIDGE = "espnow2mqtt/bridge"
 CONFIG = f"homeassistant/device/espnow2mqtt_{MAC}/config"
 TRANSLATIONS = Path(hub_module.__file__).parent / "translations/en.json"
-
-
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
 
 
 @pytest.fixture(autouse=True)

@@ -10,7 +10,7 @@
 
 namespace esphome::espnow2mqtt {
 
-/// How strongly a bridge on a cable sends. On Wi-Fi, WifiPower finds that out when the bridge joins the network.
+/// How strongly a bridge on a USB or a network cable sends. On Wi-Fi, WifiPower finds that out when the bridge joins the network.
 class CablePower {
  public:
   /// Reads what the board needed before, on Wi-Fi too

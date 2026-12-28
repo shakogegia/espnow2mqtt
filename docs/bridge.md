@@ -7,7 +7,7 @@ The bridge needs little care. If something is wrong, its card on the **ESP-NOW**
 | Install a new version | [Updates](#updates) |
 | Enter a new Wi-Fi password | [Change the Wi-Fi](#change-the-wi-fi) |
 | Use a USB cable instead of Wi-Fi, or the other way around | [Switch between Wi-Fi and USB](switch-connection.md) |
-| Move a USB bridge to a quieter Wi-Fi channel | [Its Wi-Fi channel](#its-wi-fi-channel) |
+| Move a bridge on a cable to a quieter Wi-Fi channel | [Its Wi-Fi channel](#its-wi-fi-channel) |
 | Use a new board, because the old one broke | [Replace a broken bridge](backup.md#replace-a-broken-bridge) |
 | Move Home Assistant to another computer | [Move Home Assistant](backup.md#move-home-assistant) |
 | Switch the small LED on the board, or see what its blinking means | [LED of the bridge](led.md) |
@@ -46,7 +46,7 @@ A bridge can [switch between Wi-Fi and USB](switch-connection.md) from Home Assi
 A Wi-Fi channel is a number from 1 to 13. The bridge and its devices only hear each other on the same one. You choose it only for the bridge, because each device searches for the bridge and then stays on its channel.
 
 - **A bridge on Wi-Fi** uses the channel of your router.
-- **A bridge on a USB cable** has its own, from 1 to 11. A new one listens for the Wi-Fi networks around it when it starts, and takes the quietest of 1, 6 and 11, which don't overlap. If it was on Wi-Fi before, it stays on your router's channel. Once it has devices, only you change its channel.
+- **A bridge on a USB cable or a [network cable](ethernet.md)** has its own, from 1 to 11. A new one listens for the Wi-Fi networks around it when it starts, and takes the quietest of 1, 6 and 11, which don't overlap. If it was on Wi-Fi before, it stays on your router's channel. Once it has devices, only you change its channel.
 
 To change it, click the pencil on the bridge's card, and then **Change** next to **Wi-Fi channel**. The bridge listens for a few seconds, and the page suggests a channel and says why. Your devices keep working meanwhile.
 

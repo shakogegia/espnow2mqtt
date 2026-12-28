@@ -1,11 +1,11 @@
 """Runs the device_actions blueprint in Home Assistant's automation engine."""
 
 import json
-import shutil
 from pathlib import Path
+import shutil
 
-import pytest
 from homeassistant.setup import async_setup_component
+import pytest
 from pytest_homeassistant_custom_component.common import (
     async_fire_mqtt_message,
     async_mock_service,
@@ -20,11 +20,6 @@ TOPIC = f"espnow2mqtt/{MAC}/call"
 def hass_config_dir(tmp_path):
     shutil.copytree(BLUEPRINTS, tmp_path / "blueprints")
     return str(tmp_path)
-
-
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
 
 
 WITHOUT_ENTITY = {"allowed_actions_without_entity": ["script.good_night", "notify.phone"]}

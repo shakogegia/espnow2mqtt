@@ -15,7 +15,6 @@ from test_links import (  # noqa: F401
     add,
     change_links,
     entry,
-    expected_lingering_timers,
     last_list,
     own,
     send,

@@ -6,8 +6,8 @@ import os
 import subprocess
 from unittest.mock import patch
 
-import pytest
 from homeassistant.exceptions import HomeAssistantError
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_mqtt_message
 
 from custom_components.espnow2mqtt import hub
@@ -20,11 +20,6 @@ BRIDGE = "espnow2mqtt/bridge"
 LINK = {
     "source": BUTTON, "trigger": "button", "when": "long press", "target": LAMP, "control": "light",
 }  # fmt: skip
-
-
-@pytest.fixture
-def expected_lingering_timers():
-    return True  # Home Assistant's MQTT client keeps a periodic timer
 
 
 def dump(*args):
@@ -373,7 +368,7 @@ async def test_nothing_is_lost_if_the_broker_fails(hass, entry, add, mqtt_mock, 
     link = {**LINK, "command": "ON"}
     line = f"{BUTTON} {MARK} button {LAMP} light ON long press"
     hub, saved = entry.runtime_data, lambda: hass_storage[f"{DOMAIN}.paused_links"]["data"]
-    state = lambda: [(k["command"], k["paused"]) for k in shown(entry)]
+    state = lambda: [(k["command"], k["paused"]) for k in shown(entry)]  # noqa: E731
 
     # Turning it off: the bridge still runs it, and the page says so
     mqtt_mock.async_publish.side_effect = HomeAssistantError("The broker doesn't answer")
