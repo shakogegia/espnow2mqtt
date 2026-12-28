@@ -6,6 +6,24 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-28
+
+The [battery estimate](https://shakogegia.github.io/espnow2mqtt/battery) knows the current of 60 boards. And the update window of a device in Home Assistant shows when its firmware was built, and says if the update waits for the device.
+
+Update the Home Assistant integration first, and then the bridge, which needs this version for the update window. Your devices need no update.
+
+### Added
+
+- The [estimate of how long a battery lasts](https://shakogegia.github.io/espnow2mqtt/battery#deep-sleep-current) knows the current of 60 boards in deep sleep, grouped by maker. It remembers which board you chose. You can also enter your own value, and the guide says how to measure it and how to add a board. Only the integration needs the update.
+
+### Changed
+
+- Home Assistant's update window shows when a firmware was built, such as `28 Dec 2026, 20:27`, and not a number such as `build 1798486061`. It also says that an update waits for the device, which starts it when it wakes up. The bridge needs its update for this.
+
+### Fixed
+
+- The estimate of how long a battery lasts follows after about six reports if you change how long the device sleeps. Before, it stayed wrong for up to a week. Only the integration needs the update.
+
 ## [0.46.0] - 2026-12-28
 
 The list of devices shows [how long the rest of a battery lasts](https://shakogegia.github.io/espnow2mqtt/battery), and the estimate counts how often a device woke over a whole week.
@@ -1192,7 +1210,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.46.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.47.0...HEAD
+[0.47.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.46.0...v0.47.0
 [0.46.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.45.0...v0.46.0
 [0.45.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.44.0...v0.45.0
 [0.44.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.43.1...v0.44.0
