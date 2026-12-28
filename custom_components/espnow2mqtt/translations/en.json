@@ -254,6 +254,9 @@
     "move_full": {
       "message": "{name} has no room for another device, so this one stays where it is"
     },
+    "move_elsewhere": {
+      "message": "Another bridge has this device now. Look which one, then move it from there"
+    },
     "move_unreadable_backup": {
       "message": "{name} found a backup of earlier devices that it can't open. Enter the key of that backup first. The device stays where it is"
     },

@@ -602,8 +602,9 @@ class Bridge {
   void continue_move(uint64_t now, Effects& out);
   Result<std::string> handover_of(const Mac& mac, const Device& device) const;
   void end_move(const char* result, Effects& out);
-  void device_left(const Mac& mac, const Key& key, std::optional<Seq> last, Effects& out);
+  void device_left(const Mac& mac, const Device& device, uint32_t new_epoch, Effects& out);
   bool is_silent_for(const Key& key) const;
+  bool expects_device(uint64_t now) const;
   bool hear_moved(const Mac& mac, ByteView frame, uint64_t now, Effects& out);
   bool has_room_for(size_t description) const;
   void say_what_shows(Device& device, const Header& header, const Result<void>& described,

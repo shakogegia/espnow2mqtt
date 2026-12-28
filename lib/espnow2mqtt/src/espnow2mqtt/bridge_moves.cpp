@@ -23,6 +23,9 @@ constexpr uint32_t kExpectForMs = 15000;
 constexpr uint32_t kSameQuestionMs = 6000;
 static_assert(kAskForMs < kSameQuestionMs);
 static_assert(kSameQuestionMs + kRequestLifetimeMs + kGiveForMs <= kExpectForMs);
+// Between a new epoch and those of before. They may have grown a little since the other bridge
+// heard them, so it is less than the other one adds.
+constexpr uint32_t kLeastDistance = 0x80000;
 // With the description. A bridge on a USB cable can't get more in one message
 constexpr size_t kMaxSettings = 5000;
 
@@ -60,8 +63,8 @@ void Bridge::move(const Mac& mac, const Device& device, std::string_view order, 
     refusal = Error::UnknownDevice;
   } else if (link_ != Link::Settled) {
     refusal = Error::Offline;
-  } else if (move_) {
-    refusal = Error::Busy;
+  } else if (move_ || expects_device(now)) {
+    refusal = Error::Busy;  // a move changes the epochs that this bridge has told another one
   } else if (download_ && download_->device == mac) {
     refusal = Error::Updating;
   }
@@ -156,15 +159,18 @@ bool Bridge::is_silent_for(const Key& key) const {
   return device != devices_.end() && device->second.key.bytes == key.bytes;
 }
 
-// The other bridge has published itself as the owner, with the same key.
-void Bridge::device_left(const Mac& mac, const Key& key, std::optional<Seq> last, Effects& out) {
+// Another bridge has published itself as the owner, with the same key.
+void Bridge::device_left(const Mac& mac, const Device& device, uint32_t new_epoch, Effects& out) {
   if (!move_ || move_->mac != mac) return;
-  if (moved_.size() >= kMaxMoved) moved_.erase(moved_.begin());
-  moved_.insert_or_assign(mac, Moved{key, move_->to, epoch_, last});
-  if (move_->challenge) {
-    given_epoch_ = move_->given_before;
-    out.given_epoch = given_epoch_;
+  if (!move_->challenge || new_epoch < move_->epoch) {
+    // One that took it in an earlier move, and says so only now. The one of this move may have it
+    // too, so given_epoch_ stays.
+    return end_move(error_name(Error::UnknownDevice), out);
   }
+  if (moved_.size() >= kMaxMoved) moved_.erase(moved_.begin());
+  moved_.insert_or_assign(mac, Moved{device.key, move_->to, epoch_, device.replay.last()});
+  given_epoch_ = move_->given_before;
+  out.given_epoch = given_epoch_;
   end_move("moved", out);
 }
 
@@ -229,6 +235,10 @@ void Bridge::on_move(std::string_view text, uint64_t now, Effects& out) {
 
 // The bridge that gets the device
 
+bool Bridge::expects_device(uint64_t now) const {
+  return expected_ && now - expected_->since < kExpectForMs;
+}
+
 void Bridge::on_move_asked(const Mac& mac, const std::string& by, uint64_t now, Effects& out) {
   const auto known = devices_.find(mac);
   std::optional<Error> refusal;
@@ -238,7 +248,7 @@ void Bridge::on_move_asked(const Mac& mac, const std::string& by, uint64_t now, 
     refusal = Error::UnreadableBackup;  // or the first device would push out the backup of others
   } else if (known != devices_.end() && !known->second.elsewhere) {
     refusal = Error::AlreadyPaired;
-  } else if (expected_ && expected_->from != by && now - expected_->since < kExpectForMs) {
+  } else if (move_ || (expects_device(now) && expected_->from != by)) {
     refusal = Error::Busy;
   } else if (device_count() >= kMaxDevices) {
     refusal = Error::TooManyDevices;
@@ -266,8 +276,7 @@ void Bridge::on_move_asked(const Mac& mac, const std::string& by, uint64_t now, 
 
 void Bridge::on_handover(const std::string& by, std::string_view text, uint64_t now,
                          Effects& out) {
-  if (!expected_ || expected_->from != by || !backup_key_) return;
-  if (now - expected_->since >= kExpectForMs) return;
+  if (!expects_device(now) || expected_->from != by || !backup_key_) return;
   const Mac mac = expected_->mac;
   const auto refuse = [&](Error reason) {
     out.refused = reason;
@@ -285,7 +294,9 @@ void Bridge::on_handover(const std::string& by, std::string_view text, uint64_t 
     return refuse(Error::NoMemory);
   }
   // It is either the epoch that this bridge has, or far above all that it may use
-  if (handover->epoch > epoch_ && handover->epoch <= std::max(reserved_epoch_, given_epoch_)) {
+  const uint32_t highest = std::max(reserved_epoch_, given_epoch_);
+  if (handover->epoch > epoch_ &&
+      (handover->epoch <= highest || handover->epoch - highest < kLeastDistance)) {
     return refuse(Error::BadValue);
   }
   take_device(*handover, std::max(handover->epoch, epoch_), now, out);

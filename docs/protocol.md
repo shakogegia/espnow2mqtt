@@ -1002,7 +1002,7 @@ A device moves without a new pairing when its bridge gives its key to another on
 |---|---|---|
 | Old bridge | `ask <from> <mac>` | Can you take this device? Every second, for at most 5 seconds |
 | New bridge | `ready <from> <mac> <text>` | Yes, with its challenge and its epochs |
-| New bridge | `refused <from> <mac> <error>` | No, with the name of the error, such as `TooManyDevices`, `Busy` while it waits for the device of another bridge, or `UnreadableBackup` while there is a backup under its name that it can't open |
+| New bridge | `refused <from> <mac> <error>` | No, with the name of the error, such as `TooManyDevices`, `Busy` while it waits for the device of another bridge or gives one away itself, or `UnreadableBackup` while there is a backup under its name that it can't open |
 | Old bridge | `give <from> <text>` | The device. Every second, for at most 6 seconds |
 
 The texts of `ready` and `give` are encrypted like a [backup](#backup-message), with `e2m-ready-1:` and `e2m-move-1:` as the prefixes.
@@ -1011,10 +1011,14 @@ The texts of `ready` and `give` are encrypted like a [backup](#backup-message), 
 2. Only the first `ready` counts. The old bridge chooses the `epoch` with which the new one has to begin, as described below. It saves this epoch and publishes its own backup with it before it gives the key away.
 3. The old bridge sends the device a [`Nudge`](#nudge) and is silent for it from then on, for at most 9 seconds: it sends the device nothing and accepts nothing from it. It waits until 3 seconds have passed since the last packet that it accepted, so that the new bridge can't accept the same one again.
 4. The plaintext of `give` is the challenge (8 bytes), the `epoch` for the new bridge (`u32`), the device's MAC address (6) and key (16), a byte with bit 0 set if the device is always on, the length of the settings that wait for it (`u16`), these settings, and its description if the bridge has one.
-5. The new bridge checks the challenge and the MAC address. If the epoch in the message is higher than its own, it goes on with that one for all of its devices. It saves the epoch, then the device, and then publishes itself as the [owner](#owner-of-a-device) and announces the device.
-6. The old bridge sees the same mark with a higher epoch, deletes the key and publishes `<mac> <new bridge> moved` to `espnow2mqtt/<name>/move_result`. If the move doesn't work, it publishes the name of the error in place of `moved`, such as `NoAnswer`, `NoBackupKey` or `AuthFailed`.
+5. The new bridge checks the challenge and the MAC address. If the epoch in the message is higher than its own, it goes on with that one for all of its devices. It refuses one that isn't at least 524288 above all that it has reserved or knows, with `BadValue`. It saves the epoch, then the device, and then publishes itself as the [owner](#owner-of-a-device) and announces the device.
+6. The old bridge sees the same mark with the epoch that it chose, or a higher one, deletes the key and publishes `<mac> <new bridge> moved` to `espnow2mqtt/<name>/move_result`. If the move doesn't work, it publishes the name of the error in place of `moved`, such as `NoAnswer`, `NoBackupKey` or `AuthFailed`.
 
 **The epoch.** If the old bridge hears no owner in time, it serves the device again, while the new one may have the key too. The user may then move the device to a third bridge. So each bridge that gets the key begins far above all that may have had it before. The old bridge knows the highest `epoch` of those: the higher one of what it has reserved and what it saved in an earlier move that got no answer. If the new bridge already uses an epoch that is at least 1048576 higher, it keeps that one. Otherwise, it gets the highest `epoch` that either of the two knows, plus 1048576, plus a random number of 20 bits. When the old bridge hears that the move worked, it saves the value from before this move again, because it has deleted its own copy of the key.
+
+A bridge gives no device away while it waits for one, because its epochs would then be other than it said in `ready`.
+
+A bridge from an earlier move without an answer can come back during the next move. Its epoch is lower than the one that the old bridge has just chosen. The old bridge then deletes the key too, but it reports `UnknownDevice` and keeps the saved epoch.
 
 The message of the new owner can still come later. The one with the highest epoch keeps the device, and that is the one of the last move.
 

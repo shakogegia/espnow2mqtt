@@ -114,6 +114,7 @@ async def test_a_device_that_goes_back_is_in_the_activity(hass, entry, two, ws):
         ("Updating", "update_running"),
         ("Busy", "move_running"),
         ("UnreadableBackup", "move_unreadable_backup"),
+        ("UnknownDevice", "move_elsewhere"),
         ("CryptoFailed", "move_failed"),
         (None, "move_unconfirmed"),
     ],

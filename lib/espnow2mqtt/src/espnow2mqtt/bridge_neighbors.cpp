@@ -223,7 +223,7 @@ void Bridge::on_owner(const Mac& mac, std::string_view text, Effects& out) {
     return;
   }
   // Two bridges must never use one key, so this copy goes.
-  device_left(mac, device.key, device.replay.last(), out);
+  device_left(mac, device, owner->epoch, out);
   leave_device(mac, device, out);
   drop_copy(mac, out);
 }

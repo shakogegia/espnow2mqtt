@@ -501,13 +501,14 @@ const std::string kToGarage = "espnow2mqtt/garage/move";
 struct Three {
   Broker broker;
   rig::Device device = hall_device();
+  rig::Device second = other_device();  // of the garage
   Board* house;
   Board* garage;
   Board* attic;
 
   Three() {
     house = &broker.add(kHouse, {device});
-    garage = &broker.add(kGarage, {}, "garage");
+    garage = &broker.add(kGarage, {second}, "garage");
     attic = &broker.add(kAttic, {}, "attic");
     house->epoch = 5000;
     for (Board* board : {house, garage, attic}) {
@@ -515,6 +516,10 @@ struct Three {
       broker.boot(*board);
     }
     broker.run(8000);
+    device.peer_epoch = 5001;
+    broker.hears(*house, device, 1);
+    broker.run(1000);
+    CHECK_EQ(broker.owner_of(device), mac_text(kHouse));
   }
 
   bool has(const Board* board) const { return board->devices.count(device.mac) != 0; }
@@ -530,7 +535,7 @@ struct Three {
   std::string result() const { return last("espnow2mqtt/bridge/move_result"); }
 
   // Its messages about it, and those that the house would get, are lost
-  void take_and_vanish(Board& taker, const std::string& name) {
+  void take_unheard(Board& taker, const std::string& name) {
     const std::string owner = broker.retained[owner_topic(device.mac)];
     order(name);
     for (int i = 0; i < 2000 && !has(&taker); ++i) broker.run(10);
@@ -539,6 +544,9 @@ struct Three {
     house->inbox.clear();
     taker.connected = false;
     taker.bridge->on_mqtt_disconnected();
+  }
+  void take_and_vanish(Board& taker, const std::string& name) {
+    take_unheard(taker, name);
     broker.run(20000);
     CHECK_EQ(result(), "246f28a1b2c3 " + name + " NoAnswer");
     CHECK(has(house));
@@ -580,6 +588,90 @@ TEST(a_bridge_with_a_high_epoch_goes_above_one_that_took_the_device_unheard) {
   home.broker.run(20000);
   CHECK(home.has(home.attic) && !home.has(home.house));
   CHECK(home.attic->epoch - home.garage->epoch >= 0x100000 - kEpochBlock);
+}
+
+TEST(a_bridge_of_an_earlier_move_that_comes_back_does_not_end_the_next_one_as_done) {
+  for (const bool attic_has_it : {false, true}) {
+    Three home;
+    home.take_and_vanish(*home.garage, "garage");
+    if (attic_has_it) {
+      home.take_unheard(*home.attic, "attic");
+    } else {
+      home.attic->subscribed.erase("espnow2mqtt/attic/move");
+      home.order("attic");
+      home.broker.run(1000);
+    }
+    const uint32_t given = home.house->given_epoch;
+    home.broker.connect(*home.garage);
+    home.broker.run(4000);
+    CHECK_EQ(home.result(), std::string("246f28a1b2c3 attic UnknownDevice"));
+    CHECK(home.has(home.garage) && !home.has(home.house));
+    CHECK(home.house->given_epoch == given);
+    if (!attic_has_it) continue;
+    // The house gets it back, while the attic may still use the key
+    home.order("bridge");
+    home.broker.run(20000);
+    CHECK(home.has(home.house) && home.has(home.attic));
+    CHECK(home.house->epoch > home.attic->epoch);
+    CHECK(home.house->epoch - home.attic->epoch >= 0x100000 - 2 * kEpochBlock);
+    home.broker.connect(*home.attic);
+    home.broker.run(20000);
+    CHECK(home.has(home.house) && !home.has(home.attic));
+  }
+}
+
+TEST(a_bridge_does_not_give_and_take_at_the_same_time) {
+  for (const bool gives_first : {false, true}) {
+    Three home;
+    const auto give = [&] {
+      home.broker.publish({"espnow2mqtt/" + mac_text(home.second.mac) + "/set/e2m_move", "attic",
+                           false, true});
+    };
+    if (gives_first) give();
+    home.order("garage");
+    if (!gives_first) {
+      while (home.last("espnow2mqtt/bridge/move").rfind("ready", 0) != 0) home.broker.run(10);
+      give();
+    }
+    home.broker.run(30000);
+    const std::string second = home.last("espnow2mqtt/garage/move_result");
+    CHECK_EQ(home.result(), std::string("246f28a1b2c3 garage ") + (gives_first ? "Busy" : "moved"));
+    CHECK_EQ(second, mac_text(home.second.mac) + " attic " + (gives_first ? "moved" : "Busy"));
+    // The other one works a moment later
+    if (gives_first) {
+      home.order("garage");
+    } else {
+      give();
+    }
+    home.broker.run(20000);
+    CHECK(home.has(home.garage) && !home.has(home.house));
+    CHECK(home.attic->devices.count(home.second.mac) == 1);
+    CHECK(home.garage->devices.count(home.second.mac) == 0);
+  }
+}
+
+TEST(a_bridge_refuses_an_epoch_that_is_too_close) {
+  for (const uint32_t distance : {100u, 0x7FF00u, 0x100000u}) {
+    Three home;
+    home.broker.publish({kToGarage, "ask attic 246f28a1b2ff", false, true});
+    home.broker.run(500);
+    const std::string ready = home.last("espnow2mqtt/attic/move");
+    const Result<Offer> offer = open_offer(kKey, ready.substr(ready.rfind(' ') + 1));
+    REQUIRE_OK(offer);
+    Handover handover;
+    handover.challenge = offer->challenge;
+    handover.mac = offer->mac;
+    handover.key.bytes = {1};
+    handover.epoch = offer->highest + distance;
+    home.broker.publish({kToGarage, "give attic " + *seal_handover(kKey, handover), false, true});
+    home.broker.run(500);
+    const bool took = home.garage->devices.count(handover.mac) == 1;
+    CHECK(took == (distance == 0x100000u));
+    if (!took) {
+      CHECK_EQ(home.last("espnow2mqtt/attic/move"),
+               std::string("refused garage 246f28a1b2ff BadValue"));
+    }
+  }
 }
 
 TEST(a_new_bridge_from_the_backup_goes_above_one_that_took_the_device_unheard) {
