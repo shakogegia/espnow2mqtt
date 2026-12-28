@@ -158,22 +158,6 @@ export const Firmware = (Base) => class extends Base {
     }
   }
 
-  async _checkForUpdate(bridge) {
-    this._checking = bridge.name;
-    try {
-      const { version, is_new: isNew } = await this._call("check_for_update", { bridge: bridge.name });
-      this._fire("hass-notification", {
-        message: isNew
-          ? `Version ${version} of the bridge's firmware is available`
-          : `The bridge is up to date with version ${version}`,
-      });
-    } catch (error) {
-      this._fire("hass-notification", { message: `Can't check for updates. ${error.message}` });
-    } finally {
-      this._checking = undefined;
-    }
-  }
-
   // What can go wrong on an ESP8266, before every install on one
   _renderRisk(devices, withNames) {
     const names = devices.map((d) => this._name(d)).join(", ");

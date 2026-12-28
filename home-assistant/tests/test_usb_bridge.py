@@ -36,6 +36,7 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.espnow2mqtt import (
+    bridge_actions,
     hub as hub_module,
     model,
     update as update_module,
@@ -486,18 +487,24 @@ async def test_it_looks_when_the_bridge_is_back(hass, entry, board, bridge, upda
 
 
 async def test_the_button_that_looks_for_updates(
-    hass, board, bridge, update, aioclient_mock, hass_ws_client
+    hass, board, bridge, update, aioclient_mock, hass_ws_client, monkeypatch
 ):
     button = "button.usb_bridge_0d0e0f_check_for_updates"
 
     async def press():
         await hass.services.async_call("button", "press", {"entity_id": button}, blocking=True)
 
+    monkeypatch.setattr(bridge_actions, "LOOK_EVERY", 0)
     page = await hass_ws_client(hass)
 
-    async def on_page():
-        await page.send_json_auto_id({"type": f"{DOMAIN}/check_for_update", "bridge": "bridge"})
-        return await page.receive_json()
+    async def open_page():
+        """Look without the button."""
+        calls = aioclient_mock.call_count
+        await page.send_json_auto_id({"type": f"{DOMAIN}/subscribe"})
+        await until(lambda: aioclient_mock.call_count > calls)
+
+    def newest():
+        return hass.states.get(update).attributes["latest_version"]
 
     await until(lambda: hass.states.get(button))
     entities = er.async_get(hass)
@@ -506,15 +513,17 @@ async def test_the_button_that_looks_for_updates(
     await press()
     assert hass.states.get(update).attributes["latest_version"] == "1.4.0"
     publish_firmware(aioclient_mock, version="1.5.0")
-    assert (await on_page())["result"] == {"version": "1.5.0", "is_new": True}
+    await open_page()
+    await until(lambda: newest() == "1.5.0")
     publish_firmware(aioclient_mock, version="1.2.3")
-    assert (await on_page())["result"] == {"version": "1.2.3", "is_new": False}
+    await open_page()
+    await until(lambda: newest() == "1.2.3")
     aioclient_mock.clear_requests()
     aioclient_mock.get(MANIFEST, status=404)
     with pytest.raises(HomeAssistantError, match=f"Can't download {MANIFEST}"):
         await press()
-    assert MANIFEST in (await on_page())["error"]["message"]
-    assert hass.states.get(update).attributes["latest_version"] == "1.2.3"
+    await open_page()
+    assert newest() == "1.2.3"
 
     entities.async_update_entity(update, disabled_by=er.RegistryEntryDisabler.USER)
     await until(lambda: hass.states.get(update) is None)

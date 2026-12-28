@@ -43,7 +43,6 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
     _now: { state: true },
     _found: { state: true },
     _bridgesUpdating: { state: true },
-    _checking: { state: true },
     _trying: { state: true },
     _upload: { state: true },
     _buildError: { state: true },
@@ -288,9 +287,9 @@ class Espnow2MqttPanel extends PARTS.reduce((base, part) => part(base), LitEleme
     </div>`;
   }
 
-  _renderIconButton(symbol, text, action, style = "", disabled = false) {
+  _renderIconButton(symbol, text, action, disabled = false) {
     return html`<button
-      class="icon ${style}"
+      class="icon"
       title=${text}
       aria-label=${text}
       ?disabled=${disabled}

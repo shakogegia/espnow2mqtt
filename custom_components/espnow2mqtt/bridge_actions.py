@@ -6,10 +6,15 @@ that ESPHome's integration has for it.
 
 import asyncio
 from collections.abc import Callable
+import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import mqtt
-from homeassistant.components.update import ATTR_INSTALLED_VERSION, ATTR_LATEST_VERSION
+from homeassistant.components.update import (
+    ATTR_IN_PROGRESS,
+    ATTR_INSTALLED_VERSION,
+    ATTR_LATEST_VERSION,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_component import async_update_entity
@@ -34,6 +39,8 @@ from .usb_update import Release, async_install, async_newest_version, usb_update
 if TYPE_CHECKING:
     from .update import BridgeUpdate
 
+_LOGGER = logging.getLogger(__name__)
+
 ANTENNA_ACTION = "set_antenna"
 CHANNEL_ACTION = "set_channel"
 SCAN_ACTION = "scan_channels"
@@ -43,8 +50,8 @@ NAME_ACTION = "set_name"
 
 # How long the bridge has to stay reachable with another antenna. It tries one for 60 seconds.
 ANTENNA_TEST = 10
-LOOK_TIMEOUT = 30  # seconds, for a bridge that looks on the website
-LOOK_POLL = 0.25  # seconds
+# Seconds between two looks for updates, for somebody who opens the page again and again
+LOOK_EVERY = 600
 
 
 class BridgeActions:
@@ -79,6 +86,8 @@ class BridgeActions:
         # By the MAC address of the bridge, those that its devices had trouble with
         self._failed_channels: dict[str, set[int]] = {}
         self.usb_updates: dict[str, BridgeUpdate] = {}  # by the MAC address of the bridge
+        # By the name of the bridge, from when on the page looks for its updates again
+        self._look_again: dict[str, float] = {}
 
     def has_action(self, mac: str | None, action: str) -> bool:
         """Return if somebody can ask the bridge with this MAC address to do that, on a cable or over Wi-Fi."""
@@ -235,46 +244,42 @@ class BridgeActions:
                 raise error("bridge_refused", reason=err.detail) from err
             raise error("usb_unreachable") from err
 
-    async def async_check_for_update(self, name: str) -> dict[str, Any]:
-        """Look for new firmware of a bridge now, and return the newest version."""
-        bridge = self._online_bridge(name)
-        mac, _ = self._bridge_ids.get(name, (None, None))
-        if mac and self._usb_bridges.async_get(mac):
-            await self.async_check_bridge_update(mac)
-        entity_id = self.update_entity(mac, on_usb=self._usb(bridge) is not None)
-        if entity_id is None or (state := self._hass.states.get(entity_id)) is None:
-            raise error("no_update_entity")
-        newest = state.attributes.get(ATTR_LATEST_VERSION)
-        installed = state.attributes.get(ATTR_INSTALLED_VERSION)
-        if self._usb(bridge) is None:
-            newest = await self._async_look_on_wifi(entity_id, installed)
-        return {"version": newest, "is_new": newest != installed}
+    async def async_look_for_updates(self) -> None:
+        """Look for new firmware of the bridges, because somebody opened the page.
 
-    async def _async_look_on_wifi(self, entity_id: str, installed: str | None) -> str:
-        """Let the bridge look, and return the newest version.
-
-        The bridge doesn't say if it failed, or that there is nothing new. So Home Assistant looks
-        on the website as well, and waits until the bridge knows the same.
+        A bridge looks by itself, but only every 6 hours.
         """
-        try:
-            newest = await async_newest_version(self._hass)
-        except HandoverError as err:
-            raise error("bridge_refused", reason=err.detail) from err
+        for bridge in list(self._bridges.values()):
+            now = self._hass.loop.time()
+            if not bridge.online or now < self._look_again.get(bridge.name, 0):
+                continue
+            self._look_again[bridge.name] = now + LOOK_EVERY
+            try:
+                await self._async_look(bridge)
+            except HomeAssistantError as err:
+                # Nobody asked for it, and the bridge looks again by itself
+                _LOGGER.debug("Can't look for an update of %s: %s", bridge.name, err)
+                self._look_again.pop(bridge.name, None)
 
-        def knows() -> bool:
-            state = self._hass.states.get(entity_id)
-            return state is not None and state.attributes.get(ATTR_LATEST_VERSION) == newest
-
-        if newest == installed or knows():
-            return newest
-        await async_update_entity(self._hass, entity_id)
-        try:
-            async with asyncio.timeout(LOOK_TIMEOUT):
-                while not knows():
-                    await asyncio.sleep(LOOK_POLL)
-        except TimeoutError as err:
-            raise error("bridge_cant_look", version=newest) from err
-        return newest
+    async def _async_look(self, bridge: Bridge) -> None:
+        mac, _ = self._bridge_ids.get(bridge.name, (None, None))
+        on_usb = self._usb(bridge) is not None
+        entity_id = self.update_entity(mac, on_usb=on_usb)
+        state = self._hass.states.get(entity_id) if entity_id else None
+        # Somebody who disabled the entity, or built the bridge in ESPHome, wants no updates from here
+        if state is None or state.attributes.get(ATTR_IN_PROGRESS):
+            return
+        if on_usb:
+            await self.async_check_bridge_update(mac)
+            return
+        # The website is faster to ask than the bridge, which only has to look if there is something
+        newest = await async_newest_version(self._hass)
+        known = (
+            state.attributes.get(ATTR_INSTALLED_VERSION),
+            state.attributes.get(ATTR_LATEST_VERSION),
+        )
+        if newest not in known:
+            await async_update_entity(self._hass, entity_id)
 
     async def async_check_bridge_update(self, mac: str) -> None:
         """Look for new firmware of a bridge on a USB cable now, and not only every 6 hours."""
