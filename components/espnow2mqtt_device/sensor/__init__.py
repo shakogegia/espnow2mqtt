@@ -1,4 +1,3 @@
-import esphome.codegen as cg
 from esphome.components import sensor
 from esphome.types import ConfigType
 

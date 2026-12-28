@@ -772,6 +772,7 @@ espnow2mqtt_device:
         for more, internal, size, warns in (
             ("", "", None, True),
             (" of the heat pump", "", 4266, None),
+            (" of the heat pump", ", disabled_by_default: true", 4348, None),
             (" of the heat pump", ", internal: true", None, False),
         ):
             with self.subTest(more=more, internal=internal):

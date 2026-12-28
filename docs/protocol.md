@@ -369,12 +369,26 @@ An `options` field with a count of 0 means no options. A `Sensor` has no options
 
 #### Extras of a description {#description-extras}
 
-`extras` has room for the fields that later versions add. No type has a meaning yet.
+`extras` has room for the fields that later versions add.
 
 - The bridge skips an extra with a type below 128 that it doesn't know. The device works then, without what that field is for.
 - The bridge refuses a description with an extra from type 128 on that it doesn't know, with `Unsupported`. Those are for a field that a device can't do without.
 
 A bridge before 0.32.0 refuses every extra with `TrailingBytes`. So a device sends an extra only for something that its user has set, and never one for all devices. The guide of what the field is for says which bridge it needs.
+
+| Type | Name | Bytes |
+|---|---|---|
+| 1 | `hints` | For each entity with hints, its `id` as a `u8` and its hints as a `u8` |
+
+A hint says how Home Assistant shows an entity. The [discovery message](#discovery-payload) passes it on. The bridge ignores a hint that doesn't fit the kind of the entity, or that it doesn't know.
+
+| Bit | Hint | Kind |
+|---|---|---|
+| 0 | The text is a password, so Home Assistant shows dots | `Text` |
+| 1 | The entity is off until the user enables it | Every kind |
+| 2 | Show a field to type in | `Number` |
+| 3 | Show a slider | `Number` |
+| 4 | The device can't know the state for sure | `Switch` |
 
 #### Firmware version
 
@@ -1173,6 +1187,9 @@ Every component has these keys, in this order, when they apply.
 | `entity_category` | Entity `entity_category` | When present |
 | `icon` | Entity `icon` | When present |
 | `suggested_display_precision` | The digit in the `options` | `Sensor`, when present |
+| `enabled_by_default` | `false` for hint 1 | When present |
+| `mode` | `password`, `box` or `slider` for the hints 0, 2 and 3 | `Text` and `Number`, when present |
+| `optimistic` | `true` for hint 4 | `Switch`, when present |
 | `expire_after` | `expire_after_s` | When the kind table says yes and `expire_after_s` is above 0 |
 
 - Only the `sensor` and `binary_sensor` platforms accept `expire_after`.

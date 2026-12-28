@@ -8,7 +8,7 @@ The bridge needs little care. If something is wrong, its card on the **ESP-NOW**
 | Enter a new Wi-Fi password | [Change the Wi-Fi](#change-the-wi-fi) |
 | Use a USB cable instead of Wi-Fi, or the other way around | [Switch between Wi-Fi and USB](switch-connection.md) |
 | Move a bridge on a cable to a quieter Wi-Fi channel | [Its Wi-Fi channel](#its-wi-fi-channel) |
-| Use a new board, because the old one broke | [Replace a broken bridge](backup.md#replace-a-broken-bridge) |
+| Use another board, because the old one broke or to get a better one | [Replace the bridge](backup.md#replace-a-broken-bridge) |
 | Move Home Assistant to another computer | [Move Home Assistant](backup.md#move-home-assistant) |
 | Switch the small LED on the board, or see what its blinking means | [LED of the bridge](led.md) |
 | Put it in a case | [Print a case](enclosure.md), and [measure how warm it gets](#chip-temperature) |
