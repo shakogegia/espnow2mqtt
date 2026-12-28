@@ -106,6 +106,7 @@ class HomeAssistant:
         self.session = requests.Session()
         self.session.trust_env = False  # no proxy to this computer
         self.tokens: dict = {}
+        self.has_signals = False
 
     def answers(self) -> bool:
         try:
@@ -188,8 +189,22 @@ def browser():
         browser.close()
 
 
+def wait_for_signals(page: Page, home: HomeAssistant, bridge) -> None:
+    """Let the devices report again if they did so before Home Assistant listened.
+
+    The broker doesn't keep how well the bridge hears them.
+    """
+    panel = page.locator("espnow2mqtt-panel")
+    wait_until(lambda: panel.evaluate("(panel) => panel._data?.devices.length"), "The devices")
+    known = "(panel) => panel._data.devices.every((device) => device.rssi !== null)"
+    if not panel.evaluate(known):
+        bridge("report")
+        wait_until(lambda: panel.evaluate(known), "The signals")
+    home.has_signals = True
+
+
 @pytest.fixture
-def page(home, browser) -> Page:
+def page(home, bridge, browser) -> Page:
     """The ESP-NOW page in a new tab. An error in its script fails the test."""
     context = browser.new_context(
         base_url=home.url, storage_state=home.browser_state(), locale="en-US"
@@ -200,6 +215,8 @@ def page(home, browser) -> Page:
     page.on("pageerror", lambda error: errors.append(f"{error}\n{error.stack}"))
     page.goto("/espnow2mqtt")
     expect(page.get_by_role("heading", name="ESP-NOW", exact=True)).to_be_visible(timeout=30_000)
+    if not home.has_signals:
+        wait_for_signals(page, home, bridge)
     yield page
     context.close()
     # Home Assistant's own scripts miss the integrations that this setup leaves out
