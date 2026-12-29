@@ -80,7 +80,7 @@
           "report_problems": "Tells you when a device stops reporting, a battery is low or the bridge is offline. The ESP-NOW page shows them in any case.",
           "url": "Only if you run ESPHome yourself, such as in its own container or on another computer: the address where you open it, such as `{example}`. The ESP-NOW page can then build and install firmware with one button. If ESPHome is an app in Home Assistant, leave this empty.",
           "username": "Only if ESPHome asks for one.",
-          "password": "Leave it empty if your broker asks for none, or to keep the one from before."
+          "password": "Leave it empty to keep the one from before."
         }
       }
     },
