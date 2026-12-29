@@ -115,6 +115,7 @@ constexpr size_t kFirstRelaySize = 14;
 constexpr size_t kStartSize = 3;
 constexpr size_t kWakesSize = 10;
 constexpr size_t kPassesLongSize = 2;
+constexpr size_t kIsRelaySize = 2;
 
 struct Hello {
   bool listening = false;
@@ -122,6 +123,7 @@ struct Hello {
   std::vector<std::string> paths;  // the Home Assistant states that it wants
   std::vector<HeardDevice> signals{};   // only if the bridge wants them
   std::vector<FirstRelay> first_relays{};  // only if it takes extras
+  bool is_relay = false;                   // the same
   bool passes_long_frames = false;         // the same. A relay can pass them on
   std::optional<Wakes> wakes{};            // the same
   StartReason start = StartReason::None;   // the same. Why the device started, said once

@@ -520,6 +520,7 @@ class Bridge {
   void accept(const Mac& mac, Device& device, const Header& header, const RadioInfo& radio,
               uint64_t now, Effects& out);
   // start is for the message right after a Hello that said it
+  static void note_relay(Device& device);
   void publish_diagnostics(const Header& header, Device& device, uint64_t now, Effects& out);
   Message diagnostics(const Header& header, const Device& device, uint64_t now,
                       StartReason start = StartReason::None) const;

@@ -163,6 +163,16 @@ TEST(hello_says_if_a_relay_passes_on_long_frames) {
   CHECK(decode_hello(*encoded)->passes_long_frames);
 }
 
+TEST(hello_says_if_a_device_is_a_relay) {
+  Hello hello;
+  hello.is_relay = true;
+  Result<Bytes> encoded = encode(hello);
+  REQUIRE_OK(encoded);
+  CHECK_EQ(*encoded, check::hex("08 00 06 00"));
+  CHECK(decode_hello(*encoded)->is_relay);
+  CHECK(!decode_hello(check::hex("08 00 02 00"))->is_relay);
+}
+
 TEST(hello_says_how_long_a_device_was_awake) {
   Hello hello;
   hello.wakes = Wakes{258, 100000};

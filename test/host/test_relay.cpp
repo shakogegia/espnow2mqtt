@@ -433,6 +433,21 @@ bool uses(const Line& line, const Mac& mac, const Mac& relay) {
 
 }  // namespace
 
+// An ESP8266 can't pass on long frames, so nothing else says it
+TEST(a_relay_says_that_it_is_one_before_a_device_needs_it) {
+  Line line({kPlug, kFar}, {true, true});
+  line.nodes[1].config.relay = false;
+  for (Line::Node& node : line.nodes) {
+    node.config.start = StartReason::Power;
+    node.session.emplace(*DeviceSession::boot(node.config, node.flash));
+  }
+  line.reach = 2;
+  line.run(5000);
+  CHECK(way_of(line, kPlug).find(R"("is_relay":true)") != std::string::npos);
+  CHECK(way_of(line, kFar).find("is_relay") == std::string::npos);
+  CHECK(way_of(line, kFar).find(R"("route":"Bridge")") != std::string::npos);
+}
+
 TEST(a_device_uses_the_relay_that_somebody_chose) {
   Line line({kPlug, kLamp, kFar}, {true, true, false});
   line.reach = 3;  // it needs none
@@ -609,7 +624,7 @@ TEST(somebody_can_try_each_way_and_the_choice_of_the_device_stays) {
 
   readings = try_way(line, kFar, "direct", 10);
   CHECK(readings.size() >= 18);
-  for (const std::string& text : readings) CHECK(text.find("relay\"") == std::string::npos);
+  for (const std::string& text : readings) CHECK(text.find("\"relay\"") == std::string::npos);
   CHECK(all_have(readings, R"("way":"direct")"));
   CHECK(try_way(line, kFar, "auto", 10).size() >= 18);
 

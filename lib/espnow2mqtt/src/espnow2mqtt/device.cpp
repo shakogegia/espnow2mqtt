@@ -626,7 +626,12 @@ void DeviceSession::start_hello(uint64_t now, DeviceEffects& out) {
     if (w.answered && config_.listening) hello.paths.push_back(w.path);
   }
   Result<Bytes> payload = encode(hello);
-  // The reason for the start comes before what a relay adds, which takes the room that is left
+  // Nothing else says that an ESP8266 is a relay before a device needs it
+  if (relay_ && takes_extras_ && payload && payload->size() + kIsRelaySize <= kMaxSealedPayload) {
+    hello.is_relay = true;
+    payload = encode(hello);
+  }
+  // The reason for the start comes before the rest that a relay adds, which takes the room that is left
   bool tells_start = false;
   if (takes_extras_ && start_ != StartReason::None) {
     if (payload && payload->size() + kStartSize <= kMaxSealedPayload) {

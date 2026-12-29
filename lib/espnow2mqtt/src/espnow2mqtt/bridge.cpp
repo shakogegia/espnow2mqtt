@@ -358,7 +358,7 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
   if (radio.source == mac) device->heard_at = now;
   if (const auto sender = devices_.find(radio.source); sender != devices_.end()) {
     sender->second.long_range = header.long_range;
-    if (sender->first != mac) sender->second.is_relay = true;
+    if (sender->first != mac) note_relay(sender->second);
   }
   if (header.type == PacketType::Fetch) {
     device->loss.skip(header.seq, header.tries);
@@ -482,6 +482,13 @@ void Bridge::accept(const Mac& mac, Device& device, const Header& header, const 
   }
   const std::optional<Mac> chosen = chosen_radio(mac, device, now);
   if (!chosen || *chosen == radio.source) hear_in_place(header, device, now, out);
+}
+
+// Home Assistant learns it with this Hello or the next packet, and not up to a minute later
+void Bridge::note_relay(Device& device) {
+  if (device.is_relay) return;
+  device.is_relay = true;
+  device.diagnostics_at.reset();
 }
 
 void Bridge::publish_diagnostics(const Header& header, Device& device, uint64_t now,
@@ -649,13 +656,14 @@ Result<void> Bridge::use(Device& device, Incoming& incoming, uint64_t now, Effec
       device.listened_at = now;
       device.watched = std::move(hello->paths);
       device.passes_long_frames = hello->passes_long_frames;
-      if (hello->passes_long_frames) device.is_relay = true;
+      if (hello->is_relay || hello->passes_long_frames) note_relay(device);
       if (hello->listening) device.wakes.reset();
       if (hello->wakes) use_wakes(device, *hello->wakes, now);
       if (hello->start != StartReason::None) device.start_to_tell = hello->start;
       // The next packet can be hours away. Without MQTT, the start waits for a packet with it.
       const bool has_start = device.start_to_tell != StartReason::None;
-      if ((hello->wakes || has_start) && connected()) publish_diagnostics(header, device, now, out);
+      const bool has_news = hello->wakes || has_start || !device.diagnostics_at;
+      if (has_news && connected()) publish_diagnostics(header, device, now, out);
       for (const LogLine& line : hello->lines) publish(log_message(header.origin, line), false, out);
       tell_watched(header, device, out);
       if (hello->confirm) device.commands.confirm(*hello->confirm);
@@ -671,7 +679,7 @@ Result<void> Bridge::use(Device& device, Incoming& incoming, uint64_t now, Effec
         // No frame is authenticated for a relay, so it can name a radio that isn't one
         const auto relay = devices_.find(first.relay);
         if (far == devices_.end() || relay == devices_.end()) continue;
-        relay->second.is_relay = true;
+        note_relay(relay->second);
         far->second.two_relays = {header.origin, first.relay, now};
       }
       return {};

@@ -21,6 +21,7 @@ export const PLACE_SILENT_MS = 4000; // it asks a device that is always on at le
 export const PLACE_READINGS = 40; // also in styles.js
 export const PLACE_TWICE_SINCE = "0.38.0"; // the first version of a device that answers twice a second
 export const PLACE_FAST_SINCE = "0.48.0"; // the same for four times
+export const PLACE_WAYS_SINCE = "0.41.0"; // the first version of a bridge that can try a connection
 export const SEARCH_FROM = 8; // devices
 export const ACTIVITY_ROWS = 8;
 export const LINK_ROWS = 6; // of direct control on the first page
@@ -41,6 +42,13 @@ export function signal(rssi) {
   if (rssi >= -70) return { bars: 3, word: "Good", tone: "good" };
   if (rssi >= -80) return { bars: 2, word: "Fair", tone: "warn" };
   return { bars: 1, word: "Weak", tone: "bad" };
+}
+
+// The same from the last checks of a device, for a relay that can't measure it
+export function answering(share) {
+  if (share >= 0.9) return { word: "Good", tone: "good" };
+  if (share >= 0.7) return { word: "Fair", tone: "warn" };
+  return { word: "Weak", tone: "bad" };
 }
 
 export function lossTone(loss) {
