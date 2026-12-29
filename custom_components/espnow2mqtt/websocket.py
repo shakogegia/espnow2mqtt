@@ -432,12 +432,12 @@ async def ws_create_in_esphome(
 
 @websocket_api.require_admin
 @websocket_api.websocket_command({probatio.Required("type"): f"{DOMAIN}/create_firmware_key"})
-@callback
-def ws_create_firmware_key(
+@websocket_api.async_response
+async def ws_create_firmware_key(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Make the key that signs firmware for the devices, if there is none."""
-    get_hub(hass).firmware.async_create_key()
+    await get_hub(hass).firmware.async_create_key()
     connection.send_result(msg["id"])
 
 

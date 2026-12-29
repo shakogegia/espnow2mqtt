@@ -81,7 +81,7 @@ class Installs:
         self._online_device = online_device
         self._changed = changed
         self.builder = ESPHomeBuilder(hass, entry.options, changed)
-        self.changes = ESPHomeChanges(self.builder)
+        self.changes = ESPHomeChanges(hass, self.builder)
         # What the bridge has to say about the firmware of a device before the next step
         self._awaited: dict[str, tuple[Callable[[Update], bool], asyncio.Future[None]]] = {}
         self._builds: dict[str, Build] = {}
@@ -158,7 +158,7 @@ class Installs:
         if (build := self._builds.get(mac)) and not build.running:
             del self._builds[mac]  # what went wrong there doesn't matter any more
         try:
-            updates = self._firmware.check(image)
+            updates = await self._firmware.async_check(image)
             self._check_firmware(device, updates, chip(image))
             await self._firmware.async_publish(image, updates)
         except FirmwareError as err:
@@ -249,8 +249,9 @@ class Installs:
                         fetch=version is not None,
                         installed=installed,
                     )
-                    found = versions(image)
-                    updates = self._firmware.check(image)
+                    # It looks through the whole file
+                    found = await self._hass.async_add_executor_job(versions, image)
+                    updates = await self._firmware.async_check(image)
                     check_versions(build.file, found, updates)
                     await self.async_update(device.mac, image)
                     self._built[product] = Built(
