@@ -1,7 +1,8 @@
 """A bridge on a USB cable.
 
-It has no Wi-Fi, so this opens the port and brings its messages to the MQTT broker and back. On
-MQTT it then looks like any other bridge.
+It has no Wi-Fi, so this opens the port and brings its messages to the MQTT broker and back,
+through the connection of Home Assistant's MQTT integration. On MQTT it then looks like any other
+bridge.
 """
 
 import asyncio
@@ -14,7 +15,6 @@ import secrets
 import struct
 from typing import Any, override
 
-from homeassistant.components import mqtt
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.util.json import json_loads_object
 
@@ -34,6 +34,7 @@ LOOK_EVERY = 10.0  # seconds, for the bridge on other ports
 CLOSE_TIMEOUT = 2.0  # seconds, for all of it
 WRITE_TIMEOUT = 1.0  # seconds, for the last bytes if nothing reads them
 ANSWER_TIMEOUT = 30.0  # seconds. The LED blinks before the bridge answers.
+ANNOUNCE_AFTER = 1.0  # seconds, for a bridge that says nothing after its subscriptions
 # A board that has just got power needs a few seconds before it answers
 NO_ANSWER_AFTER = 10.0
 
@@ -168,6 +169,7 @@ class UsbBridge(asyncio.Protocol):
         self._broker: Broker | None = None
         self._count = 0  # of the connections to the broker
         self._ready = False  # the bridge knows about the last one
+        self._announced = False  # and is online on it, or will be
         self._late: list[tuple[str, bytes]] = []
         self._is_quiet = False
         self._stopping: set[asyncio.Task[None]] = set()
@@ -274,8 +276,6 @@ class UsbBridge(asyncio.Protocol):
             if self._link.is_silent(now):
                 _LOGGER.warning("The bridge on %s doesn't answer any more", self._open_port)
                 self._new_link()
-            elif self._broker and self._broker.config != self._broker_config():
-                self._stop_broker()
             if self._link.is_open and self._with_broker and not self._broker:
                 self._start_broker()
         elif now - self._asked_at >= ASK_EVERY:
@@ -361,8 +361,9 @@ class UsbBridge(asyncio.Protocol):
             case FromBridge.READY:
                 self._ready = body[:1] == bytes([self._count]) and self._broker is not None
                 if self._ready:
-                    self._broker.async_say("online")
-                    self._set_state(CONNECTED)
+                    # Its subscriptions come next, and then what it has to say
+                    self._announced = False
+                    self._hass.loop.call_later(ANNOUNCE_AFTER, self._announce, self._broker)
             case FromBridge.PUBLISH if len(body) >= 3:
                 size = int.from_bytes(body[1:3], "little")
                 topic = body[3 : 3 + size].decode(errors="replace")
@@ -405,28 +406,19 @@ class UsbBridge(asyncio.Protocol):
 
     # The broker
 
-    def _broker_config(self) -> dict[str, Any] | None:
-        entries = self._hass.config_entries.async_loaded_entries(mqtt.DOMAIN)
-        return dict(entries[0].data) if entries else None
-
     def _start_broker(self) -> None:
         if not self._with_broker or not self.info.get("works") or self._broker:
             return
         self._set_state(NO_BROKER)
-        if (config := self._broker_config()) is None:
-            return
         self._late = []
         self._broker = Broker(
             self._hass,
-            config,
             self.info["availability_topic"],
             on_connected=self._broker_connected,
             on_disconnected=self._broker_disconnected,
             on_message=self._from_broker,
         )
-        self._hass.async_create_background_task(
-            self._broker.async_start(), f"espnow2mqtt broker for {self.port}"
-        )
+        self._broker.async_start()
 
     def _stop_broker(self) -> None:
         broker, self._broker = self._broker, None
@@ -466,8 +458,16 @@ class UsbBridge(asyncio.Protocol):
             return
         self._send(ToBridge.MESSAGE, len(name).to_bytes(2, "little") + name + payload)
 
+    def _announce(self, broker: Broker) -> None:
+        """Say that the bridge is online. The broker gets that after the subscriptions."""
+        if self._ready and not self._announced and broker is self._broker:
+            self._announced = True
+            broker.async_say("online")
+            self._set_state(CONNECTED)
+
     def _publish(self, topic: str, payload: bytes, *, retain: bool) -> None:
         if self._ready:
+            self._announce(self._broker)
             self._broker.async_publish(topic, payload, retain=retain)
         elif retain:
             # It was on its way when the broker went, and the bridge won't repeat it. Without the

@@ -272,7 +272,7 @@ The signature is the same as for [a device](#firmware-updates), because it works
 - **No forward secrecy.** Someone who records packets and gets the key later can read them.
 - **The broker is trusted.** Anyone who can publish to `espnow2mqtt/#` can control the devices and permit joining. Use a separate MQTT user with access rules.
 - **A new bridge is trusted when Home Assistant first connects it.** Home Assistant finds it in your network and gives it the MQTT login after you agree. Another device in your network could pretend to be a new bridge, and would then get that login. Agree only when you have just installed a bridge.
-- **A bridge on a USB cable uses the login of Home Assistant.** So Home Assistant passes on only the topics that a bridge needs: `espnow2mqtt/…`, `statestream/…` and the discovery of its own devices. Within those, it can do what every bridge can.
+- **A bridge on a USB cable uses the MQTT connection of Home Assistant.** So Home Assistant passes on only the topics that a bridge needs: `espnow2mqtt/…`, `statestream/…` and the discovery of its own devices. Within those, it can do what every bridge can.
 - **Whoever takes over the project on GitHub.** The [signature of the bridge's updates](#updates-of-the-bridge) protects against a changed website or download, but GitHub has one of the keys. The Home Assistant integration comes from GitHub too, without a signature. The first installation from the browser isn't checked either, because a new board has no key yet. And a changed website could still offer a bridge the signed firmware of another kind of bridge, such as the one for USB. The bridge would then need a cable, but nobody would get its keys.
 
 ### Known gaps in delivery
@@ -378,7 +378,7 @@ The bridge is an ESPHome component. It reaches Home Assistant in one of two ways
 
 **USB.** The [bridge plugs into the computer](usb.md) that runs Home Assistant and never joins Wi-Fi, so its channel stays the same.
 
-- Home Assistant's ESP-NOW integration opens the port. For each bridge it keeps an MQTT connection of its own to the broker, with its own last will. The bridge asks it to publish and subscribe. So on MQTT, both kinds of bridges look the same, and the integration knows nothing about the devices' packets.
+- Home Assistant's ESP-NOW integration opens the port. The bridge asks it to publish and subscribe, and it does that through the connection of Home Assistant's MQTT integration, so the bridge needs no login. That connection has no last will for the bridge. The integration says `offline` when the bridge or Home Assistant goes, and after a start if a bridge that the broker still calls online hasn't come back within 90 seconds. So on MQTT, both kinds of bridges look the same, and the integration knows nothing about the devices' packets.
 - The bridge shares the port with ESPHome's log. Its messages are in frames between zero bytes, encoded with COBS and checked with a CRC-32. What is outside of them is the log.
 - Both ends number their bytes, confirm what arrived, and send the rest again. A serial line has no flow control, so at most 2 KB are on their way.
 - Each start of either end begins a new session. After 10 seconds without a frame, the other end is gone.

@@ -27,6 +27,9 @@ from .usb_update import check_button_id
 NO_PIN = 255
 USB_MANIFEST = "/manifest-usb"  # in the address of the firmware from the browser
 SWITCHING = "switching"  # a state, while the bridge changes to Wi-Fi
+# Seconds without a bridge until its "online" on the broker is taken for a leftover. A bridge
+# reports its health every 60.
+GONE_AFTER = 90.0
 
 
 def usb_bridge_title(mac: str) -> str:
@@ -77,6 +80,7 @@ class UsbBridges:
         self._bridges: dict[str, UsbBridge] = {}  # by subentry
         self._borrowed: set[str] = set()  # subentries, with their port
         self._leaving: set[str] = set()  # subentries
+        self._gone_since: dict[str, float] = {}  # subentries whose bridge isn't connected
         self._unsubscribe: list[CALLBACK_TYPE] = []
 
     async def async_start(self) -> None:
@@ -137,6 +141,31 @@ class UsbBridges:
             await self._async_follow()
 
     @callback
+    def async_gone(self) -> list[str]:
+        """Return the MAC addresses of the bridges that have not been connected for a while."""
+        self._note_gone()
+        now = self._hass.loop.time()
+        return [
+            subentry.unique_id
+            for subentry in self._wanted()
+            if subentry.unique_id
+            and subentry.subentry_id not in self._leaving
+            and now - self._gone_since.get(subentry.subentry_id, now) >= GONE_AFTER
+        ]
+
+    def _note_gone(self) -> None:
+        now = self._hass.loop.time()
+        wanted = {subentry.subentry_id for subentry in self._wanted()}
+        for subentry_id in wanted:
+            bridge = self._bridges.get(subentry_id)
+            if bridge and bridge.state == CONNECTED:
+                self._gone_since.pop(subentry_id, None)
+            else:
+                self._gone_since.setdefault(subentry_id, now)
+        for subentry_id in self._gone_since.keys() - wanted:
+            del self._gone_since[subentry_id]
+
+    @callback
     def async_all(self) -> list[UsbBridge]:
         """Return the bridges that answer."""
         return [bridge for bridge in self._bridges.values() if bridge.is_there]
@@ -187,6 +216,7 @@ class UsbBridges:
                 self._async_replace(subentry, bridge.mac)
             if bridge and bridge.state == CONNECTED and CONF_REPLACES in subentry.data:
                 self._async_leave_wifi(subentry)
+        self._note_gone()
         self._changed()
 
     @callback
@@ -275,6 +305,7 @@ class UsbBridges:
                 )
                 self._bridges[subentry_id] = bridge
                 bridge.async_start()
+        self._note_gone()
         if old or new:
             self._changed()
 

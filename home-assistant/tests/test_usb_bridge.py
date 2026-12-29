@@ -27,7 +27,6 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er, 
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from paho.mqtt.enums import MQTTProtocolVersion
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -41,6 +40,7 @@ from custom_components.espnow2mqtt import (
     model,
     update as update_module,
     usb_bridge,
+    usb_bridges,
     usb_broker,
     usb_link,
 )
@@ -904,29 +904,78 @@ async def test_a_message_on_its_way_when_the_broker_goes(hass, entry, broker, bo
     assert device.replace("09", "08") not in seen
 
 
-async def test_the_login_of_the_mqtt_integration(hass, tmp_path, monkeypatch):
-    def client(**config):
-        nothing = {
-            f"on_{what}": lambda *_: None for what in ("connected", "disconnected", "message")
-        }
-        config = {"broker": "nas", **config}
-        return usb_broker.Broker(hass, config, "a/availability", **nothing)._new_client()
+async def test_the_broker_has_a_subscription_before_what_follows_it(hass, entry):
+    """Somebody who answers what the bridge says reaches the bridge, as with a bridge on Wi-Fi.
 
-    plain = client()
-    assert plain.username is None
-    assert plain.transport == "tcp"
-    assert plain.protocol == MQTTProtocolVersion.MQTTv311
-    assert client(protocol="5").protocol == MQTTProtocolVersion.MQTTv5
-    assert client(protocol="3.1").protocol == MQTTProtocolVersion.MQTTv31
-    full = client(
-        username="me", password="secret", transport="websockets", ws_path="/mqtt",
-        ws_headers={"a": "b"}, certificate="auto", tls_insecure=True,
-    )  # fmt: skip
-    assert (full.username, full.password) == ("me", "secret")
-    assert full.transport == "websockets"
-    assert (full._websocket_path, full._websocket_extra_headers) == ("/mqtt", {"a": "b"})
-    assert full._ssl
-    assert full._tls_insecure
-    assert (full._will_topic, full._will_payload, full._will_retain) == (
-        b"a/availability", b"offline", True,
-    )  # fmt: skip
+    Home Assistant collects subscriptions for a moment before it sends them to the broker.
+    """
+    got = []
+    said = []
+    bridge = usb_broker.Broker(
+        hass,
+        "a/availability",
+        on_connected=lambda: said.append("connected"),
+        on_disconnected=lambda: said.append("disconnected"),
+        on_message=lambda topic, payload: got.append((topic, payload)),
+    )
+    bridge.async_start()
+    assert said == ["connected"]
+
+    @callback
+    def answer(msg):
+        said.append(msg.payload)
+        if msg.topic == "a/state":
+            hass.async_create_task(mqtt.async_publish(hass, "a/set/light", "ON"))
+
+    for topic in ("a/state", "a/availability"):
+        await mqtt.async_subscribe(hass, topic, answer)
+    # Something else in Home Assistant reads the same topic as text
+    await mqtt.async_subscribe(hass, "a/set/light", lambda msg: None)
+    await asyncio.sleep(1)
+
+    bridge.async_subscribe("a/set/+")
+    bridge.async_subscribe("a/set/light")
+    bridge.async_say("online")
+    bridge.async_publish("a/state", b"1", retain=False)
+    await until(lambda: got)
+    await asyncio.sleep(0.5)
+    assert said == ["connected", "online", "1"]
+    # Once, as a broker sends it to a connection with two subscriptions that it fits
+    assert got == [("a/set/light", b"ON")]
+
+    bridge.async_unsubscribe("a/set/light")
+    bridge.async_unsubscribe("a/set/+")
+    await mqtt.async_publish(hass, "a/set/light", "OFF")
+    await bridge.async_stop("offline")
+    await until(lambda: said[-1] == "offline")
+    assert len(got) == 1
+    # Nothing comes after the end
+    bridge.async_publish("a/state", b"2", retain=False)
+    await asyncio.sleep(0.2)
+    assert said[-1] == "offline"
+
+
+async def test_online_stays_from_a_home_assistant_that_ended_without_a_word(
+    hass, entry, board, bridge, monkeypatch
+):
+    """The connection of Home Assistant has no last will for the bridge."""
+    hub = entry.runtime_data
+    board.unplug()
+    await until(lambda: not bridge()["online"])
+    await mqtt.async_publish(hass, "espnow2mqtt/bridge/availability", "online", 0, True)
+    await until(lambda: bridge()["online"])
+    hub._find_problems(dt_util.utcnow())
+    await asyncio.sleep(0.5)
+    assert bridge()["online"]  # the cable may be back in a moment
+
+    # A bridge that is on Wi-Fi since then is heard of every minute
+    monkeypatch.setattr(usb_bridges, "GONE_AFTER", 0)
+    await mqtt.async_publish(hass, "espnow2mqtt/bridge/health", '{"uptime": 1}')
+    await asyncio.sleep(0.5)
+    hub._find_problems(dt_util.utcnow())
+    await asyncio.sleep(0.5)
+    assert bridge()["online"]
+
+    monkeypatch.setattr(hub_module, "GONE_AFTER", 0)
+    hub._find_problems(dt_util.utcnow())
+    await until(lambda: not bridge()["online"])
