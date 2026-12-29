@@ -98,7 +98,7 @@ The board also needs an antenna that reaches your devices, because it still talk
 
 `connection: ethernet`, under `espnow2mqtt:`, is the important line. With `choose_channel: true`, a new bridge listens for the Wi-Fi networks around it, and takes the quietest of the channels 1, 6 and 11. Without it, it uses the one under `espnow:`.
 
-[Its Wi-Fi channel](bridge.md#its-wi-fi-channel) says how to change it later. That needs the two `actions:` in the config, and the board under **ESPHome** in Home Assistant.
+[Its Wi-Fi channel](bridge.md#its-wi-fi-channel) says how to change it later. That needs the lines under `actions:` in the config, and the board under **ESPHome** in Home Assistant. A config from before version 0.48.0 needs them [copied again](https://github.com/shakogegia/espnow2mqtt/blob/stable/firmware/bridge-ethernet.yaml): with `seal_key`, the bridge tells Home Assistant which bridge it is.
 
 ## From Wi-Fi or USB to a network cable {#switch}
 

@@ -38,9 +38,10 @@ from .const import (
     DOMAIN,
     SUBENTRY_USB_BRIDGE,
 )
+from .esphome_bridge import HandoverError
 from .esphome_builder import ESPHome, full_url
 from .firmware import FirmwareError
-from .handover import HandoverError, async_hand_over
+from .handover import async_hand_over
 from .improv import async_find_wifi_bridge
 from .markdown import as_text
 from .mqtt_login import (

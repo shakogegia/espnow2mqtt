@@ -153,7 +153,7 @@ async def test_a_bridge_changes_to_wifi(hass, entry, bridge, esphome, restarts, 
     assert restarts[0].wifi == ("Attic", PASSWORD)
     assert not entry.subentries
     (added,) = hass.config_entries.async_entries("esphome")
-    ((action, login),) = esphome.calls
+    ((action, login),) = esphome.logins
     assert (action, login) == ("connect_mqtt", MQTT_LOGIN)
     assert entry.data["mqtt"] == MQTT_LOGIN  # for the next bridge
     assert PASSWORD not in caplog.text

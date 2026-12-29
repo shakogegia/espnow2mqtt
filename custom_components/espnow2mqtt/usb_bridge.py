@@ -20,7 +20,7 @@ from homeassistant.util.json import json_loads_object
 
 from . import usb_link
 from .channels import Load, parse_loads
-from .handover import HandoverError
+from .esphome_bridge import HandoverError
 from .usb_broker import Broker
 from .usb_link import FromBridge, Request, ToBridge, UsbLink
 

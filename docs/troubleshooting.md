@@ -41,6 +41,14 @@ If the **ESP-NOW** page says that Home Assistant is not connected to the MQTT br
 
 After a restart of the broker, the bridge connects again by itself. You don't have to restart or pair anything.
 
+## ESPHome ignores the bridge, or asks for its key {#esphome-entry}
+
+Home Assistant reaches a bridge on Wi-Fi through its ESPHome integration, and adds the bridge there when you add it under **ESP-NOW**. It changes nothing that ESPHome has already. So in these cases the form says that you have to do something under **Settings > Devices & services** first:
+
+- **ESPHome was told to ignore this bridge.** Somebody selected **Ignore** on it. Open the filter at the top, turn on **Show ignored**, and select **Stop ignoring** on the bridge. Then press **Submit** again.
+- **ESPHome asks for something about this bridge.** ESPHome has the bridge from before, with an encryption key that the bridge lost when you installed it again with **Erase**. ESPHome shows that the bridge needs attention. Open that and confirm that the bridge has no encryption any more. Home Assistant then gives it a new key. You can also delete the bridge from ESPHome. Then press **Submit** again.
+- **This bridge needs its update first.** Its firmware is older than version 0.48.0, and takes the MQTT login only in a form that everything in Home Assistant could read. Open the bridge under **ESPHome**, install the update under **Firmware**, and press **Submit** again. **Connect** on the card of a bridge says the same.
+
 ## The bridge is offline after a change of the MQTT login or address {#mqtt-login}
 
 The bridge has its own copy of the login and the address of your MQTT broker. The address changes, for example, when you [move Home Assistant to another computer](backup.md#move-home-assistant). On the **ESP-NOW** page, its card says that it can't connect to MQTT. First change [the MQTT login for bridges](integration.md#mqtt-login) if it is no longer right: under **Settings > Devices & services > ESP-NOW**, open the menu with the three dots and select **Reconfigure**. Then press **Connect** on the card, and the bridge gets both from Home Assistant. A bridge that you built in ESPHome has them in ESPHome's secrets.

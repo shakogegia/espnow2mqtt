@@ -1,51 +1,40 @@
 """Gives a new bridge the MQTT server and login that its owner typed.
 
 The bridge is an ESPHome device. ESPHome's integration connects to it and sets its encryption
-key, and then the bridge accepts the login through its action connect_mqtt.
+key, and makes an action in Home Assistant for each action of the bridge. The login goes through
+one of those, sealed for the bridge: see esphome_bridge.py.
 """
 
 import asyncio
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 import ipaddress
 import socket
 from typing import Any
 
 from homeassistant.components import mqtt
-from homeassistant.components.update import DOMAIN as UPDATE_DOMAIN
-from homeassistant.config_entries import (
-    SOURCE_IGNORE,
-    SOURCE_REAUTH,
-    SOURCE_ZEROCONF,
-    ConfigEntry,
-)
+from homeassistant.config_entries import SOURCE_IGNORE, SOURCE_REAUTH, SOURCE_ZEROCONF
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
+from .esphome_bridge import (
+    CONNECT_TIMEOUT,
+    ESPHOME,
+    HandoverError,
+    async_send_secret,
+    is_reachable,
+    name_from_network,
+)
 from .mqtt_login import DEFAULT_PORT
+from .sealed import MQTT_LOGIN, mqtt_login_secret
 
-ESPHOME = "esphome"
-PROJECT = "shakogegia.espnow2mqtt"
-ACTION = "connect_mqtt"
-NOISE_KEY = "noise_psk"
+ACTION = "connect_mqtt_sealed"
+PLAIN_ACTION = "connect_mqtt"  # all that a bridge before version 0.48.0 has
 UNREACHABLE = "Can't reach"  # how the bridge says so, in mqtt_login.cpp
 
-CONNECT_TIMEOUT = 45  # seconds, with the reconnect after ESPHome sets the key
-ANSWER_TIMEOUT = 30  # seconds. The bridge answers within 20.
 POLL = 0.5  # seconds
-
-
-class HandoverError(HomeAssistantError):
-    """What went wrong. The key is one of the errors in translations."""
-
-    def __init__(self, key: str, detail: str = "") -> None:
-        """Keep the bridge's own words, if there are any."""
-        super().__init__(detail or key)
-        self.key = key
-        self.detail = detail
+SETTLE = 3.0  # seconds. ESPHome shows the entities of a bridge a moment before its actions
 
 
 def login_for_bridge(login: Mapping[str, Any]) -> dict[str, Any]:
@@ -83,17 +72,23 @@ async def _async_broker_address(hass: HomeAssistant, host: str) -> str | None:
     return None if ipaddress.ip_address(address).is_loopback else address
 
 
-async def async_give_login(
-    hass: HomeAssistant,
-    entry: ConfigEntry,
-    login: Mapping[str, Any],
-    *,
-    may_reload: bool = False,
+async def _async_send(
+    hass: HomeAssistant, name: str, login: Mapping[str, Any], wait: float = 0
 ) -> None:
-    """Let the bridge connect with the login that somebody typed. Raises HandoverError."""
+    secret = mqtt_login_secret(login["host"], login["port"], login["username"], login["password"])
+    await async_send_secret(hass, name, ACTION, MQTT_LOGIN, secret, wait=wait)
+
+
+async def async_give_login(
+    hass: HomeAssistant, name: str, login: Mapping[str, Any], *, wait: float = 0
+) -> None:
+    """Let the bridge whose actions start like this connect with the login that somebody typed.
+
+    Raises HandoverError.
+    """
     for_bridge = login_for_bridge(login)
     try:
-        await async_call_bridge(hass, entry, ACTION, for_bridge, may_reload=may_reload)
+        await _async_send(hass, name, for_bridge, wait)
     except HandoverError as err:
         if for_bridge["host"] or not err.detail.startswith(UNREACHABLE):
             raise
@@ -101,7 +96,7 @@ async def async_give_login(
         if (address := await _async_broker_address(hass, login.get(CONF_HOST, ""))) is None:
             raise
         try:
-            await async_call_bridge(hass, entry, ACTION, {**for_bridge, "host": address})
+            await _async_send(hass, name, {**for_bridge, "host": address})
         except HandoverError as second:
             # Nothing there either, such as the inner address of an add-on
             raise err if second.detail.startswith(UNREACHABLE) else second from None
@@ -113,137 +108,20 @@ async def async_hand_over(
     """Connect the bridge to MQTT. Raises HandoverError, and can then run again."""
     if not hass.config_entries.async_loaded_entries(mqtt.DOMAIN):
         raise HandoverError("mqtt_missing")  # or nothing here would hear of the bridge
-    entry = await _async_esphome_entry(hass, mac, found)
-    await async_give_login(hass, entry, login, may_reload=True)
+    await _async_add_to_esphome(hass, mac, found)
+    name = name_from_network(found)
+    await _async_wait_for_action(hass, mac, name)
+    await async_give_login(hass, name, login, wait=CONNECT_TIMEOUT)
 
 
-@callback
-def _bridges(hass: HomeAssistant) -> list[ConfigEntry]:
-    """Return the bridges in ESPHome's integration."""
-    found = []
-    for entry in hass.config_entries.async_loaded_entries(ESPHOME):
-        data = getattr(entry, "runtime_data", None)
-        project = getattr(getattr(data, "device_info", None), "project_name", "")
-        if (project or "").startswith(PROJECT):
-            found.append(entry)
-    return found
-
-
-def _with_mac(entries: list[ConfigEntry], mac: str | None) -> ConfigEntry | None:
-    return next((e for e in entries if (e.unique_id or "").replace(":", "") == mac), None)
-
-
-@callback
-def leftover_entry(hass: HomeAssistant, mac: str) -> ConfigEntry | None:
-    """Return the entry in ESPHome's integration with this MAC address, if it can't reach it."""
-    entries = hass.config_entries.async_entries(
-        ESPHOME, include_ignore=False, include_disabled=False
-    )
-    entry = _with_mac(entries, mac)
-    data = getattr(entry, "runtime_data", None)
-    return None if getattr(data, "available", False) else entry
-
-
-@callback
-def is_in_esphome(hass: HomeAssistant, mac: str) -> bool:
-    """Return if ESPHome's integration has something with this MAC address, or ignores it."""
-    return _with_mac(hass.config_entries.async_entries(ESPHOME), mac) is not None
-
-
-@callback
-def wifi_bridge(hass: HomeAssistant, mac_end: str) -> ConfigEntry | None:
-    """Return the bridge in ESPHome's integration whose MAC address ends like this."""
-    return next(
-        (e for e in _bridges(hass) if (e.unique_id or "").replace(":", "").endswith(mac_end)), None
-    )
-
-
-@callback
-def bridges_with_action(
-    hass: HomeAssistant, name: str, macs: Collection[str] = ()
-) -> list[ConfigEntry]:
-    """Return the bridges in ESPHome's integration that have this action.
-
-    One with its own YAML has another project, so it counts only if its address is in macs.
-    """
-    entries = {entry.entry_id: entry for entry in _bridges(hass)}
-    for mac in macs:
-        if entry := _with_mac(hass.config_entries.async_loaded_entries(ESPHOME), mac):
-            entries[entry.entry_id] = entry
-    return [e for e in entries.values() if _action(getattr(e, "runtime_data", None), name)]
-
-
-@callback
-def bridge_with_action(hass: HomeAssistant, mac: str | None, name: str) -> ConfigEntry | None:
-    """Return the bridge with this MAC address, if it has the action.
-
-    It can have its own YAML, so its project doesn't matter.
-    """
-    entry = _with_mac(hass.config_entries.async_loaded_entries(ESPHOME), mac)
-    return entry if entry and _action(getattr(entry, "runtime_data", None), name) else None
-
-
-@callback
-def update_of_bridge(hass: HomeAssistant, mac: str | None) -> str | None:
-    """Return the entity for the bridge's own firmware, which a bridge from the browser has."""
-    if (entry := _with_mac(_bridges(hass), mac)) is None:
-        return None
-    for entity in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id):
-        # ESPHome's dashboard adds one, too, for a bridge that it built. Its id is only the address.
-        if entity.domain == UPDATE_DOMAIN and entity.unique_id != entry.unique_id:
-            return entity.entity_id
-    return None
-
-
-def _action(data: Any, name: str) -> Any | None:
-    services = getattr(data, "services", None) or {}
-    return next((a for a in services.values() if a.name == name), None)
-
-
-async def async_call_bridge(
-    hass: HomeAssistant,
-    entry: ConfigEntry,
-    name: str,
-    values: dict[str, Any],
-    *,
-    may_reload: bool = False,
-    has_answer: bool = False,
-) -> bytes:
-    """Run an action of the bridge, only over an encrypted connection. Raises HandoverError.
-
-    With has_answer, this returns the JSON that the action answers with.
-
-    Not through Home Assistant's own action, because everyone could then see the secrets in its
-    events.
-    """
-    client, action = await _async_action(hass, entry, name, may_reload)
-    # Only here, because ESPHome's integration installs it
-    from aioesphomeapi import APIConnectionError  # noqa: PLC0415
-
-    try:
-        answer = await client.execute_service(
-            action, values, return_response=has_answer, timeout=ANSWER_TIMEOUT
-        )
-    except (APIConnectionError, TimeoutError) as err:
-        raise HandoverError("no_answer") from err
-    if not answer.success:
-        raise HandoverError("refused", answer.error_message)
-    return answer.response_data if has_answer else b""
-
-
-async def _async_esphome_entry(
-    hass: HomeAssistant, mac: str, found: ZeroconfServiceInfo
-) -> ConfigEntry:
-    """Return the bridge's entry in ESPHome's integration, and add it if there is none."""
+async def _async_add_to_esphome(hass: HomeAssistant, mac: str, found: ZeroconfServiceInfo) -> None:
+    """Let ESPHome's integration add the bridge, if it doesn't have it."""
     entries = hass.config_entries
-    entry = entries.async_entry_for_domain_unique_id(ESPHOME, mac)
-    if entry and entry.source == SOURCE_IGNORE:
-        # ESPHome refuses an ignored device, and now somebody wants it
-        await entries.async_remove(entry.entry_id)
-    elif entry:
-        if entry.data.get(NOISE_KEY) and _has_no_key(found):
-            await _async_forget_key(hass, entry, found)
-        return entry
+    if entry := entries.async_entry_for_domain_unique_id(ESPHOME, mac):
+        if entry.source == SOURCE_IGNORE:
+            # ESPHome refuses an ignored device, and only its owner can change that
+            raise HandoverError("esphome_ignores")
+        return
 
     # ESPHome finds the bridge, too, and its flow waits for a click. That flow may be from before a
     # new installation and still want the old key, so start again with what is there now.
@@ -257,48 +135,27 @@ async def _async_esphome_entry(
     result = await entries.flow.async_configure(result["flow_id"], {})
     if result["type"] is not FlowResultType.CREATE_ENTRY:
         raise HandoverError("esphome_failed")
-    return result["result"]
 
 
-def _has_no_key(found: ZeroconfServiceInfo) -> bool:
-    """Return if the bridge waits for a key, such as after a new installation."""
-    properties = found.properties
-    return "api_encryption_supported" in properties and "api_encryption" not in properties
+async def _async_wait_for_action(hass: HomeAssistant, mac: str, name: str) -> None:
+    """Wait until ESPHome's integration has the bridge's action for the login. Raises HandoverError."""
 
+    def has(action: str) -> bool:
+        return hass.services.has_service(ESPHOME, f"{name}_{action}")
 
-async def _async_forget_key(
-    hass: HomeAssistant, entry: ConfigEntry, found: ZeroconfServiceInfo
-) -> None:
-    """Let ESPHome connect without the key that the bridge had before, and set a new one."""
-    data = {key: value for key, value in entry.data.items() if key != NOISE_KEY}
-    if found.port:
-        data |= {CONF_HOST: found.host, CONF_PORT: found.port}
-    hass.config_entries.async_update_entry(entry, data=data)
-    # ESPHome has asked for the right key by now, and has stopped to connect
-    for flow in list(entry.async_get_active_flows(hass, {SOURCE_REAUTH})):
-        hass.config_entries.flow.async_abort(flow["flow_id"])
-    await hass.config_entries.async_reload(entry.entry_id)
-
-
-async def _async_action(
-    hass: HomeAssistant, entry: ConfigEntry, name: str, may_reload: bool
-) -> tuple[Any, Any]:
-    """Wait for the encrypted connection, and return the client and the action."""
-    reloaded = False
+    entry = hass.config_entries.async_entry_for_domain_unique_id(ESPHOME, mac)
+    settled: float | None = None
     try:
         async with asyncio.timeout(CONNECT_TIMEOUT):
-            while True:
-                data = getattr(entry, "runtime_data", None)
-                if data and data.available:
-                    if data.client.noise_psk and data.services:
-                        break
-                    if may_reload and entry.data.get(NOISE_KEY) and not reloaded:
-                        # ESPHome has set the key, but is still connected without it
-                        reloaded = True
-                        await hass.config_entries.async_reload(entry.entry_id)
+            while not has(ACTION):
+                if entry and any(entry.async_get_active_flows(hass, {SOURCE_REAUTH})):
+                    # Such as for the key from before a new installation, which the bridge lost
+                    raise HandoverError("esphome_asks")
+                if entry and is_reachable(hass, entry):
+                    if settled is None:
+                        settled = hass.loop.time() + SETTLE
+                    elif hass.loop.time() >= settled:
+                        raise HandoverError("bridge_too_old" if has(PLAIN_ACTION) else "own_login")
                 await asyncio.sleep(POLL)
     except TimeoutError as err:
         raise HandoverError("no_connection") from err
-    if action := _action(data, name):
-        return data.client, action
-    raise HandoverError("own_login")

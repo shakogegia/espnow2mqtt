@@ -15,7 +15,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util.json import json_loads_object
 
 from .const import DOCS, DOMAIN
-from .handover import HandoverError
+from .esphome_bridge import HandoverError
 from .usb_bridge import UsbBridge
 from .usb_link import Request
 

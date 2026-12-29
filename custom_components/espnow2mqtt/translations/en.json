@@ -52,6 +52,9 @@
     "error": {
       "mqtt_missing": "Add the MQTT integration first. It can install a broker for you. Then press Submit again.",
       "esphome_failed": "ESPHome can't add the bridge by itself. Add it under ESPHome first, with its encryption key, then press Submit again.",
+      "esphome_ignores": "ESPHome was told to ignore this bridge. Under Settings > Devices & services, show the ignored entries with the filter, and select Stop ignoring on the bridge. Then press Submit again.",
+      "esphome_asks": "ESPHome asks for something about this bridge, such as its encryption key from before a new installation. Answer it under Settings > Devices & services, or remove the bridge from ESPHome there. Then press Submit again.",
+      "bridge_too_old": "This bridge needs its update first. Install it on the page of the bridge under ESPHome, then press Submit again.",
       "no_connection": "Home Assistant can't connect to the bridge. Check that it has power, then try again.",
       "no_answer": "The bridge didn't answer. Try again.",
       "refused": "The bridge can't connect to MQTT: {detail}",
@@ -168,6 +171,8 @@
         "no_cable": "The bridge doesn't answer on its cable. Check that it is plugged in, then try again.",
         "own_firmware": "You built the firmware of this bridge yourself, so change its connection in its YAML.",
         "not_found": "The bridge is on your Wi-Fi, but Home Assistant can't find it there. Both have to be in the same network. The bridge goes back to its cable within 5 minutes. You can also try again at once.",
+        "esphome_ignores": "The bridge is on your Wi-Fi, but ESPHome was told to ignore it. Under Settings > Devices & services, show the ignored entries with the filter, and select Stop ignoring on the bridge. The bridge goes back to its cable within 5 minutes. You can also try again at once.",
+        "esphome_asks": "The bridge is on your Wi-Fi, but ESPHome asks for something about it, such as its encryption key from an earlier time on Wi-Fi. Answer it under Settings > Devices & services, or remove the bridge from ESPHome there. The bridge goes back to its cable within 5 minutes. You can also try again at once.",
         "not_added": "The bridge is on your Wi-Fi, but ESPHome can't add it. The bridge goes back to its cable within 5 minutes. You can also try again at once.",
         "no_mqtt": "The bridge is on your Wi-Fi, but it can't connect to MQTT: {detail}. The bridge goes back to its cable within 5 minutes. You can also try again at once.",
         "mqtt_missing": "Add the MQTT integration first.",
@@ -264,6 +269,9 @@
     },
     "bridge_unreachable": {
       "message": "Home Assistant can't reach the bridge through ESPHome now. Try again in a minute"
+    },
+    "bridge_needs_update": {
+      "message": "Install the update of the bridge first. Its firmware takes the login only in a form that everything in Home Assistant can read"
     },
     "antenna_lost": {
       "message": "Home Assistant can't reach the bridge with this antenna. The bridge goes back to the one before within a minute"
