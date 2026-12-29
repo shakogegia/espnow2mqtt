@@ -50,6 +50,7 @@ from .const import (
 from .direct_control import DirectControl
 from .errors import error, need_mqtt
 from .esphome_bridge import ESPHOME_ENTRIES, is_in_esphome, name_with_action
+from .firmware import numbers
 from .installs import Installs
 from .leftovers import TOPIC as LEFTOVERS_TOPIC, Leftovers
 from .links import (
@@ -107,6 +108,7 @@ MOVE_ERRORS = {
     "UnreadableBackup": "move_unreadable_backup",
     "UnknownDevice": "move_elsewhere",
 }
+RELAY_SAYS_SINCE = (0, 48, 1)  # the first version of a relay that says that it is one
 PLACE_SPEEDS = {1: "SLOW", 2: "ON", 4: "FAST"}  # questions per second
 PLACE_AGAIN = timedelta(seconds=5)  # the bridge stops after 20 seconds without it
 NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
@@ -1541,7 +1543,7 @@ class Hub:
             contact.lossy_since = None
         elif contact.lossy_since is None:
             contact.lossy_since = contact.last_seen
-        contact.is_relay = diagnostics.get("is_relay") is True
+        self._on_relay(mac, contact, diagnostics)
         contact.long_range = diagnostics.get("long_range") is True
         contact.choice_failed = diagnostics.get("choice_failed") is True
         contact.problem = _text(diagnostics.get("problem"))
@@ -1563,6 +1565,18 @@ class Hub:
         # Only in the message right after the start
         if (start := _text(diagnostics.get("start"))) in STARTS:
             self._on_start(mac, start)
+
+    def _on_relay(self, mac: str, contact: Contact, diagnostics: dict[str, Any]) -> None:
+        """Remember that a device is a relay, because a bridge that restarts forgets it.
+
+        A switch of the device can turn that off, and the device restarts then. One from
+        RELAY_SAYS_SINCE on says it together with the start, so without that it is none any more.
+        """
+        if diagnostics.get("is_relay") is True:
+            contact.is_relay = True
+        elif "start" in diagnostics and (device := self._devices.get(mac)):
+            if numbers(device.library) >= RELAY_SAYS_SINCE:
+                contact.is_relay = False
 
     def _on_download_report(self, mac: str, msg: mqtt.ReceiveMessage) -> None:
         """Take what a device says about the firmware that it has just fetched."""

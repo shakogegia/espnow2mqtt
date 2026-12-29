@@ -100,6 +100,31 @@ async def test_the_bridge_says_that_a_choice_does_not_work(hass, entry, choose):
     assert not devices(entry)[BUTTON]["choice_failed"]
 
 
+async def test_a_relay_stays_one_until_it_says_otherwise(hass, entry):
+    async def heard(**more):
+        payload = {"rssi": -60, "loss": 0, "route": "Bridge", **more}
+        await send(hass, f"espnow2mqtt/{LAMP}/diagnostics", payload)
+        return devices(entry)[LAMP]["is_relay"]
+
+    async def runs(version):
+        device = {"name": "Lamp", "sw_version": f"espnow2mqtt {version}"}
+        config = {"device": device, "origin": {"name": "espnow2mqtt"}, "components": {}}
+        await send(hass, f"homeassistant/device/espnow2mqtt_{LAMP}/config", config)
+
+    assert not await heard()
+    assert await heard(is_relay=True)
+    # A bridge that has just started doesn't know it
+    assert await heard()
+    # An older ESP8266 never says it, so its start says nothing
+    await runs("0.48.0")
+    assert await heard(start="power")
+    # A newer one says it with its start, unless somebody turned that off
+    await runs("0.48.1")
+    assert await heard(start="software", is_relay=True)
+    assert await heard()
+    assert not await heard(start="software")
+
+
 async def test_a_device_in_long_range_mode(hass, entry):
     topic = f"espnow2mqtt/{BUTTON}/diagnostics"
     heard = {"rssi": -95, "loss": 0, "route": "Bridge"}

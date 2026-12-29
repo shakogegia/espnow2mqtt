@@ -2800,7 +2800,7 @@ def test_the_page_helps_to_find_a_good_place(page, bridge):
     page.get_by_role("button", name="Find a good place").click()
     dialog = page.get_by_role("dialog")
     expect(dialog.locator(".reading")).to_have_text(re.compile(r"Excellent\s*-4\d dBm"))
-    expect(dialog).to_contain_text(re.compile(r"Last answers\s*\d of \d"))
+    expect(dialog).to_contain_text(re.compile(r"Answered\s*\d of \d checks"))
     expect(dialog.locator(".readings i")).to_have_count(2)
     page.locator("espnow2mqtt-panel").evaluate(
         "(panel) => { panel._dialog = { ...panel._dialog, heardAt: 0 }; }"
@@ -2814,7 +2814,7 @@ def test_the_page_helps_to_find_a_good_place(page, bridge):
     page.get_by_role("button", name="Find a good place").click()
     expect(dialog).to_contain_text("press its button")
     expect(dialog.locator(".reading")).to_contain_text("Good")
-    expect(dialog).not_to_contain_text("Last answers")
+    expect(dialog).not_to_contain_text("Answered")
     expect(dialog.get_by_label("Check the signal")).to_have_count(0)  # nobody asks it
 
 
@@ -2853,6 +2853,58 @@ def test_a_connection_can_be_tried_while_looking_for_a_good_place(page):
     assert panel.evaluate("(panel) => panel._data.devices.every((d) => !d.connection)")
     find.click()
     expect(choice).to_have_value("")
+
+
+def test_the_answers_say_how_good_a_place_is_behind_a_relay_that_can_not_measure(page):
+    change = "data.devices.forEach((d) => (d.awake = true)); return data;"
+    panel = with_data(page, f"(data) => {{ {change} }}")
+    open_device(page, "Garden sensor")
+    page.get_by_role("button", name="Find a good place").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator(".reading")).to_contain_text("dBm")
+
+    def hear(answers, asked=10, relay_rssi=None):
+        panel.evaluate(
+            """(panel, [answers, asked, relay_rssi]) => {
+                const relay = panel._data.devices.find((d) => d.name === "Desk panel");
+                panel._stopAsking();
+                panel._data.devices.find((d) => d.name === "Desk panel").model = "ESP8266";
+                const heard = { rssi: -50, route: relay.name, relay: relay.mac, relay_rssi };
+                panel._receivePlace({ heard, asked, answers, per_second: 2, can_try: true });
+            }""",
+            [answers, asked, relay_rssi],
+        )
+
+    panel.evaluate("(panel) => { panel._dialog = { ...panel._dialog, readings: [] }; }")
+    reading = dialog.locator(".reading")
+    hear(2, asked=2)
+    expect(dialog).to_contain_text(re.compile(r"Answered\s*2 of 2 checks"))
+    for answers, word in ((10, "Good"), (9, "Good"), (8, "Fair"), (5, "Weak")):
+        hear(answers)
+        expect(reading).to_have_text(re.compile(rf"^\s*{word}\s*{answers} of 10 checks\s*$"))
+    expect(dialog).to_contain_text(re.compile(r"Answered\s*5 of the last 10 checks"))
+    expect(dialog).to_contain_text("which can't measure how well it hears this device")
+    expect(dialog).to_contain_text("each bar shows how many of the last 10 checks were answered")
+    expect(dialog).to_contain_text("It gets higher when more checks are answered")
+    heights = dialog.locator(".readings i").evaluate_all("(all) => all.map((i) => i.style.height)")
+    assert heights == ["100%", "100%", "90%", "80%", "50%"]
+
+    # The signal is better than that, once it is there
+    hear(9, relay_rssi=-65)
+    expect(reading).to_have_text(re.compile(r"^\s*Good\s*-65 dBm\s*$"))
+    expect(dialog).to_contain_text("It gets higher with a better signal")
+
+
+def test_an_older_bridge_can_not_try_a_connection(page):
+    open_device(page, "Garden sensor")
+    page.get_by_role("button", name="Find a good place").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_label("Try a connection")).to_be_visible()
+    page.locator("espnow2mqtt-panel").evaluate(
+        "(panel) => panel._receivePlace({ asked: 1, answers: 1, can_try: false })"
+    )
+    expect(dialog).to_contain_text("To try a connection here, the bridge needs")
+    expect(dialog.get_by_label("Try a connection")).to_have_count(0)
 
 
 def test_the_page_checks_the_signal_as_often_as_you_choose(page):

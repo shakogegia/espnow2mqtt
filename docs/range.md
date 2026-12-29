@@ -12,9 +12,10 @@ The **ESP-NOW** page shows the signal and the packet loss of each device. Often 
 
 To try places, open the device on the **ESP-NOW** page and select **Find a good place**. While that is open, the page shows live how well the bridge or the relay hears the device. Take your phone along, and look for a place with **Good** or **Excellent**.
 
-- The bridge asks a device that is always on twice a second. **Last answers** says how many of the last 10 questions it answered. Under **Check the signal**, you can choose once or four times a second. With four, you see a change sooner while you walk around.
+- The bridge asks a device that is always on twice a second. **Answered** says how many of the last 10 checks got an answer. With 9 or 10, almost nothing gets lost. Under **Check the signal**, you can choose once or four times a second. With four, you see a change sooner while you walk around.
 - A device on a battery sends something only when it wakes. At each place, press its button or its reset button.
 - Turn on **Sound** to look at the device and not at the phone. You hear a beep for each answer, and it gets higher with a better signal. If you hear nothing, see if the phone is on silent.
+- Behind a relay with an ESP8266, there is no signal to show, because that chip can't measure it. The page then goes by the answers: **Good** is 9 or 10 of the last 10 checks, **Fair** is 7 or 8, and **Weak** is less. The bars and the sound go by them too.
 - If the bridge has a relay, you can compare the ways at the same place: under **Try a connection**, choose **Straight to the bridge** or a relay. If the device doesn't reach the bridge that way, the window says so. This is only a test, and the device keeps [its own connection](relay.md#choose). The bridge needs version 0.41.0 or later for it, and the device needs nothing new.
 
 <picture>

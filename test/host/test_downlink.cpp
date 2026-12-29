@@ -630,6 +630,24 @@ TEST(a_device_that_sleeps_shows_its_signal_at_each_wake) {
   }
 }
 
+// Up to 0.48.0, an ESP8266 doesn't say it, so the first packet that it passes on does
+TEST(the_bridge_says_soon_that_an_older_device_is_a_relay) {
+  Device lamp = hall_device();
+  Device relay = other_device();
+  Bridge bridge = bridge_with({lamp, relay});
+  connect(bridge);
+  for (Device* device : {&lamp, &relay}) {
+    describe(bridge, *device);
+    receive(bridge, device->hello(kListening));
+  }
+  const std::string topic = "espnow2mqtt/" + mac_text(relay.mac) + "/diagnostics";
+  CHECK_EQ(payload_on(receive(bridge, relay.hello(kListening)), topic), std::string("(nothing)"));
+  bridge.receive(lamp.hello(kListening), RadioInfo{relay.mac, -40}, kNow);
+  const std::string text = payload_on(receive(bridge, relay.hello(kListening)), topic);
+  CHECK(text.find(R"("is_relay":true)") != std::string::npos);
+  CHECK_EQ(payload_on(receive(bridge, relay.hello(kListening)), topic), std::string("(nothing)"));
+}
+
 TEST(a_relay_says_how_well_it_hears_the_device_that_needs_a_place) {
   Device lamp = hall_device();
   Device relay = other_device();

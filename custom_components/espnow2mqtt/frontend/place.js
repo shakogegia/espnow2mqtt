@@ -3,7 +3,7 @@
 
 import { html, nothing } from "./lit.js";
 import {
-  DIRECT, DOMAIN, PLACE_ANSWER_MS, PLACE_SILENT_MS, PLACE_READINGS, PLACE_TWICE_SINCE, PLACE_FAST_SINCE, isNewer, signal,
+  DIRECT, DOMAIN, PLACE_ANSWER_MS, PLACE_SILENT_MS, PLACE_READINGS, PLACE_TWICE_SINCE, PLACE_FAST_SINCE, PLACE_WAYS_SINCE, isNewer, signal, answering,
 } from "./words.js";
 
 // From the weakest signal to the best one, in dBm and in Hz
@@ -51,9 +51,9 @@ export const Place = (Base) => class extends Base {
     const known = { works: true, perSecond: per_second, canBeFast: fastest >= 4, canTry: can_try };
     const next = { ...this._dialog, asked, answers, ...known };
     if (heard) {
-      this._beep(heard);
+      this._beep({ ...heard, asked, answers });
       next.heardAt = this._now;
-      next.readings = [...next.readings, heard].slice(-PLACE_READINGS);
+      next.readings = [...next.readings, { ...heard, asked, answers }].slice(-PLACE_READINGS);
     }
     this._dialog = next;
   }
@@ -66,7 +66,19 @@ export const Place = (Base) => class extends Base {
     this._beeped = undefined;
   }
 
-  // The better the signal, the higher it sounds, so nobody has to look at the page
+  // Such as behind an ESP8266, which can't measure how well it hears a device
+  _showsAnswers(device, reading) {
+    return reading.asked > 0 && this._rssi({ ...device, ...reading }) === null;
+  }
+
+  // From 0 to 1
+  _quality(device, reading, showsAnswers) {
+    if (showsAnswers) return reading.asked ? reading.answers / reading.asked : 0;
+    const rssi = this._rssi({ ...device, ...reading }) ?? WEAKEST;
+    return Math.min(1, Math.max(0, (rssi - WEAKEST) / (BEST - WEAKEST)));
+  }
+
+  // The better it is, the higher it sounds, so nobody has to look at the page
   _beep(heard) {
     const audio = this._audio;
     if (!audio) return;
@@ -79,8 +91,7 @@ export const Place = (Base) => class extends Base {
     if (start - this._beeped < BEEP_SECONDS) return; // one packet can bring two messages
     this._beeped = start;
     const device = this._data.devices.find((d) => d.mac === this._dialog.mac);
-    const rssi = this._rssi({ ...device, ...heard }) ?? WEAKEST;
-    const quality = Math.min(1, Math.max(0, (rssi - WEAKEST) / (BEST - WEAKEST)));
+    const quality = this._quality(device, heard, this._showsAnswers(device, heard));
     const tone = audio.createOscillator();
     const volume = audio.createGain();
     tone.frequency.value = LOWEST * (HIGHEST / LOWEST) ** quality;
@@ -96,10 +107,11 @@ export const Place = (Base) => class extends Base {
     const device = this._data.devices.find((d) => d.mac === mac);
     if (!device) return this._renderGone();
     const name = this._name(device);
+    const showsAnswers = readings.length > 0 && this._showsAnswers(device, readings.at(-1));
     let content;
     if (error) content = html`<p class="error" role="alert">${error}</p>`;
     else if (readings.length) {
-      content = this._renderReadings(device, readings, asked && `${answers} of ${asked}`);
+      content = this._renderReadings(device, { readings, asked, answers }, showsAnswers);
     } else if (!works && this._now - opened > PLACE_ANSWER_MS) {
       content = this._renderAlert("warn", "The bridge doesn't answer. It may need newer firmware.");
     } else {
@@ -122,13 +134,16 @@ export const Place = (Base) => class extends Base {
       ${device.awake && works && silent > PLACE_SILENT_MS
         ? this._renderAlert("warn", this._whySilent(device, dialog))
         : nothing}
-      ${this._renderPlaceWay(device, dialog)}
+      ${works ? this._renderPlaceWay(device, dialog) : nothing}
       ${device.awake && perSecond ? this._renderPlaceSpeed(device, dialog) : nothing}
       ${works
         ? html`<label class="setting">
             <span>
               Sound
-              <span class="secondary">A beep for each answer. It gets higher with a better signal.</span>
+              <span class="secondary">
+                A beep for each answer. It gets higher
+                ${showsAnswers ? "when more checks are answered" : "with a better signal"}.
+              </span>
             </span>
             <input
               type="checkbox"
@@ -153,7 +168,12 @@ export const Place = (Base) => class extends Base {
 
   // Only to compare them. What the user saved for the device stays.
   _renderPlaceWay(device, { canTry, way = device.connection ?? "" }) {
-    if (!canTry || !this._canChooseConnection(device)) return nothing;
+    if (!this._canChooseConnection(device)) return nothing;
+    if (!canTry) {
+      return html`<p class="hint">
+        To try a connection here, the bridge needs espnow2mqtt ${PLACE_WAYS_SINCE} or later.
+      </p>`;
+    }
     const choose = (event) => {
       // The readings of another way would only confuse
       const fresh = { readings: [], heardAt: undefined, opened: Date.now(), asked: 0 };
@@ -208,33 +228,42 @@ export const Place = (Base) => class extends Base {
       ${hint ? html`<p class="hint">${hint}</p>` : nothing}`;
   }
 
-  _renderReadings(device, readings, answered) {
+  _renderReadings(device, { readings, asked, answers }, showsAnswers) {
     const last = { ...device, ...readings.at(-1) };
     const rssi = this._rssi(last);
     const via = this._via(last);
-    const strength = rssi === null ? undefined : signal(rssi);
+    const checks = asked < 10 ? asked : "the last 10";
+    let judged = { word: this._noSignal(last), tone: "" };
+    if (showsAnswers) judged = answering(answers / asked);
+    else if (rssi !== null) judged = signal(rssi);
+    let detail = rssi === null ? "" : `${rssi} dBm`;
+    if (showsAnswers) detail = `${answers} of ${asked} checks`;
+    const bar = (reading) => {
+      const value = this._rssi({ ...device, ...reading });
+      if (showsAnswers ? !reading.asked : value === null) return html`<i></i>`;
+      const quality = this._quality(device, reading, showsAnswers);
+      const { tone } = showsAnswers ? answering(quality) : signal(value);
+      return html`<i class=${tone} style="height: ${Math.max(6, quality * 100)}%"></i>`;
+    };
+    const advice = html`Good or Excellent is what you want. Each bar is a reading, and a higher one is
+      better${via ? html`. This is how well ${via} hears it` : nothing}.`;
     return html`
-      <div class="reading ${strength?.tone ?? ""}">
-        <strong>${strength?.word ?? this._noSignal(last)}</strong>
-        <span>${rssi === null ? nothing : `${rssi} dBm`}</span>
+      <div class="reading ${judged.tone}">
+        <strong>${judged.word}</strong>
+        <span>${detail || nothing}</span>
       </div>
       <div class="readings" role="img" aria-label="The last readings, the newest one on the right">
-        ${readings.map((reading) => {
-          const value = this._rssi({ ...device, ...reading });
-          if (value === null) return html`<i></i>`;
-          const height = Math.min(100, Math.max(6, ((value - WEAKEST) / (BEST - WEAKEST)) * 100));
-          return html`<i class=${signal(value).tone} style="height: ${height}%"></i>`;
-        })}
+        ${readings.map(bar)}
       </div>
       <dl class="facts few">
         <div><dt>Connected through</dt><dd>${this._viaText(last) ?? "Bridge"}</dd></div>
-        ${answered ? html`<div><dt>Last answers</dt><dd>${answered}</dd></div>` : nothing}
+        ${asked ? html`<div><dt>Answered</dt><dd>${answers} of ${checks} checks</dd></div>` : nothing}
       </dl>
       <p class="hint">
-        ${via && rssi === null
-          ? this._whyNoSignal(last, "this device")
-          : html`Good or Excellent is what you want. Each bar is a reading, and a higher one is
-            better${via ? html`. This is how well ${via} hears it` : nothing}.`}
+        ${via && rssi === null ? this._whyNoSignal(last, "this device") : advice}
+        ${showsAnswers
+          ? "So each bar shows how many of the last 10 checks were answered. Good is what you want."
+          : nothing}
       </p>
     `;
   }
