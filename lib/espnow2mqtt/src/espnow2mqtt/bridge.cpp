@@ -358,7 +358,11 @@ Result<void> Bridge::handle(ByteView frame, const RadioInfo& radio, uint64_t now
     sender->second.long_range = header.long_range;
     if (sender->first != mac) sender->second.is_relay = true;
   }
-  if (!offline) device->loss.add(header.seq, header.tries, radio.source != mac);
+  if (header.type == PacketType::Fetch) {
+    device->loss.skip(header.seq, header.tries);
+  } else if (!offline) {
+    device->loss.add(header.seq, header.tries, radio.source != mac);
+  }
   // A device resends its last packet when the answer was lost.
   if (last == header.seq) {
     if (device->refused) return *device->refused;

@@ -199,7 +199,7 @@ export const Place = (Base) => class extends Base {
     const strength = rssi === null ? undefined : signal(rssi);
     return html`
       <div class="reading ${strength?.tone ?? ""}">
-        <strong>${strength?.word ?? "Not measured"}</strong>
+        <strong>${strength?.word ?? this._noSignal(last)}</strong>
         <span>${rssi === null ? nothing : `${rssi} dBm`}</span>
       </div>
       <div class="readings" role="img" aria-label="The last readings, the newest one on the right">

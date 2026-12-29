@@ -27,7 +27,7 @@ export const Device = (Base) => class extends Base {
     const facts = [
       [
         near ? `Signal at ${near}` : "Signal",
-        strength ? `${strength.word}, ${rssi} dBm` : via ? "Not measured" : "Unknown",
+        strength ? `${strength.word}, ${rssi} dBm` : this._noSignal(device),
         strength?.tone === "good" ? "" : strength?.tone,
       ],
       ["Packet loss", loss, lossTone(device.loss)],
