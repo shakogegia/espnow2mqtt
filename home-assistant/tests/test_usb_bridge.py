@@ -626,12 +626,16 @@ async def test_the_cable_comes_and_goes(hass, entry, board, bridge):
     assert usb(entry)["state"] == "connected"
 
 
-async def test_another_bridge_on_the_same_port(hass, entry, board, bridge, update):
+# The second name is that of a bridge that was on Wi-Fi before
+@pytest.mark.parametrize("name", ["USB bridge", "ESP-NOW Bridge"])
+async def test_another_bridge_on_the_same_port(hass, entry, board, bridge, update, name):
     """A port can keep its name, such as in a container."""
+    (subentry,) = entry.subentries.values()
+    hass.config_entries.async_update_subentry(entry, subentry, title=f"{name} {MAC[-6:]}")
     old = er.async_get(hass).async_get(update).device_id
     board.happens("replace")
     await until(lambda: usb(entry)["mac"] == "348518999999")
-    assert usb(entry)["title"] == "USB bridge 999999"
+    assert usb(entry)["title"] == f"{name} 999999"
     (subentry,) = entry.subentries.values()
     assert subentry.data == {"port": str(board.port)}
 

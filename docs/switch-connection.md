@@ -32,7 +32,7 @@ Home Assistant has to find the bridge in your network, so both have to be in the
 
 The bridge downloads the other firmware by itself, and stays on your router's Wi-Fi channel, so your devices don't have to search for it.
 
-ESPHome no longer reaches the bridge after that, and still lists it. When the bridge is online on the cable, a message under **Settings > Repairs** asks you to delete it there: under **Settings > Devices & services**, open **ESPHome** and delete the bridge. The message then goes away.
+ESPHome no longer reaches the bridge after that, and still lists it. When the bridge is online on the cable, a message under **Settings > Repairs** asks you to delete it there. Its button **Learn more** opens ESPHome, which is also under **Settings > Devices & services**. Delete the bridge there, and the message goes away.
 
 ## If devices don't come back {#devices}
 

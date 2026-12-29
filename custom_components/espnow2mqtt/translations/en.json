@@ -207,7 +207,7 @@
     },
     "left_in_esphome": {
       "title": "{name} is in ESPHome too, but no longer uses Wi-Fi",
-      "description": "The ESP-NOW bridge {name_in_text} works on its USB cable now. ESPHome's integration still has it from its time on Wi-Fi, and shows its firmware and its button as unavailable.\n\nOpen Settings > Devices & services > ESPHome, and delete {name_in_text} there. The bridge on the cable stays as it is, and so do your devices. This message then goes away."
+      "description": "The ESP-NOW bridge {name_in_text} works on its USB cable now. ESPHome's integration still has it from its time on Wi-Fi, and shows its firmware and its button as unavailable.\n\nSelect **Learn more** to open ESPHome, and delete {name_in_text} there. The bridge on the cable stays as it is, and so do your devices. This message then goes away."
     },
     "bridge_offline": {
       "title": "{name} is offline",
