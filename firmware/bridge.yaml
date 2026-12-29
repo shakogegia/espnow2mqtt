@@ -59,6 +59,7 @@ api:
         - api.respond:
             data: !lambda |-
               root["key"] = id(bridge).seal_key();
+              root["mac"] = id(bridge).mac_address();
     # For a new board that takes the place of one of several bridges.
     - action: set_name
       variables:

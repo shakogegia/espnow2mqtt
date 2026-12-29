@@ -97,6 +97,9 @@ class Espnow2MqttComponent final : public Component,
   /// read: the public key that seals one secret, as base64. It works once, within a minute. The methods with sealed in
   /// their name take what e2m::seal_secret() makes with it, and otherwise do what the ones without it do.
   std::string seal_key();
+  /// The address that the bridge has in its topics, as 12 hex digits. Home Assistant gets it with the key, so that it
+  /// knows whose actions it runs: ESPHome names them after the config, which can have any name.
+  std::string mac_address() const;
   bool set_backup_key_sealed(const std::string &sealed);
   /// For Home Assistant, on a bridge without devices: takes the name, and with it the backup, of a dead bridge, and
   /// restarts. If it returns false, rename_error() has a sentence for the user.

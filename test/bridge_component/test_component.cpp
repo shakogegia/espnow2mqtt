@@ -1650,6 +1650,10 @@ TEST(a_key_seals_one_secret_for_a_minute) {
   world.program().component.seal_key();
   CHECK(refused(sealed));
   CHECK_EQ(world.connect_mqtt_sealed(world.sealed_login(BROKER_HOST, USER, PASSWORD)), "");
+  // Home Assistant learns with the key which bridge has it
+  const std::string mac = world.program().component.mac_address();
+  CHECK_EQ(mac.size(), size_t{12});
+  CHECK_EQ(mac.substr(6), "0d0e0f");
 }
 
 TEST(another_login_restarts_the_bridge_and_keeps_the_devices) {

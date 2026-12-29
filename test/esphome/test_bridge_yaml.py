@@ -75,6 +75,7 @@ class Installer(unittest.TestCase):
         """Home Assistant runs these for its integration, where others can read the arguments."""
         code, output = self.config()
         self.assertEqual(code, 0, output)
+        self.assertIn('root["mac"] = id(bridge).mac_address();', output)
         for action in ("seal_key", "connect_mqtt_sealed", "set_backup_key_sealed"):
             self.assertIn(f" action: {action} ", output)
         for name in ("bridge.yaml", "bridge-ethernet.yaml"):

@@ -74,6 +74,7 @@ api:
         - api.respond:
             data: !lambda |-
               root["key"] = id(bridge).seal_key();
+              root["mac"] = id(bridge).mac_address();
     - action: connect_mqtt_sealed
       description: The same as connect_mqtt, for a login that is sealed with the answer of seal_key.
       variables:

@@ -353,6 +353,13 @@ std::string Espnow2MqttComponent::seal_key() {
   return e2m::to_base64(pair->public_key);
 }
 
+std::string Espnow2MqttComponent::mac_address() const {
+  char text[13];
+  const auto &mac = this->own_mac_;
+  snprintf(text, sizeof(text), "%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  return text;
+}
+
 std::optional<e2m::Bytes> Espnow2MqttComponent::open_sealed_(std::string_view purpose, const std::string &sealed) {
   // Once, so that nobody can try a second secret with a key that somebody else asked for
   const auto pair = std::exchange(this->seal_pair_, std::nullopt);

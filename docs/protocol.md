@@ -1462,7 +1462,7 @@ A restored bridge first saves the epoch `max(backup, own) + 16777216 + random (2
 
 A bridge with the API of ESPHome takes the MQTT login and the backup key in a sealed form, so that they can be the argument of an action that others can read. [Design](design.md#sealed-secrets) says why.
 
-The action `seal_key` answers `{"key": "<base64>"}`, the X25519 public key `R` of a key pair that the bridge has just made. The bridge keeps the pair for one secret and for at most 60 seconds. A new `seal_key` replaces it.
+The action `seal_key` answers `{"key": "<base64>", "mac": "<12 hex digits>"}`. `mac` is the bridge's MAC address, so that the sender knows which bridge it talks to: ESPHome names the actions after the config, which can have any name. `key` is the X25519 public key `R` of a key pair that the bridge has just made. The bridge keeps the pair for one secret and for at most 60 seconds. A new `seal_key` replaces it.
 
 The sender makes its own X25519 key pair with the public key `S`, and seals the secret:
 
