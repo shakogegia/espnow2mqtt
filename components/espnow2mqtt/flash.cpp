@@ -8,6 +8,7 @@
 #include "esphome/core/application.h"
 #include "esphome/core/log.h"
 
+#include "espnow2mqtt/sealed.h"
 #include "flash_names.h"
 
 namespace esphome::espnow2mqtt {
@@ -231,9 +232,22 @@ void Espnow2MqttComponent::load_backup_key_() {
 }
 
 bool Espnow2MqttComponent::set_backup_key(const std::string &base64) {
+  return this->set_backup_key_(base64, this->connection_->is_private());
+}
+
+bool Espnow2MqttComponent::set_backup_key_sealed(const std::string &sealed) {
+  const auto secret = this->open_sealed_(e2m::kSealedBackupKey, sealed);
+  if (!secret) {
+    this->backup_key_error_ = SEALED_ERROR;
+    return false;
+  }
+  return this->set_backup_key_({secret->begin(), secret->end()}, true);
+}
+
+bool Espnow2MqttComponent::set_backup_key_(const std::string &base64, bool is_private) {
   const auto key = e2m::parse_backup_key(base64);
   this->backup_key_error_.clear();
-  if (!this->connection_->is_private()) {
+  if (!is_private) {
     this->backup_key_error_ = "The connection to the bridge is not encrypted, so the backup key would not be safe";
   } else if (this->config_backup_key_ != nullptr) {
     this->backup_key_error_ = "The backup key is in the bridge's YAML, so change it there";

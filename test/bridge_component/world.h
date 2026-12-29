@@ -10,6 +10,7 @@
 #include "espnow2mqtt.h"
 #include "espnow2mqtt/base64.h"
 #include "espnow2mqtt/device.h"
+#include "espnow2mqtt/sealed.h"
 #include "mqtt_connection.h"
 #include "ota/usb_update.h"
 #include "own_channel.h"
@@ -262,6 +263,25 @@ class World {
     this->program_->component.connect_mqtt(host, port, user, password);
     CHECK(this->run_until([this] { return this->program_->component.mqtt_login_done(); }, 20000));
     return this->program_->component.mqtt_login_error();
+  }
+
+  // What Home Assistant does where others can read the arguments of an action
+  std::string sealed(std::string_view purpose, ByteView secret) {
+    Result<Bytes> key = from_base64(this->program_->component.seal_key());
+    PublicKey receiver{};
+    if (!key || key->size() != receiver.size())
+      return {};
+    std::copy(key->begin(), key->end(), receiver.begin());
+    Result<std::string> out = seal_secret(receiver, purpose, secret);
+    return out ? *out : std::string();
+  }
+  std::string connect_mqtt_sealed(const std::string &sealed) {
+    this->program_->component.connect_mqtt_sealed(sealed);
+    CHECK(this->run_until([this] { return this->program_->component.mqtt_login_done(); }, 20000));
+    return this->program_->component.mqtt_login_error();
+  }
+  std::string sealed_login(const std::string &host, const std::string &user, const std::string &password) {
+    return this->sealed(kSealedMqttLogin, write_mqtt_login({host, 1883, user, password}));
   }
 
   void press_pair(Node &node, bool with_code = false) {

@@ -9,6 +9,7 @@
 #include <deque>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -18,6 +19,7 @@
 #include "esphome/core/string_ref.h"
 
 #include "espnow2mqtt/bridge.h"
+#include "espnow2mqtt/crypto.h"
 #include "chip_temperature.h"
 #include "connection.h"
 #include "antenna.h"
@@ -91,6 +93,14 @@ class Espnow2MqttComponent final : public Component,
   /// backup_key_error() has a sentence for the user.
   bool set_backup_key(const std::string &base64);
   const std::string &backup_key_error() const { return this->backup_key_error_; }
+  /// For Home Assistant, before it sends a secret through an action of its own, whose arguments everything there can
+  /// read: the public key that seals one secret, as base64. It works once, within a minute. The methods with sealed in
+  /// their name take what e2m::seal_secret() makes with it, and otherwise do what the ones without it do.
+  std::string seal_key();
+  /// The address that the bridge has in its topics, as 12 hex digits. Home Assistant gets it with the key, so that it
+  /// knows whose actions it runs: ESPHome names them after the config, which can have any name.
+  std::string mac_address() const;
+  bool set_backup_key_sealed(const std::string &sealed);
   /// For Home Assistant, on a bridge without devices: takes the name, and with it the backup, of a dead bridge, and
   /// restarts. If it returns false, rename_error() has a sentence for the user.
   bool rename(const std::string &name);
@@ -137,6 +147,7 @@ class Espnow2MqttComponent final : public Component,
   /// Tries a login, and keeps it if it works. mqtt_login_done() tells when mqtt_login_error() has the result, which is a
   /// sentence for the user or empty.
   void connect_mqtt(std::string host, int32_t port, std::string username, std::string password);
+  void connect_mqtt_sealed(const std::string &sealed);
   bool mqtt_login_done() const { return !this->login_ || this->login_->is_done(); }
   std::string mqtt_login_error() const;
 #endif
@@ -189,6 +200,9 @@ class Espnow2MqttComponent final : public Component,
   void load_links_();
   void save_links_(const char *key, const std::string &links);
   void load_backup_key_();
+  bool set_backup_key_(const std::string &base64, bool is_private);
+  /// The secret in what came sealed with the key from seal_key(), if it is for this purpose
+  std::optional<e2m::Bytes> open_sealed_(std::string_view purpose, const std::string &sealed);
   bool restore_(const e2m::Backup &backup);
 
   bool handle_frame_(const espnow::ESPNowRecvInfo &info, const uint8_t *data, uint16_t size);
@@ -266,6 +280,8 @@ class Espnow2MqttComponent final : public Component,
   const char *config_backup_key_{nullptr};
   std::optional<e2m::BackupKey> backup_key_;
   std::string backup_key_error_;
+  std::optional<e2m::KeyPair> seal_pair_;
+  uint32_t seal_made_{0};
   std::string rename_error_;
 };
 
