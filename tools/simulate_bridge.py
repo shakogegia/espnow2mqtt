@@ -10,6 +10,7 @@ them. "renew" gives the button a new key, as if it had paired again. It answers 
 control with "ran", or with what you type after "answer", such as "answer waits".
 "crash" lets the desk panel say that it started after a crash.
 "warn" lets the bedroom climate say a warning of its log.
+The signal of a device gets better while somebody looks for a good place. "back" ends that.
 "press hold" holds the button, and "change lid ON" lets a sensor say something else.
 "live" gives the desk panel the switch "Live log", which writes some lines when it turns on.
 Needs paho-mqtt.
@@ -407,6 +408,9 @@ class Simulation:
             self.publish("espnow2mqtt/a10203040502/owner", f"{BRIDGE_MAC} 5 a1020304050200ff", True)
         elif line == "report":
             self.report()
+        elif line == "back":
+            for known in self.devices.values():
+                known.pop("looks", None)
         elif line == "live":
             known = self.devices[UPDATED_MAC]
             if not any(e["key"] == "live_log" for e in known["entities"]):

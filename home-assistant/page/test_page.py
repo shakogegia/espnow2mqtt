@@ -2725,7 +2725,8 @@ def test_it_installs_an_update_of_the_bridge(page, bridge, home):
     expect(bridge_card).not_to_contain_text("0.9.0 is")
 
 
-def test_the_page_helps_to_find_a_good_place(page):
+def test_the_page_helps_to_find_a_good_place(page, bridge):
+    bridge("back")  # another test may have looked for a place too
     open_device(page, "Desk panel")
     page.get_by_role("button", name="Find a good place").click()
     dialog = page.get_by_role("dialog")
