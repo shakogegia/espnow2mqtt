@@ -14,7 +14,7 @@ DISCOVERY_TOPIC: Final = "homeassistant/device/{}/config"
 
 # The newest version that has something new for devices. The page offers no other one for them.
 # tools/version.py sets it.
-DEVICE_VERSION: Final = "0.48.0"
+DEVICE_VERSION: Final = "0.48.1"
 
 # The library adds these to every device, and the page shows them in its own way
 LIBRARY_KEY_PREFIX = "e2m_"

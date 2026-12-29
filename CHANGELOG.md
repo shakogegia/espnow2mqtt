@@ -6,6 +6,23 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.48.1] - 2026-12-29
+
+**Find a good place** works better behind a relay with an ESP8266, and the list of connections always has every relay that is an ESP8266. The estimate of how long a battery lasts stays steady when a device gets an update.
+
+Update the Home Assistant integration first, and then the bridge. Of your devices, only those that are relays have something new.
+
+### Changed
+
+- **Find a good place** says more behind a relay with an ESP8266, which can't measure the signal. In place of "Not available", it now goes by the checks that got an answer: Good, Fair or Weak, with a bar for each one, and the sound goes by them too. "Last answers: 9 of 10" is now "Answered: 9 of the last 10 checks" ([#809](https://github.com/shakogegia/espnow2mqtt/issues/809)).
+- The message under **Settings > Repairs** about a bridge that is still in ESPHome after its [change to USB](https://shakogegia.github.io/espnow2mqtt/switch-connection#wifi-to-usb) says that **Learn more** opens ESPHome, where you delete the bridge.
+
+### Fixed
+
+- The [estimate of how long a battery lasts](https://shakogegia.github.io/espnow2mqtt/battery#battery-life) holds after an update of the device or a new battery. Before, it forgot what it had learned, and one long wake, such as while the bridge restarts, could then take off months. Only the integration needs the update.
+- A bridge that [changes from Wi-Fi to USB](https://shakogegia.github.io/espnow2mqtt/switch-connection#wifi-to-usb) keeps its name under **Settings > Devices & services > ESP-NOW**. Before, it was called `USB bridge` there, with the end of its address.
+- An ESP8266 that is a relay is always in the list of connections, in **Find a good place** and in the settings of a device. Before, the bridge knew it only after a device had used it, and forgot it when it restarted. Home Assistant now remembers relays by itself. With this version, a relay also says that it is one, so a new one is there right away ([#809](https://github.com/shakogegia/espnow2mqtt/issues/809)).
+
 ## [0.48.0] - 2026-12-29
 
 The Home Assistant integration keeps out of the MQTT and ESPHome integrations, as the review for the HACS store asks. It asks for the MQTT login of a bridge itself, sends secrets to a bridge sealed, and no longer changes or removes the devices and entries that those two have. Bridges and devices that are set up keep working.
@@ -1275,7 +1292,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.48.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.48.1...HEAD
+[0.48.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.48.0...v0.48.1
 [0.48.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.47.2...v0.48.0
 [0.47.2]: https://github.com/shakogegia/espnow2mqtt/compare/v0.47.1...v0.47.2
 [0.47.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.47.0...v0.47.1
