@@ -83,7 +83,7 @@ from .problems import Problem, Problems
 from .radios import RADIO_FREQUENCY, Radios
 from .run_actions import RunActions
 from .updates import FirmwareUpdates
-from .usb_bridges import UsbBridges
+from .usb_bridges import GONE_AFTER, UsbBridges
 from .usb_switch import ACTION as CABLE_ACTION
 
 MAC = re.compile(r"[0-9a-f]{12}")
@@ -305,6 +305,8 @@ class Hub:
         self._moved: dict[str, tuple[str, str | None]] = {}
         self._unsubscribe: list[CALLBACK_TYPE] = []
         self._notify_timer: asyncio.TimerHandle | None = None
+        # When each bridge last reported its health, by its name
+        self._heard: dict[str, float] = {}
         self._approvals = Approvals(hass)
         self.direct = DirectControl(
             hass,
@@ -720,11 +722,33 @@ class Hub:
         if not mqtt.is_connected(self._hass):
             return
         self._find_quiet(now)
+        self._end_stale_online()
         self._entry.async_create_task(
             self._hass, self._leftovers.async_clear(self._needs_no_offer), eager_start=True
         )
         if self._reports_problems:
             self._problems.async_show(self._lasting_problems(now))
+
+    def _end_stale_online(self) -> None:
+        """Say "offline" for a bridge on a cable that the broker calls online, and that isn't there.
+
+        A bridge on Wi-Fi has a last will for that. One on a cable uses Home Assistant's connection,
+        which has none for it, so its "online" stays if Home Assistant ends without a word. A bridge
+        that has moved to Wi-Fi since reports its health every minute, and is left alone.
+        """
+        now = self._hass.loop.time()
+        for mac in self.usb.async_gone():
+            for bridge in self._bridges.values():
+                if (
+                    bridge.online
+                    and self._bridge_ids.get(bridge.name, ("",))[0] == mac
+                    and now - self._heard.get(bridge.name, -math.inf) > GONE_AFTER
+                ):
+                    self._hass.async_create_task(
+                        mqtt.async_publish(
+                            self._hass, f"{DOMAIN}/{bridge.name}/availability", "offline", 1, True
+                        )
+                    )
 
     def _needs_no_offer(self, mac: str, since: datetime) -> bool:
         """Return if a message for ESPHome's integration about a board has no use any more."""
@@ -1260,6 +1284,7 @@ class Hub:
                 f: health[f] for f in HEALTH_FIELDS if isinstance(health.get(f), int | str)
             }
             if not msg.retain:
+                self._heard[name] = self._hass.loop.time()
                 self._send_time(name)
         elif key == "links":
             # An empty message is a deleted one, also of a bridge that is gone
