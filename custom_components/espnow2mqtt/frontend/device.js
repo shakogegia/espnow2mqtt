@@ -5,7 +5,7 @@ import { MAKERS, boardOf, sleepCurrent } from "./boards.js";
 import { html, nothing } from "./lit.js";
 import {
   HOME, DOCS, LOW_BATTERY, icon, number, signal, lossTone, ago, awakeText, sleepText, batteryLife, lifeText,
-  leftText, macWithColons,
+  leftText, longerText, macWithColons,
 } from "./words.js";
 
 export const Device = (Base) => class extends Base {
@@ -144,7 +144,7 @@ export const Device = (Base) => class extends Base {
     if (!device.awake_ms) return nothing;
     const life = batteryLife(device);
     const current = sleepCurrent(device.battery);
-    const awake = life && Math.round(life.awake * 100);
+    const [awake, asleep] = life ? [life.awake, life.asleep].map((part) => Math.round(part * 100)) : [];
     const left = leftText(device, this._battery(device));
     const missing = device.battery
       ? "It isn't clear yet how often the device wakes. The estimate appears after a few more regular reports."
@@ -152,7 +152,11 @@ export const Device = (Base) => class extends Base {
     return html`<section class="card">
       <div class="heading">
         <h2 class="grow">
-          ${life ? `Its battery lasts ${lifeText(life.days)}` : "How long does its battery last?"}
+          ${left
+            ? `Its battery has ${left}`
+            : life
+              ? `Its battery lasts ${lifeText(life.days)}`
+              : "How long does its battery last?"}
         </h2>
         <button
           class=${device.battery ? "text" : ""}
@@ -163,13 +167,13 @@ export const Device = (Base) => class extends Base {
       </div>
       <p class="hint">
         ${life
-          ? html`This is an estimate for a full lithium battery with ${device.battery.capacity} mAh and ${current} µA
-              in deep sleep. The device uses ${awake}% of its power while it is awake, and
-              ${100 - awake}% in deep sleep.
-              ${left ? `The battery is at ${this._battery(device)}%, so it has ${left}.` : nothing}
-              ${awake >= 50
-                ? "To make it last longer, let the device sleep for longer or wake for a shorter time."
-                : "To make it last longer, use a board that needs less in deep sleep."}
+          ? html`This is an estimate. A full lithium battery with ${device.battery.capacity} mAh lasts
+              ${lifeText(life.days)}${left ? `, and this one is at ${this._battery(device)}%` : nothing}.
+              Of its power, ${awake}% goes to the time awake and ${asleep}% to deep sleep at ${current} µA.
+              The other ${100 - awake - asleep}% is what a battery loses by itself.
+              ${device.learns_wakes
+                ? "The page still learns how often the device wakes, so this gets steadier in one or two days."
+                : longerText(device)}
               <a href="${DOCS}/battery#make-the-battery-last" target="_blank" rel="noreferrer"
                 >More about it</a
               >`

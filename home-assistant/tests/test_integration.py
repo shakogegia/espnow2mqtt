@@ -831,11 +831,36 @@ async def test_it_knows_how_long_a_device_is_awake(entry, ready, send):
     assert await after(awake_ms=420, wakes_every_s=600) == (420, 600)
     # A bridge that has just started doesn't know it for some time
     assert await after() == (420, 600)
-    assert await after(awake_ms=500) == (500, 600)
+    assert await after(awake_ms=400) == (410, 600)
+    # One wake that takes long doesn't change what is typical
+    assert await after(awake_ms=3000) == (420, 600)
+    assert await after(awake_ms=410) == (415, 600)
     # Somebody tries the button that wakes it, which says nothing about its usual day
-    assert await after(awake_ms=180, wakes_every_s=2) == (180, None)
+    assert await after(awake_ms=410, wakes_every_s=2) == (410, None)
+    # It wakes for a shorter time now
+    for _ in range(6):
+        await after(awake_ms=180)
+    assert await after() == (180, None)
     # Its new firmware never sleeps
     assert await after(awake=True) == (None, None)
+    assert await after(awake_ms=250) == (250, None)
+    # Its firmware is too old for an average, so the page doesn't promise one
+    assert not device(entry)["learns_wakes"]
+
+
+async def test_a_wake_counts_once_for_how_long_a_device_is_awake(entry, ready, send):
+    async def told(wakes, all_awake_ms, awake_ms):
+        said = {"awake_ms": awake_ms, "wakes": wakes, "wakes_awake_ms": all_awake_ms}
+        await send(topic=f"{BASE}/diagnostics", payload={"rssi": -50, **said})
+        return device(entry)["awake_ms"]
+
+    assert await told(1, 200, 200) == 200
+    assert await told(2, 420, 220) == 210
+    # The bridge says it again, such as after a minute
+    for _ in range(3):
+        assert await told(2, 420, 220) == 210
+    # A new battery starts from zero
+    assert await told(1, 700, 700) == 700
 
 
 async def test_it_knows_how_often_a_device_wakes_over_days(entry, ready, send, later):
@@ -852,11 +877,13 @@ async def test_it_knows_how_often_a_device_wakes_over_days(entry, ready, send, l
     assert await told(1) == (None, 400)
     assert await told(200, wakes_every_s=1) == (None, 400)
     # Then it is a door that opens now and then, next to a timer of an hour
-    for _ in range(3):
+    for typical in (400, 450, 500):
         await later(hours=8)
-        assert await told(12, 500) == (None, 500)
+        assert await told(12, 500) == (None, typical)
+        assert device(entry)["learns_wakes"]
     await later(hours=8)
     assert await told(12, 500) == (8 * 3600 / 12, 500)
+    assert not device(entry)["learns_wakes"]
     # The bridge says it again after a minute, and one that has just started doesn't know it
     await later(hours=3)
     assert await told(0) == (2400, 500)
@@ -876,6 +903,7 @@ async def test_it_knows_how_often_a_device_wakes_over_days(entry, ready, send, l
     # A new battery starts from zero, so only the time between its reports is known
     wakes = awake_ms = 0
     assert await told(1) == (6 * 3600, 400)
+    assert device(entry)["learns_wakes"]
 
 
 async def test_it_learns_how_often_a_device_wakes_after_another_sleep_time(

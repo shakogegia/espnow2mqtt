@@ -98,19 +98,33 @@ export function sleepText({ awake, awake_ms: ms, interval }) {
 export const AWAKE_CURRENT = 100;
 // Before its program starts and counts the time, the chip needs about 300 ms at a third of that
 export const START_MS = 100;
-// A lithium battery with its protection loses about this much of its capacity in a month
-export const SELF_DISCHARGE = 0.04;
+// A lithium battery with its protection loses about this much of its capacity in a month at room
+// temperature. docs/battery.md says where the number is from.
+export const SELF_DISCHARGE = 0.03;
 export const USABLE = 0.8; // the last part has a voltage that is too low
 export const HOURS_PER_MONTH = 730;
 
-// How long the battery of a device lasts, and how much of it the time awake takes
+// How long a full battery of a device lasts, and which parts of it go to the time awake and to deep
+// sleep. The battery loses the rest by itself.
 export function batteryLife({ awake_ms: awake, wakes_every: every, battery }) {
   if (!awake || !every || !battery) return null;
   const awakeCurrent = (AWAKE_CURRENT * (awake + START_MS)) / 1000 / every;
   const asleep = sleepCurrent(battery) / 1000;
   const lost = (battery.capacity * SELF_DISCHARGE) / HOURS_PER_MONTH;
-  const hours = (battery.capacity * USABLE) / (awakeCurrent + asleep + lost);
-  return { days: hours / 24, awake: awakeCurrent / (awakeCurrent + asleep) };
+  const all = awakeCurrent + asleep + lost;
+  return { days: (battery.capacity * USABLE) / all / 24, awake: awakeCurrent / all, asleep: asleep / all };
+}
+
+// What helps most, and how much. Empty if that makes no difference that somebody can see
+export function longerText(device) {
+  const { days, awake, asleep } = batteryLife(device);
+  const battery = { ...device.battery, board: undefined, sleep_current: sleepCurrent(device.battery) / 2 };
+  const [change, other] =
+    awake >= asleep
+      ? ["If the device slept twice as long", { ...device, wakes_every: device.wakes_every * 2 }]
+      : ["With a board that needs half as much in deep sleep", { ...device, battery }];
+  const life = lifeText(batteryLife(other).days);
+  return life === lifeText(days) ? "" : `${change}, a full battery would last ${life}.`;
 }
 
 export function lifeText(days) {

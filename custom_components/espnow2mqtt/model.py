@@ -5,6 +5,7 @@ The hub fills these from what the bridges say on MQTT. The page and the other pa
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from statistics import median
 from typing import Any
 
 from homeassistant.util import dt as dt_util
@@ -14,6 +15,7 @@ from .links import Link
 
 LOSSY_AFTER = 1800  # seconds. Somebody can be moving the device, or the Wi-Fi is busy for a while
 KEPT_GAPS = 10
+KEPT_WAKES = 10
 GAPS_ALIKE = 5  # of those, so that a door that opens in between doesn't matter
 # A bridge says the average of the last wakes, which are at most 16. If they took less than an hour
 # in all, somebody may just have tried the button or the contact that wakes the device.
@@ -58,6 +60,7 @@ class Contact:
     problem: str = ""  # why the bridge can't show what the device has now
     awake: bool = False  # it never sleeps
     awake_ms: int | None = None  # one that sleeps, for each time that it wakes
+    awake_times: list[int] = field(default_factory=list)  # the same for its last wakes
     wakes_every: int | None = None  # seconds, for its last few wakes
     # A time, and how often it had woken by then and for how long in all, in ms, since it got power
     totals: list[list[int]] = field(default_factory=list)
@@ -101,23 +104,32 @@ class Contact:
             self.totals = self.totals[-1:]
         self.timer = now
 
-    def add_total(self, now: int, wakes: int, awake_ms: int) -> None:
-        """Take how often it has woken since it got power, and for how long in all."""
+    def add_total(self, now: int, wakes: int, awake_ms: int) -> bool:
+        """Take how often it has woken since it got power, and for how long in all.
+
+        Returns if that is news.
+        """
         if self.totals:
             _, wakes_before, awake_before = self.totals[-1]
             if wakes == wakes_before:
-                return  # The bridge says it again, but the device said it earlier
+                return False  # The bridge says it again, but the device said it earlier
             if wakes < wakes_before or awake_ms < awake_before:
                 self.totals = []  # Somebody changed the battery
+                self.awake_times = []
         if len(self.totals) > 1 and self.totals[-1][0] - self.totals[-2][0] < TOTALS_APART:
             self.totals.pop()
         self.totals.append([now, wakes, awake_ms])
         while len(self.totals) > 3 and self.totals[2][0] <= now - TOTALS_LAST:
             del self.totals[0]
+        return True
+
+    def add_wake(self, awake_ms: int) -> None:
+        """Take how long it was awake the last time."""
+        self.awake_times = [*self.awake_times, awake_ms][-KEPT_WAKES:]
 
     @property
-    def usual_wakes(self) -> tuple[int | None, int | None]:
-        """The seconds between two wakes, and how long each takes in ms, as far as it is clear."""
+    def _average_wakes(self) -> tuple[int, int] | None:
+        """The same as usual_wakes over the last days, once the device has run for long enough."""
         if len(self.totals) > 2:
             # Not from the first one, because people try a device when they have just set it up
             begin, wakes, awake_ms = self.totals[1]
@@ -125,8 +137,22 @@ class Contact:
             if end - begin >= TOTALS_NEEDED:
                 count = all_wakes - wakes
                 return round((end - begin) / count), round((all_awake_ms - awake_ms) / count)
+        return None
+
+    @property
+    def learns_wakes(self) -> bool:
+        """Return if there will be an average in one or two days. Older firmware never has one."""
+        return bool(self.totals) and self._average_wakes is None
+
+    @property
+    def usual_wakes(self) -> tuple[int | None, int | None]:
+        """The seconds between two wakes, and how long each takes in ms, as far as it is clear."""
+        if average := self._average_wakes:
+            return average
         every = self.wakes_every if (self.wakes_every or 0) >= QUICK_WAKES else None
-        return self.interval or every, self.awake_ms
+        # One wake takes longer than another, for example if a packet gets lost
+        awake = round(median(self.awake_times)) if self.awake_times else self.awake_ms
+        return self.interval or every, awake
 
 
 @dataclass

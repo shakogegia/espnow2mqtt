@@ -535,15 +535,22 @@ def test_it_estimates_how_long_a_battery_lasts(page):
     battery = {"capacity": 2000, "sleep_current": 20}
     assert sent == {"mac": "a10203040501", **battery}
 
-    def shows(battery, life, awake):
+    # The battery is at 9%. In 730 hours, it loses 3% by itself
+    def shows(battery, left, full, awake, asleep, lost):
         panel.evaluate("(panel, b) => { window.battery = b; panel.again(); }", battery)
-        text = card(page, f"Its battery lasts {life}")
-        expect(text).to_contain_text(f"uses {awake}% of its power while it is awake")
+        text = card(page, f"Its battery has {left} left")
+        expect(text).to_contain_text(
+            f"with {battery['capacity']} mAh lasts {full}, and this one is at 9%."
+        )
+        expect(text).to_contain_text(f"{awake}% goes to the time awake")
+        expect(text).to_contain_text(f"{asleep}% to deep sleep")
+        expect(text).to_contain_text(f"The other {lost}% is what a battery loses by itself")
+        return text
 
     # The page remembers the board, and a corrected number in its list counts for it
     chosen = {"capacity": 2000, "sleep_current": 5000, "board": "lilygo-t7-s3"}
-    shows(chosen, "about 10 months", 70)
-    expect(card(page, "Its battery lasts about 10 months")).to_contain_text("2000 mAh and 35 µA")
+    text = shows(chosen, "about 30 days", "about 11 months", 42, 17, 41)
+    expect(text).to_contain_text("to deep sleep at 35 µA")
     page.get_by_role("button", name="Change").click()
     expect(board).to_have_value("lilygo-t7-s3")
     expect(current).to_have_value("35")
@@ -556,18 +563,28 @@ def test_it_estimates_how_long_a_battery_lasts(page):
     _, (_, sent) = panel.evaluate("(panel) => panel.calls")
     assert sent == {"mac": "a10203040501", **chosen, "sleep_current": 35}
 
-    # 0.5 s of 600 at 100 mA are 0.083 mA, deep sleep 0.02 mA, and the battery loses 0.11 mA
-    shows(battery, "about 10 months", 81)
-    shows({**battery, "sleep_current": 5000}, "about 13 days", 2)
-    shows({"capacity": 100, "sleep_current": 90000}, "about 1 hour", 0)
+    # 0.5 s of 600 at 100 mA are 0.083 mA, deep sleep 0.02 mA, and the battery loses 0.082 mA
+    text = shows(battery, "about 32 days", "about 12 months", 45, 11, 44)
+    slower = "If the device slept twice as long, a full battery would last about 15 months."
+    expect(text).to_contain_text(slower)
+    text = shows({**battery, "sleep_current": 5000}, "about 28 hours", "about 13 days", 2, 97, 1)
+    better = "With a board that needs half as much in deep sleep, a full battery would last"
+    expect(text).to_contain_text(f"{better} about 25 days.")
+    # In the first days, there is another hint in its place, which goes away by itself
+    panel.evaluate("(panel) => { window.now = { learns_wakes: true }; panel.again(); }")
+    expect(text).to_contain_text("gets steadier in one or two days")
+    expect(text).not_to_contain_text("half as much")
+    panel.evaluate("(panel) => { window.now = { learns_wakes: false }; panel.again(); }")
+    expect(text).to_contain_text(better)
+    # Half of nearly nothing makes no difference
+    huge = {"capacity": 1000000, "sleep_current": 1}
+    expect(shows(huge, "about 2 months", "about 27 months", 0, 0, 100)).not_to_contain_text("would")
 
-    # What is left at 9%, also in the list
-    shows(battery, "about 10 months", 81)
-    text = card(page, "Its battery lasts about 10 months")
-    expect(text).to_contain_text("The battery is at 9%, so it has about 28 days left.")
+    # Also in the list
+    shows(battery, "about 32 days", "about 12 months", 45, 11, 44)
     page.get_by_role("button", name="Back").click()
     level = device_row(page, "Garden sensor").locator(".battery")
-    expect(level).to_have_text(re.compile(r"9%\s*28 days left\s*$"))
+    expect(level).to_have_text(re.compile(r"9%\s*32 days left\s*$"))
     # Nobody has said which battery the others have
     expect(device_row(page, "Bedroom climate").locator(".battery")).to_have_text(
         re.compile(r"78%\s*$")
