@@ -165,6 +165,7 @@ struct World {
   bool in_range = true;
   int frames = 0;
   std::string download;        // what the bridge said about the last one
+  std::string diagnostics;     // and about the contact with the device
   std::vector<Fetch> fetches;  // that the device sent
   std::function<void(std::vector<Frame>&)> change_answer = [](std::vector<Frame>&) {};
 
@@ -208,6 +209,7 @@ struct World {
     }
     for (Publish& p : effects.publish) {
       if (p.topic == "espnow2mqtt/" + mac_text(kDeviceMac) + "/download") download = p.payload;
+      if (p.topic == "espnow2mqtt/" + mac_text(kDeviceMac) + "/diagnostics") diagnostics = p.payload;
       if (p.retain) p.payload.empty() ? void(retained.erase(p.topic)) : void(retained[p.topic] = p.payload);
     }
     change_answer(effects.send);
@@ -531,6 +533,27 @@ TEST(an_update_gets_through_a_bad_radio) {
     CHECK_EQ(world.running.build, 2u);
     CHECK(world.chip.other == big.image());
   }
+}
+
+// They would hide for hours how the device reaches the bridge otherwise.
+TEST(the_packets_of_an_update_are_not_in_the_packet_loss) {
+  World world;
+  for (int i = 0; i < 20; ++i) world.wake();
+  CHECK(world.diagnostics.find("\"loss\":0,") != std::string::npos);
+  Firmware big = build(2);
+  big.size = 100000;
+  world.release(big);
+  world.wake();
+  world.mqtt(kInstall, "INSTALL");
+  world.change_answer = [&world](std::vector<Frame>&) {
+    world.loss = world.fetches.empty() || world.running.build == 2 ? 0 : 0.4;
+  };
+  for (int i = 0; i < 4 && world.running.build == 1; ++i) world.wake();
+  REQUIRE(world.running.build == 2);
+  world.loss = 0;
+  world.wake();
+  world.wake();
+  CHECK_EQ(world.diagnostics.substr(0, world.diagnostics.find(",\"route")), std::string("{\"rssi\":-40,\"loss\":0"));
 }
 
 TEST(a_device_fetches_five_chunks_at_a_time) {

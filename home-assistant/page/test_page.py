@@ -672,7 +672,7 @@ def test_it_says_why_the_signal_at_a_relay_is_missing(page):
     reason = "To see how well Desk panel hears {}, update {} to espnow2mqtt 0.14.0 or later."
     change = """(data) => {
         for (const d of data.devices) {
-            if (d.name === "Desk panel") d.library = "0.12.0";
+            if (d.name === "Desk panel") Object.assign(d, { library: "0.12.0" }, window.relay);
             if (d.name === "Garden sensor") Object.assign(d, { route: "Desk panel", relay: "a10203040504", relay_rssi: null });
         }
         data.bridges[0].health.version = BRIDGE;
@@ -704,6 +704,34 @@ def test_it_says_why_the_signal_at_a_relay_is_missing(page):
     assert why({}) == reason.format("it", "Desk panel")
     assert why({"library": "0.14.0"}).startswith("Desk panel hasn't said yet")
     assert why({"model": "ESP8266"}).startswith("Desk panel is an ESP8266")
+
+    # It never can, so nobody has to wait for it
+    panel.evaluate("(panel) => { window.relay = { model: 'ESP8266' }; panel.again(); }")
+    expect(page.locator("dl")).to_contain_text("Not available")
+    expect(page.locator("dl")).not_to_contain_text("Not measured")
+    page.get_by_role("button", name="Find a good place").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator(".reading")).to_be_visible()
+    panel.evaluate(
+        """(panel) => {
+            const relay = panel._data.devices.find((d) => d.name === "Desk panel").mac;
+            const heard = { ...panel._dialog.readings.at(-1), route: "Desk panel", relay, relay_rssi: null };
+            panel._receivePlace = () => {};
+            panel._dialog = { ...panel._dialog, readings: [heard] };
+        }"""
+    )
+    expect(dialog.locator(".reading")).to_have_text(re.compile(r"^\s*Not available\s*$"))
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    # Without the word Signal next to it, that would be about the device
+    page.get_by_role("button", name="Back").click()
+    expect(devices).to_contain_text(
+        "Desk panel is an ESP8266, which can't measure how well it hears"
+    )
+    expect(devices).not_to_contain_text("Not available")
+    devices.get_by_role("link", name="Garden sensor").click()
+    panel.evaluate("(panel) => { window.relay = {}; panel.again(); }")
+    expect(page.locator("dl")).to_contain_text("Not measured")
 
     # With two relays, the first one hears it
     panel.evaluate(

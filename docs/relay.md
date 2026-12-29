@@ -56,7 +56,7 @@ If you connect a sensor to the board, it measures as well. Leave **Save battery*
 
 **Connected through** on the far device's page now shows the relay's name instead of `Bridge`. **Signal strength** is then that of the relay.
 
-On the **ESP-NOW** page, **Connections** shows the way of each device's latest packet, and how well the relay hears the device. So you can see if the far device is in a good place. For this, the bridge and the relay need version 0.14.0 or later. The far device needs no new firmware. The number can take a few reports to appear, and an ESP8266 as the relay can't measure it.
+On the **ESP-NOW** page, **Connections** shows the way of each device's latest packet, and how well the relay hears the device. So you can see if the far device is in a good place. For this, the bridge and the relay need version 0.14.0 or later. The far device needs no new firmware. The number can take a few reports to appear, and an ESP8266 as the relay can't measure it. Then the device's page says **Not available** (**Not measured** up to version 0.47.1).
 
 A relay is a device too, and its own packets can take another way than those that it passes on. So it can be under **Through** itself. That isn't a chain.
 

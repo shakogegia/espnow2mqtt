@@ -74,6 +74,14 @@ class LossMeter {
     }
   }
 
+  // For a packet that says nothing about the usual ones. An update sends thousands, and tries
+  // faster ways on purpose, so its losses would hide all others for hours.
+  void skip(Seq seq, uint8_t tries) {
+    if (!last_) return;  // nothing to go on from
+    last_ = seq;
+    last_tries_ = tries;
+  }
+
   // The bridge did not listen for a while, so the next gap and tries say nothing.
   void pause() { last_.reset(); }
 

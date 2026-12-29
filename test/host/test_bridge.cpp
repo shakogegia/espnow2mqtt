@@ -1017,6 +1017,17 @@ TEST(loss_meter_counts_the_copies_that_did_not_arrive) {
   search.add(Seq{1, 2}, 15);
   CHECK_EQ(search.percent(), 66u);  // 4 of 6
 
+  // The packets of an update don't count, whether they arrive or not.
+  LossMeter update;
+  update.add(Seq{1, 1}, 0);
+  update.skip(Seq{1, 2}, 3);
+  update.skip(Seq{1, 50}, 2);
+  update.skip(Seq{1, 50}, 3);
+  update.add(Seq{1, 51}, 0);
+  CHECK_EQ(update.percent(), 0u);
+  update.add(Seq{1, 52}, 2);
+  CHECK_EQ(update.percent(), 40u);  // 2 of 5
+
   // Nor does it hear anything while MQTT is away.
   LossMeter paused;
   paused.add(Seq{1, 1}, 0);

@@ -99,14 +99,26 @@ export const Status = (Base) => class extends Base {
     return this._via(device) ? (device.relay_rssi ?? null) : device.rssi;
   }
 
+  // The same relay as in _nextRelay(), but not only its name
+  _listener(device) {
+    const mac = device.relays > 1 ? device.first_relay : device.relay;
+    return this._data.devices.find((d) => d.mac === mac);
+  }
+
+  // In place of the signal, if there is none
+  _noSignal(device) {
+    if (!this._via(device)) return "Unknown";
+    // It never says one, while the others only haven't yet
+    return this._listener(device)?.model.includes("ESP8266") ? "Not available" : "Not measured";
+  }
+
   // Why nobody knows how well a relay hears the devices behind it. what is one or all of them.
   _whyNoSignal(device, what) {
     const via = this._nextRelay(device);
     if (!via) {
       return `The bridge doesn't know yet which relay is before ${this._via(device)}. That can take a few reports, and ${this._via(device)} needs espnow2mqtt ${FIRST_RELAY_SINCE} or later.`;
     }
-    const mac = device.relays > 1 ? device.first_relay : device.relay;
-    const relay = this._data.devices.find((d) => d.mac === mac);
+    const relay = this._listener(device);
     const bridge = this._bridge(device.bridge);
     if (relay?.model.includes("ESP8266")) {
       return `${via} is an ESP8266, which can't measure how well it hears ${what}.`;
