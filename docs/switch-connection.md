@@ -17,10 +17,10 @@ This is for a bridge that you [installed from the browser](bridges.md#install). 
 
 1. Leave the bridge plugged into the computer that runs Home Assistant.
 2. On the **ESP-NOW** page, select **[Settings](bridge.md#settings)** on the bridge's card.
-3. Next to **Wi-Fi**, click **Use it**. Type the name and the password of your 2.4 GHz network, and click **Use Wi-Fi**.
+3. Next to **Wi-Fi**, click **Use it**. Type the name and the password of your 2.4 GHz network. If this is your first bridge on Wi-Fi, also enter [the MQTT login of the bridge](integration.md#mqtt-login). Then click **Use Wi-Fi**.
 4. When the page says that the bridge uses Wi-Fi, unplug it and put it where you want it.
 
-Home Assistant sends the other firmware and the password over the cable. Then it connects the bridge to MQTT and adds it to ESPHome, which brings the bridge its updates. Only the bridge keeps the password.
+Home Assistant sends the other firmware and the password over the cable. Then it connects the bridge to MQTT and adds it to ESPHome, which brings the bridge its updates. Only the bridge keeps the password of the Wi-Fi.
 
 Home Assistant has to find the bridge in your network, so both have to be in the same one.
 

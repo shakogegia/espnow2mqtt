@@ -1,4 +1,4 @@
-"""Gives a new bridge the MQTT server and login of Home Assistant.
+"""Gives a new bridge the MQTT server and login that its owner typed.
 
 The bridge is an ESPHome device. ESPHome's integration connects to it and sets its encryption
 key, and then the bridge accepts the login through its action connect_mqtt.
@@ -25,14 +25,13 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
+from .mqtt_login import DEFAULT_PORT
+
 ESPHOME = "esphome"
 PROJECT = "shakogegia.espnow2mqtt"
 ACTION = "connect_mqtt"
 NOISE_KEY = "noise_psk"
 UNREACHABLE = "Can't reach"  # how the bridge says so, in mqtt_login.cpp
-
-# What the MQTT integration calls them. The files are for certificates that something else renews.
-CERTIFICATES = ("certificate", "certificate_file", "client_cert", "client_cert_file")
 
 CONNECT_TIMEOUT = 45  # seconds, with the reconnect after ESPHome sets the key
 ANSWER_TIMEOUT = 30  # seconds. The bridge answers within 20.
@@ -49,24 +48,15 @@ class HandoverError(HomeAssistantError):
         self.detail = detail
 
 
-def _broker(hass: HomeAssistant) -> Mapping[str, Any]:
-    if entries := hass.config_entries.async_loaded_entries(mqtt.DOMAIN):
-        return entries[0].data
-    raise HandoverError("mqtt_missing")
-
-
-def broker_for_bridge(hass: HomeAssistant) -> dict[str, Any]:
-    """Return the server and login of the MQTT integration, as the bridge can use them."""
-    data = _broker(hass)
-    if any(data.get(key) for key in CERTIFICATES) or data.get("transport") == "websockets":
-        raise HandoverError("mqtt_unsupported")
-    host = data[mqtt.CONF_BROKER]
+def login_for_bridge(login: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the server and login that somebody typed, as the bridge can use them."""
+    host = login.get(CONF_HOST, "")
     return {
         # Without a host the bridge uses the address that Home Assistant connects from
         "host": "" if _is_only_for_home_assistant(host) else host,
-        "port": int(data.get(CONF_PORT, mqtt.DEFAULT_PORT)),
-        "username": data.get(CONF_USERNAME) or "",
-        "password": data.get(CONF_PASSWORD) or "",
+        "port": int(login.get(CONF_PORT, DEFAULT_PORT)),
+        "username": login.get(CONF_USERNAME) or "",
+        "password": login.get(CONF_PASSWORD) or "",
     }
 
 
@@ -79,11 +69,13 @@ def _is_only_for_home_assistant(host: str) -> bool:
         return "." not in host or host.endswith((".local.hass.io", ".localhost"))
 
 
-async def _async_broker_address(hass: HomeAssistant) -> str | None:
+async def _async_broker_address(hass: HomeAssistant, host: str) -> str | None:
     """Return the address behind the broker's name, unless it is this computer."""
+    if not host:
+        return None
     try:
         found = await hass.loop.getaddrinfo(
-            _broker(hass)[mqtt.CONF_BROKER], None, family=socket.AF_INET, type=socket.SOCK_STREAM
+            host, None, family=socket.AF_INET, type=socket.SOCK_STREAM
         )
     except OSError, UnicodeError:
         return None
@@ -92,27 +84,35 @@ async def _async_broker_address(hass: HomeAssistant) -> str | None:
 
 
 async def async_give_login(
-    hass: HomeAssistant, entry: ConfigEntry, login: dict[str, Any], *, may_reload: bool = False
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    login: Mapping[str, Any],
+    *,
+    may_reload: bool = False,
 ) -> None:
-    """Let the bridge connect with what broker_for_bridge returned. Raises HandoverError."""
+    """Let the bridge connect with the login that somebody typed. Raises HandoverError."""
+    for_bridge = login_for_bridge(login)
     try:
-        await async_call_bridge(hass, entry, ACTION, login, may_reload=may_reload)
+        await async_call_bridge(hass, entry, ACTION, for_bridge, may_reload=may_reload)
     except HandoverError as err:
-        if login["host"] or not err.detail.startswith(UNREACHABLE):
+        if for_bridge["host"] or not err.detail.startswith(UNREACHABLE):
             raise
         # A short name can also be another computer at home, such as nas
-        if (address := await _async_broker_address(hass)) is None:
+        if (address := await _async_broker_address(hass, login.get(CONF_HOST, ""))) is None:
             raise
         try:
-            await async_call_bridge(hass, entry, ACTION, {**login, "host": address})
+            await async_call_bridge(hass, entry, ACTION, {**for_bridge, "host": address})
         except HandoverError as second:
             # Nothing there either, such as the inner address of an add-on
             raise err if second.detail.startswith(UNREACHABLE) else second from None
 
 
-async def async_hand_over(hass: HomeAssistant, mac: str, found: ZeroconfServiceInfo) -> None:
+async def async_hand_over(
+    hass: HomeAssistant, mac: str, found: ZeroconfServiceInfo, login: Mapping[str, Any]
+) -> None:
     """Connect the bridge to MQTT. Raises HandoverError, and can then run again."""
-    login = broker_for_bridge(hass)
+    if not hass.config_entries.async_loaded_entries(mqtt.DOMAIN):
+        raise HandoverError("mqtt_missing")  # or nothing here would hear of the bridge
     entry = await _async_esphome_entry(hass, mac, found)
     await async_give_login(hass, entry, login, may_reload=True)
 

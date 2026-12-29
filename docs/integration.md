@@ -30,12 +30,26 @@ You can also do this before you have a bridge.
 
 Open **Settings > Devices & services**.
 
-- **A bridge on Wi-Fi:** if it runs, **ESP-NOW** is listed as discovered. Add it. If it isn't listed, select **Add integration** and search for ESP-NOW.
+- **A bridge on Wi-Fi:** if it runs, **ESP-NOW** is listed as discovered. Add it. For your first bridge, it asks for [the MQTT login of the bridge](#mqtt-login). If it isn't listed, select **Add integration** and search for ESP-NOW.
 - **A bridge on a USB cable:** plug it into the computer that runs Home Assistant. If **ESP-NOW** isn't there yet, select **Add integration** and search for it. Then open it, select **Add a USB bridge**, and select its port.
 
 **ESP-NOW** is now in the sidebar, and shows the bridge as online.
 
 **Next:** connect your devices, [with ESPHome](esphome.md) or [with Arduino](arduino.md), or [try the test device](test-device.md) first.
+
+## The MQTT login of the bridge {#mqtt-login}
+
+A bridge on Wi-Fi connects to your MQTT broker by itself, so it needs the address of the broker and a login. Home Assistant asks for them when you add your first bridge on Wi-Fi, gives them to the bridge, and keeps them for your next one.
+
+- **Broker:** leave it empty if the broker runs on the same computer as Home Assistant, as the Mosquitto app does. Otherwise enter the name or the address of its computer.
+- **Port:** 1883, unless your broker uses another one. The bridge connects without TLS. A [bridge that you build in ESPHome](install.md#tls) can use TLS.
+- **User name and password:** with the Mosquitto app, every user of Home Assistant can log in to the broker. Make one for your bridges under **Settings > People > Users**, with a name such as `bridges`. The names `homeassistant` and `addons` are taken. With a broker of your own, make a user there, or use the login that you entered in Home Assistant's MQTT integration.
+
+If the bridge can't connect with them, the form says why and asks again.
+
+To change what the next bridge gets, open **Settings > Devices & services > ESP-NOW**, open the menu with the three dots and select **Reconfigure**. A bridge that is set up keeps the login that it has. If it [can't connect any more](troubleshooting.md#mqtt-login), **Connect** on its card gives it the new one.
+
+A bridge on a USB cable needs no login, because it uses the MQTT connection of Home Assistant.
 
 ## MQTT or ESPHome?
 

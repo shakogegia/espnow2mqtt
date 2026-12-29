@@ -78,6 +78,7 @@ from .model import (
     json_object,
 )
 from .moved_device import Before, async_find_before, async_find_replaced, async_keep_entities
+from .mqtt_login import stored_login
 from .pictures import Pictures
 from .problems import Problem, Problems
 from .radios import RADIO_FREQUENCY, Radios
@@ -426,6 +427,8 @@ class Hub:
             "activity": self._all_activity(),
             # The page asks for the key itself only when someone wants to see it
             "has_backup_key": self.backup_key.key is not None,
+            # Until then, a bridge that changes to Wi-Fi asks for it
+            "has_mqtt_login": stored_login(self._hass) is not None,
             "firmware_key": self.firmware.public_key,
             **self.installs.snapshot(),
             "usb": self.usb.snapshot(),

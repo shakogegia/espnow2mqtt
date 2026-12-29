@@ -38,7 +38,10 @@ FOUND = ZeroconfServiceInfo(
     },
     type="_esphomelib._tcp.local.",
 )
-LOGIN = {"broker": "core-mosquitto", "port": 1883, "username": "ha", "password": "s3cret"}
+# What somebody types for the broker. The bridge gets no host for core-mosquitto, which no other
+# computer knows.
+LOGIN = {"host": "core-mosquitto", "port": 1883, "username": "ha", "password": "s3cret"}
+SENT = {**LOGIN, "host": ""}
 
 
 @pytest.fixture(autouse=True)
@@ -118,8 +121,10 @@ def esphome(hass, monkeypatch):
 
 @pytest.fixture
 async def broker(hass, mqtt_mock):
+    """Home Assistant's MQTT integration, with a login that is nobody's business here."""
     (entry,) = hass.config_entries.async_entries("mqtt")
-    hass.config_entries.async_update_entry(entry, data={**entry.data, **LOGIN})
+    secret = {"broker": "elsewhere", "username": "home-assistant", "password": "its own"}
+    hass.config_entries.async_update_entry(entry, data={**entry.data, **secret})
     await hass.async_block_till_done()  # MQTT reloads
     return entry
 
@@ -130,24 +135,52 @@ async def find(hass, found=FOUND):
     )
 
 
-async def submit(hass, flow):
-    """Press the button and wait for the end of the progress."""
-    result = await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+async def submit(hass, flow, login=LOGIN):
+    """Fill in the login if it asks for one, press the button, and wait for the end of the progress."""
+    values = login if flow["step_id"] == "login" else {}
+    result = await hass.config_entries.flow.async_configure(flow["flow_id"], values)
     if result["type"] is FlowResultType.SHOW_PROGRESS:
         await hass.async_block_till_done(wait_background_tasks=True)
         result = await hass.config_entries.flow.async_configure(flow["flow_id"])
     return result
 
 
-async def test_one_click_connects_the_bridge(hass, broker, esphome):
+def suggested(form):
+    return {
+        str(key): (key.description or {}).get("suggested_value")
+        for key in form["data_schema"].schema
+    }
+
+
+async def test_the_first_bridge_asks_for_its_login(hass, broker, esphome):
     flow = await find(hass)
-    assert flow["step_id"] == "bridge"
-    assert (await submit(hass, flow))["type"] is FlowResultType.CREATE_ENTRY
-    # Without a host, because no other computer knows core-mosquitto
-    login = {"host": "", "port": 1883, "username": "ha", "password": "s3cret"}
-    assert esphome.calls == [("connect_mqtt", login)]
+    assert flow["step_id"] == "login"
+    assert suggested(flow) == {"host": None, "port": None, "username": None, "password": None}
+    result = await submit(hass, flow)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert esphome.calls == [("connect_mqtt", SENT)]
     assert esphome.connects == 2  # never sent over the connection without a key
     assert len(hass.config_entries.async_entries("esphome")) == 1
+    # It is there for the next bridge, as somebody typed it
+    assert result["data"] == {"mqtt": LOGIN}
+
+
+async def test_the_login_is_a_password_field(hass, broker, esphome):
+    flow = await find(hass)
+    fields = {str(key): field for key, field in flow["data_schema"].schema.items()}
+    assert fields["password"].config["type"] == "password"
+    # Without a login, for a broker that asks for none
+    result = await submit(hass, flow, {"port": 1884})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert esphome.calls == [
+        ("connect_mqtt", {"host": "", "port": 1884, "username": "", "password": ""})
+    ]
+
+
+async def test_nothing_comes_from_the_mqtt_integration(hass, broker, esphome):
+    assert (await submit(hass, await find(hass)))["type"] is FlowResultType.CREATE_ENTRY
+    assert "its own" not in json.dumps(esphome.calls)
+    assert "elsewhere" not in json.dumps(esphome.calls)
 
 
 async def test_a_name_from_the_network_is_no_markdown(hass, broker, esphome):
@@ -244,7 +277,7 @@ def names(hass, monkeypatch):
 
 
 async def test_a_broker_with_a_short_name_on_another_computer(hass, broker, esphome, names):
-    names["core-mosquitto"] = "192.0.2.9"
+    names["core-mosquitto"] = "192.0.2.9"  # what somebody typed, as Home Assistant finds it
     esphome.answers = [NOT_HERE, (True, "")]
     assert (await submit(hass, await find(hass)))["type"] is FlowResultType.CREATE_ENTRY
     assert [data["host"] for _, data in esphome.calls] == ["", "192.0.2.9"]
@@ -277,26 +310,6 @@ async def test_without_mqtt(hass, esphome):
     assert flow["errors"] == {"base": "mqtt_missing"}
 
 
-@pytest.mark.parametrize(
-    "certificate",
-    [
-        {"certificate": "auto"},
-        {"certificate_file": "/ssl/ca.crt"},
-        {"client_cert_file": "/ssl/client.crt", "client_key_file": "/ssl/client.key"},
-    ],
-)
-async def test_a_broker_with_certificates(hass, broker, esphome, certificate):
-    hass.config_entries.async_update_entry(broker, data={**broker.data, **certificate})
-    await hass.async_block_till_done()
-    flow = await submit(hass, await find(hass))
-    assert flow["errors"] == {"base": "mqtt_unsupported"}
-    assert esphome.calls == []
-    # The message says where such a bridge comes from
-    page, anchor = flow["description_placeholders"]["tls_guide"].rsplit("/", 1)[1].split("#")
-    guide = Path(__file__).parents[2] / "docs" / f"{page}.md"
-    assert f"{{#{anchor}}}" in guide.read_text()
-
-
 async def test_a_bridge_that_never_gets_a_key(hass, broker, esphome):
     esphome.keyed_from_connect = 99
     flow = await submit(hass, await find(hass))
@@ -319,12 +332,14 @@ async def test_a_bridge_with_its_own_login_only_gets_the_page(hass, broker, esph
 
 
 async def test_a_second_bridge_joins_the_page_that_exists(hass, broker, esphome):
-    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN)
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, data={"mqtt": LOGIN})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    done = await submit(hass, await find(hass))
+    flow = await find(hass)
+    assert flow["step_id"] == "bridge"  # one click, with the login of the first bridge
+    done = await submit(hass, flow)
     assert (done["type"], done["reason"]) == (FlowResultType.ABORT, "bridge_connected")
-    assert len(esphome.calls) == 1
+    assert esphome.calls == [("connect_mqtt", SENT)]
 
     # Now it is on MQTT, so nobody has to set it up again
     async_fire_mqtt_message(hass, "espnow2mqtt/bridge/availability", "online")
@@ -337,9 +352,59 @@ async def test_a_second_bridge_joins_the_page_that_exists(hass, broker, esphome)
     assert (await find(hass))["reason"] == "already_configured"
 
 
+async def test_a_page_from_before_it_kept_a_login(hass, broker, esphome):
+    """An earlier version took the login from the MQTT integration, and kept none."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    flow = await find(hass)
+    assert flow["step_id"] == "login"
+    done = await submit(hass, flow)
+    assert (done["type"], done["reason"]) == (FlowResultType.ABORT, "bridge_connected")
+    assert entry.data == {"mqtt": LOGIN}
+    assert esphome.calls == [("connect_mqtt", SENT)]
+
+
+async def test_a_login_that_no_longer_works(hass, broker, esphome):
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, data={"mqtt": LOGIN})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    esphome.answers = [(False, "Wrong password"), (False, "Wrong password"), (True, "")]
+    flow = await submit(hass, await find(hass))
+    assert (flow["step_id"], flow["errors"]) == ("login", {"base": "refused"})
+    assert suggested(flow) == {**LOGIN, "password": None}
+    # An empty password is the one from before, for the same user on the same broker
+    flow = await submit(hass, flow, {**LOGIN, "password": ""})
+    assert flow["errors"] == {"base": "refused"}
+    assert esphome.calls[-1] == ("connect_mqtt", SENT)
+    assert entry.data == {"mqtt": LOGIN}
+    new = {**LOGIN, "username": "bridges", "password": "new"}
+    assert (await submit(hass, flow, new))["reason"] == "bridge_connected"
+    assert esphome.calls[-1] == ("connect_mqtt", {**new, "host": ""})
+    assert entry.data == {"mqtt": new}
+
+
+async def test_the_login_for_the_next_bridge_can_change(hass, broker):
+    entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, data={"mqtt": LOGIN})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    form = await entry.start_reconfigure_flow(hass)
+    assert suggested(form) == {**LOGIN, "password": None}
+    new = {"host": "192.0.2.7", "port": 1884, "username": "ha", "password": "other"}
+    done = await hass.config_entries.flow.async_configure(form["flow_id"], new)
+    assert (done["type"], done["reason"]) == (FlowResultType.ABORT, "reconfigure_successful")
+    assert entry.data == {"mqtt": new}
+    # Another broker doesn't get the old password
+    form = await entry.start_reconfigure_flow(hass)
+    moved = {"host": "192.0.2.8", "port": 1884, "username": "ha"}
+    await hass.config_entries.flow.async_configure(form["flow_id"], moved)
+    assert entry.data == {"mqtt": {**moved, "password": ""}}
+
+
 @pytest.mark.parametrize(
     ("host", "sent"),
     [
+        ("", ""),
         ("core-mosquitto", ""),
         ("localhost", ""),
         ("127.0.0.1", ""),
@@ -348,7 +413,5 @@ async def test_a_second_bridge_joins_the_page_that_exists(hass, broker, esphome)
         ("mqtt.example.com", "mqtt.example.com"),
     ],
 )
-async def test_the_host_that_the_bridge_gets(hass, broker, host, sent):
-    hass.config_entries.async_update_entry(broker, data={**broker.data, "broker": host})
-    await hass.async_block_till_done()
-    assert handover.broker_for_bridge(hass)["host"] == sent
+def test_the_host_that_the_bridge_gets(host, sent):
+    assert handover.login_for_bridge({**LOGIN, "host": host})["host"] == sent

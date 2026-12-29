@@ -66,7 +66,7 @@ The new board can also have another config, such as the one for [a network cable
 ## Move Home Assistant to another computer {#move-home-assistant}
 
 1. Restore your backup of Home Assistant on the new computer. It has the integration and the bridge's backup key in it. Include the apps too, if your MQTT broker is one of them.
-2. Open the **ESP-NOW** page. If the bridge's card says that it can't connect to MQTT, press **Connect** there. The bridge then gets the new address. If you built the bridge in ESPHome, change the address in its secrets and install it again.
+2. Open the **ESP-NOW** page. If the bridge's card says that it can't connect to MQTT, press **Connect** there. The bridge then gets [its MQTT login](integration.md#mqtt-login) again. If you entered an address for the broker there and it has changed, [change it first](troubleshooting.md#mqtt-login). If you built the bridge in ESPHome, change the address in its secrets and install it again.
 3. Plug a bridge on a USB cable into the new computer.
 
 You don't have to pair the devices again. If your MQTT broker starts empty, each device shows its state after its next report.

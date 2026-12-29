@@ -13,7 +13,37 @@
       },
       "bridge": {
         "title": "Set up {name}",
-        "description": "Home Assistant found a new ESP-NOW bridge. This connects it to your MQTT broker and adds the ESP-NOW page to the sidebar."
+        "description": "Home Assistant found a new ESP-NOW bridge. This connects it to your MQTT broker, with the login that you entered for an earlier bridge, and adds the ESP-NOW page to the sidebar."
+      },
+      "login": {
+        "title": "Set up {name}",
+        "description": "Home Assistant found a new ESP-NOW bridge. Enter the MQTT broker that it should connect to, and a login for it. That can be the login of Home Assistant's MQTT integration, or a user of its own on the broker.\n\nHome Assistant keeps this for your next bridge. The bridge connects without TLS. [A bridge that you build in ESPHome can use it]({tls_guide}).",
+        "data": {
+          "host": "Broker",
+          "port": "Port",
+          "username": "User name",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "The name or address of the computer that your MQTT broker runs on. Leave it empty if that is the computer of Home Assistant, such as with the Mosquitto app.",
+          "username": "Leave it empty if your broker asks for none.",
+          "password": "Leave it empty if your broker asks for none, or to keep the one from before."
+        }
+      },
+      "reconfigure": {
+        "title": "MQTT login for bridges",
+        "description": "The MQTT broker and the login that Home Assistant gives to a new bridge on Wi-Fi. A bridge that is set up keeps the login that it has.\n\nThe bridge connects without TLS. [A bridge that you build in ESPHome can use it]({tls_guide}).",
+        "data": {
+          "host": "Broker",
+          "port": "Port",
+          "username": "User name",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "The name or address of the computer that your MQTT broker runs on. Leave it empty if that is the computer of Home Assistant, such as with the Mosquitto app.",
+          "username": "Leave it empty if your broker asks for none.",
+          "password": "Leave it empty if your broker asks for none, or to keep the one from before."
+        }
       }
     },
     "progress": {
@@ -21,7 +51,6 @@
     },
     "error": {
       "mqtt_missing": "Add the MQTT integration first. It can install a broker for you. Then press Submit again.",
-      "mqtt_unsupported": "This bridge can't use TLS certificates or WebSockets, which your MQTT integration uses. A bridge that you build in ESPHome can: {tls_guide}",
       "esphome_failed": "ESPHome can't add the bridge by itself. Add it under ESPHome first, with its encryption key, then press Submit again.",
       "no_connection": "Home Assistant can't connect to the bridge. Check that it has power, then try again.",
       "no_answer": "The bridge didn't answer. Try again.",
@@ -34,7 +63,8 @@
       "already_configured": "ESP-NOW is already set up. Its page is in the sidebar.",
       "add_wifi_bridge": "ESP-NOW is already set up, and its page is in the sidebar. You only need this for another bridge:\n\n1. [Install the bridge from your browser]({guide}) on an ESP32, and connect it to your Wi-Fi.\n2. Home Assistant finds it. Under **Settings > Devices & services**, select **Add** on it.\n\nFor a bridge on a USB cable, close this and select **Add a USB bridge**.",
       "already_in_progress": "Home Assistant already offers to set up this bridge.",
-      "bridge_connected": "{name} is connected. It is on the ESP-NOW page now."
+      "bridge_connected": "{name} is connected. It is on the ESP-NOW page now.",
+      "reconfigure_successful": "Home Assistant gives this login to your next bridge."
     }
   },
   "options": {
@@ -50,7 +80,7 @@
           "report_problems": "Tells you when a device stops reporting, a battery is low or the bridge is offline. The ESP-NOW page shows them in any case.",
           "url": "Only if you run ESPHome yourself, such as in its own container or on another computer: the address where you open it, such as `{example}`. The ESP-NOW page can then build and install firmware with one button. If ESPHome is an app in Home Assistant, leave this empty.",
           "username": "Only if ESPHome asks for one.",
-          "password": "Leave it empty to keep the one from before."
+          "password": "Leave it empty if your broker asks for none, or to keep the one from before."
         }
       }
     },
@@ -95,6 +125,21 @@
           "title": "Use the USB cable",
           "description": "{name} is on this port, but it uses Wi-Fi. It can use the cable instead. Its devices, its name and its backup stay.\n\nThe bridge installs the other firmware by itself, which takes a minute or two. If Home Assistant can't reach it over the cable then, it goes back to Wi-Fi after 5 minutes. If it can, Home Assistant removes the bridge from ESPHome, because it doesn't need that any more."
         },
+        "login": {
+          "title": "Use Wi-Fi",
+          "description": "On Wi-Fi, {name} connects to your MQTT broker by itself. Enter the broker and a login for it. That can be the login of Home Assistant's MQTT integration, or a user of its own on the broker.\n\nHome Assistant keeps this for your next bridge. The bridge connects without TLS. [A bridge that you build in ESPHome can use it]({tls_guide}).",
+          "data": {
+            "host": "Broker",
+            "port": "Port",
+            "username": "User name",
+            "password": "Password"
+          },
+          "data_description": {
+            "host": "The name or address of the computer that your MQTT broker runs on. Leave it empty if that is the computer of Home Assistant, such as with the Mosquitto app.",
+            "username": "Leave it empty if your broker asks for none.",
+            "password": "Leave it empty if your broker asks for none, or to keep the one from before."
+          }
+        },
         "wifi": {
           "title": "Use Wi-Fi",
           "description": "{name} can use your Wi-Fi instead of the cable. Its devices, its name and its backup stay. Keep it plugged in until it is done.\n\nHome Assistant installs the other firmware over the cable, connects the bridge to your Wi-Fi and to MQTT, and adds it to ESPHome. That takes a few minutes. If it doesn't work, the bridge goes back to its cable after 5 minutes.\n\nOn Wi-Fi, the bridge uses the channel of your router. Your devices have to search for it, which can take a few minutes, too.",
@@ -126,7 +171,6 @@
         "not_added": "The bridge is on your Wi-Fi, but ESPHome can't add it. The bridge goes back to its cable within 5 minutes. You can also try again at once.",
         "no_mqtt": "The bridge is on your Wi-Fi, but it can't connect to MQTT: {detail}. The bridge goes back to its cable within 5 minutes. You can also try again at once.",
         "mqtt_missing": "Add the MQTT integration first.",
-        "mqtt_unsupported": "The bridge can't use TLS certificates or WebSockets, which your MQTT integration uses, so it has to stay on its cable.",
         "busy": "The bridge changes to Wi-Fi already. Wait a few minutes.",
         "unknown": "Something went wrong. The Home Assistant log says what.",
         "too_old": "Install the update of the bridge first, then try again."
@@ -233,8 +277,8 @@
     "bridge_online": {
       "message": "This bridge is online, so it stays"
     },
-    "mqtt_unsupported": {
-      "message": "The bridge can't use TLS certificates or WebSockets, which your MQTT integration uses"
+    "mqtt_login_missing": {
+      "message": "Home Assistant has no MQTT login for bridges yet. Under Settings > Devices & services > ESP-NOW, select Reconfigure and enter it"
     },
     "old_bridge_online": {
       "message": "The old bridge is online. Turn it off first"

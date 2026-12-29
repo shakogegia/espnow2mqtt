@@ -2246,6 +2246,7 @@ def test_a_bridge_on_its_cable_can_use_wifi(page):
         """(data) => {
             const { mac } = data.bridges[0];
             data.usb = [{ id: "sub", entry_id: "entry", mac, state: "connected", can_use_wifi: true }];
+            data.has_mqtt_login = true;
             return data;
         }""",
     )
@@ -2274,10 +2275,13 @@ def test_a_bridge_on_its_cable_can_use_wifi(page):
     dialog = page.get_by_role("dialog")
     dialog.locator(".setting").filter(has_text="Works anywhere").get_by_role("button").click()
     dialog.get_by_label("Name of the Wi-Fi").fill("Attic")
-    dialog.get_by_label("Password").fill("correct horse")
+    dialog.get_by_label("Password", exact=True).fill("correct horse")
     dialog.get_by_role("button", name="Use Wi-Fi").click()
     expect(dialog.get_by_role("status")).to_contain_text("Leave it plugged in")
+    expect(dialog.get_by_label("Broker")).to_have_count(0)
     expect(dialog.get_by_role("alert")).to_contain_text("can't connect to MQTT: It says no.")
+    # The login of an earlier bridge is in the settings
+    expect(dialog.get_by_role("alert")).to_contain_text("select Reconfigure")
     dialog.get_by_role("button", name="Use Wi-Fi").click()
     expect(dialog).to_contain_text("unplug it")
     asked = panel.evaluate("(panel) => panel.asked")
@@ -2291,6 +2295,71 @@ def test_a_bridge_on_its_cable_can_use_wifi(page):
     ]
     assert len(asked) == 9
     assert "correct horse" not in panel.evaluate("(panel) => JSON.stringify(panel._dialog)")
+
+
+def test_the_first_bridge_on_wifi_asks_for_its_mqtt_login(page):
+    with_data(
+        page,
+        """(data) => {
+            const { mac } = data.bridges[0];
+            data.usb = [{ id: "sub", entry_id: "entry", mac, state: "connected", can_use_wifi: true }];
+            data.has_mqtt_login = false;
+            return data;
+        }""",
+    )
+    panel = page.locator("espnow2mqtt-panel")
+    panel.evaluate(
+        """(panel) => {
+            const steps = [
+                { flow_id: "7", type: "menu" }, { type: "form", step_id: "login" },
+                { type: "form", step_id: "wifi" }, { type: "progress" },
+                { type: "form", step_id: "login", errors: { base: "no_mqtt" },
+                  description_placeholders: { detail: "It says no" } }, {},
+                { flow_id: "8", type: "menu" }, { type: "form", step_id: "login" },
+                { type: "form", step_id: "wifi" }, { type: "abort", reason: "uses_wifi" },
+            ];
+            panel.asked = [];
+            const callApi = async (...call) => {
+                panel.asked.push(call);
+                return steps.shift();
+            };
+            const own = panel.hass;
+            Object.defineProperty(panel, "hass", {
+                configurable: true, get: () => ({ ...own, callApi }), set: () => {},
+            });
+        }"""
+    )
+    card(page, "ESP-NOW Bridge").get_by_role("button", name="Settings").click()
+    dialog = page.get_by_role("dialog")
+    dialog.locator(".setting").filter(has_text="Works anywhere").get_by_role("button").click()
+    dialog.get_by_label("Name of the Wi-Fi").fill("Attic")
+    dialog.get_by_label("Password", exact=True).fill("correct horse")
+    expect(dialog.get_by_label("Port")).to_have_value("1883")
+    dialog.get_by_label("User name").fill("bridges")
+    dialog.get_by_label("Password for MQTT").fill("battery staple")
+    dialog.get_by_role("button", name="Use Wi-Fi").click()
+    alert = dialog.get_by_role("alert")
+    expect(alert).to_contain_text("can't connect to MQTT: It says no.")
+    expect(alert).not_to_contain_text("Reconfigure")  # the fields are here
+    dialog.get_by_label("Broker").fill(" 192.0.2.7 ")
+    dialog.get_by_role("button", name="Use Wi-Fi").click()
+    expect(dialog).to_contain_text("unplug it")
+    asked = panel.evaluate("(panel) => panel.asked")
+    path = "config/config_entries/subentries/flow"
+    login = {"port": 1883, "username": "bridges", "password": "battery staple"}
+    assert asked == [
+        ["POST", path, {"handler": ["entry", "usb_bridge"], "subentry_id": "sub"}],
+        ["POST", f"{path}/7", {"next_step_id": "wifi"}],
+        ["POST", f"{path}/7", login],
+        ["POST", f"{path}/7", {"ssid": "Attic", "password": "correct horse"}],
+        ["GET", f"{path}/7", None],
+        ["DELETE", f"{path}/7", None],
+        ["POST", path, {"handler": ["entry", "usb_bridge"], "subentry_id": "sub"}],
+        ["POST", f"{path}/8", {"next_step_id": "wifi"}],
+        ["POST", f"{path}/8", {"host": "192.0.2.7", **login}],
+        ["POST", f"{path}/8", {"ssid": "Attic", "password": "correct horse"}],
+    ]
+    assert "staple" not in panel.evaluate("(panel) => JSON.stringify(panel._dialog)")
 
 
 def test_the_antenna_of_the_bridge(page):
@@ -3170,6 +3239,20 @@ def test_a_bridge_that_misses_only_mqtt_gets_the_login_again(page, bridge, home)
         expect(bridge_card).to_contain_text("The bridge can't connect to MQTT")
         bridge_card.get_by_role("button", name="Connect").click()
         dialog = page.get_by_role("dialog")
+        # Nobody has entered a login for bridges since the update
+        expect(dialog).to_contain_text("select Reconfigure")
+        expect(dialog.get_by_role("button", name="Connect")).to_have_count(0)
+        dialog.get_by_role("button", name="Close").click()
+        with_data(
+            page,
+            """(data) => {
+                data.bridges[0].update_entity = "update.bridge";
+                data.bridges[0].since = data.bridges[0].offline_since = "2026-01-01T00:00:00+00:00";
+                data.has_mqtt_login = true;
+                return data;
+            }""",
+        )
+        bridge_card.get_by_role("button", name="Connect").click()
         dialog.get_by_role("button", name="Connect").click()
         expect(dialog).to_contain_text("The login works")
         dialog.get_by_role("button", name="Done").click()
