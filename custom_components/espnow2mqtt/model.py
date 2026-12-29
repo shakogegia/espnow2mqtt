@@ -5,7 +5,8 @@ The hub fills these from what the bridges say on MQTT. The page and the other pa
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from statistics import median
+from itertools import pairwise
+from statistics import median_low
 from typing import Any
 
 from homeassistant.util import dt as dt_util
@@ -16,6 +17,9 @@ from .links import Link
 LOSSY_AFTER = 1800  # seconds. Somebody can be moving the device, or the Wi-Fi is busy for a while
 KEPT_GAPS = 10
 KEPT_WAKES = 10
+# If a device is awake for this much longer or shorter so many times in a row, it is its new usual
+OTHER_WAKES = 3
+OTHER_WAKE = 1.5
 GAPS_ALIKE = 5  # of those, so that a door that opens in between doesn't matter
 # A bridge says the average of the last wakes, which are at most 16. If they took less than an hour
 # in all, somebody may just have tried the button or the contact that wakes the device.
@@ -116,8 +120,8 @@ class Contact:
             if wakes == wakes_before:
                 return False  # The bridge says it again, but the device said it earlier
             if wakes < wakes_before or awake_ms < awake_before:
-                self.totals = []  # Somebody changed the battery
-                self.awake_times = []
+                self._go_on_from(now, wakes, awake_ms)
+                return True
         if len(self.totals) > 1 and self.totals[-1][0] - self.totals[-2][0] < TOTALS_APART:
             self.totals.pop()
         self.totals.append([now, wakes, awake_ms])
@@ -125,21 +129,55 @@ class Contact:
             del self.totals[0]
         return True
 
+    def _go_on_from(self, now: int, wakes: int, awake_ms: int) -> None:
+        """Take that it counts from zero again, after an update, a reset or with another battery.
+
+        It wakes as before, so what is known stays. The time in between doesn't count, because
+        nobody knows how long it was off.
+        """
+        last, last_wakes, last_awake_ms = self.totals[-1]
+        self.totals = [
+            [time + now - last, count + wakes - last_wakes, awake + awake_ms - last_awake_ms]
+            for time, count, awake in self.totals
+        ]
+
     def add_wake(self, awake_ms: int) -> None:
         """Take how long it was awake the last time."""
+        _, usual = self.usual_wakes
         self.awake_times = [*self.awake_times, awake_ms][-KEPT_WAKES:]
+        last = self.awake_times[-OTHER_WAKES:]
+        if not usual or len(last) < OTHER_WAKES:
+            return
+        if min(last) > usual * OTHER_WAKE or max(last) < usual / OTHER_WAKE:
+            # Such as with other firmware, so the days before say nothing about the next ones
+            self.awake_times = last
+            self.totals = self.totals[-1:]
 
     @property
     def _average_wakes(self) -> tuple[int, int] | None:
         """The same as usual_wakes over the last days, once the device has run for long enough."""
         if len(self.totals) > 2:
             # Not from the first one, because people try a device when they have just set it up
-            begin, wakes, awake_ms = self.totals[1]
-            end, all_wakes, all_awake_ms = self.totals[-1]
+            begin, wakes, _ = self.totals[1]
+            end, all_wakes, _ = self.totals[-1]
             if end - begin >= TOTALS_NEEDED:
-                count = all_wakes - wakes
-                return round((end - begin) / count), round((all_awake_ms - awake_ms) / count)
+                return round((end - begin) / (all_wakes - wakes)), self._average_awake
         return None
+
+    @property
+    def _average_awake(self) -> int:
+        """How long each wake takes in ms over the last days, without the worst part of them.
+
+        A search for a bridge that is off, or an update that fails, can take longer than all other
+        wakes of a day, and says nothing about the next ones.
+        """
+        parts = [
+            (awake_ms - awake_before, wakes - wakes_before)
+            for (_, wakes_before, awake_before), (_, wakes, awake_ms) in pairwise(self.totals[1:])
+        ]
+        if len(parts) > 1:
+            parts.remove(max(parts, key=lambda part: part[0] / part[1]))
+        return round(sum(awake for awake, _ in parts) / sum(count for _, count in parts))
 
     @property
     def learns_wakes(self) -> bool:
@@ -152,8 +190,9 @@ class Contact:
         if average := self._average_wakes:
             return average
         every = self.wakes_every if (self.wakes_every or 0) >= QUICK_WAKES else None
-        # One wake takes longer than another, for example if a packet gets lost
-        awake = round(median(self.awake_times)) if self.awake_times else self.awake_ms
+        # One wake takes longer than another, for example if a packet gets lost. Of two, the shorter
+        # one is the usual one.
+        awake = median_low(self.awake_times) if self.awake_times else self.awake_ms
         return self.interval or every, awake
 
 
