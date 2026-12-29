@@ -6,6 +6,42 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-29
+
+The Home Assistant integration keeps out of the MQTT and ESPHome integrations, as the review for the HACS store asks. It asks for the MQTT login of a bridge itself, sends secrets to a bridge sealed, and no longer changes or removes the devices and entries that those two have. Bridges and devices that are set up keep working.
+
+Update the Home Assistant integration and the bridge, in any order. A bridge on Wi-Fi needs this version before Home Assistant can give it a new MQTT login or another backup key. Your devices need the update only for the faster checks in **Find a good place**.
+
+### Security
+
+- Home Assistant gives a bridge on Wi-Fi its MQTT login and its backup key through the actions that ESPHome's integration makes for the bridge, and seals them so that only the bridge can read them ([#795](https://github.com/shakogegia/espnow2mqtt/issues/795)). Before, the integration took the connection to the bridge out of ESPHome's integration.
+
+### Added
+
+- **Find a good place** can check the signal four times a second, so you see a change sooner while you walk around with a device. Twice a second stays the default. The bridge and the device need this version for it ([#799](https://github.com/shakogegia/espnow2mqtt/issues/799)).
+- A bridge on Wi-Fi takes its MQTT login and its backup key in a sealed form, with the new actions `seal_key`, `connect_mqtt_sealed` and `set_backup_key_sealed`. So Home Assistant can send them without showing them to its other integrations ([#795](https://github.com/shakogegia/espnow2mqtt/issues/795)). A bridge that you built in ESPHome gets them when you copy the lines under `actions:` from [`bridge.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/stable/firmware/bridge.yaml) again.
+
+### Changed
+
+- Home Assistant asks for [the MQTT login of the bridge](https://shakogegia.github.io/espnow2mqtt/integration#mqtt-login) when you add your first bridge on Wi-Fi, or switch the first one from its USB cable to Wi-Fi. It keeps that login for your next bridge and for **Connect** on a bridge's card, and you change it with **Reconfigure** under **Settings > Devices & services > ESP-NOW**. Until now the integration took the login from Home Assistant's MQTT integration, which it must not do ([#795](https://github.com/shakogegia/espnow2mqtt/issues/795)). Bridges that are set up keep working, because each has its own copy of the login. After the update, the next new bridge, or **Connect** on a card, asks for the login once.
+- **A bridge on Wi-Fi needs version 0.48.0 for a new MQTT login or another backup key.** Install its update. With older firmware, **Connect** on its card and the setup of a new bridge say so, and everything else works as before.
+- **A bridge that you built in ESPHome needs new lines in its config** before Home Assistant can give it the backup key or choose the channel of one on a network cable: copy the lines under `actions:` from [`bridge.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/stable/firmware/bridge.yaml) or [`bridge-ethernet.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/stable/firmware/bridge-ethernet.yaml) again, and install it. A backup key in the config itself needs nothing.
+- The setup of a bridge on Wi-Fi no longer changes what ESPHome's integration has. If ESPHome ignores the bridge, or still has its encryption key from before a new installation, the form [says what to do there](https://shakogegia.github.io/espnow2mqtt/troubleshooting#esphome-entry).
+- The **ESP-NOW** page finds ESPHome as an app of Home Assistant by asking the Supervisor, and no longer through ESPHome's integration ([#795](https://github.com/shakogegia/espnow2mqtt/issues/795)). So it also finds the app if you never added a device under **ESPHome**. The app has to be started.
+- **Home Assistant no longer removes anything from ESPHome's integration** ([#795](https://github.com/shakogegia/espnow2mqtt/issues/795)). You delete it there yourself, under **Settings > Devices & services > ESPHome**:
+  - **Replace the old one**, for a device that was on Wi-Fi before, now asks you to delete the old device under ESPHome. The new one takes over its entity IDs, names and settings [as soon as it is gone](https://shakogegia.github.io/espnow2mqtt/esphome#replace).
+  - After a bridge [changed from Wi-Fi to USB](https://shakogegia.github.io/espnow2mqtt/switch-connection#wifi-to-usb), a message under **Settings > Repairs** asks you to delete it from ESPHome. Before, Home Assistant did this, or the message had a button for it.
+  - If a bridge can't change from USB to Wi-Fi, what ESPHome got for it stays there for your next try.
+- A bridge on a USB cable talks to the broker through the connection of Home Assistant's MQTT integration, and no longer through a second connection with that integration's login ([#795](https://github.com/shakogegia/espnow2mqtt/issues/795)). You don't have to change anything. The broker now has no last will for such a bridge. So if Home Assistant ends without a word, such as in a power cut, the bridge stays `online` on MQTT until Home Assistant is back.
+
+### Removed
+
+- The pages of a device and of a bridge on Wi-Fi under **Settings > Devices & services > MQTT** have no link **Visit** to the **ESP-NOW** page any more. Those devices belong to Home Assistant's MQTT integration, and this integration no longer changes them ([#795](https://github.com/shakogegia/espnow2mqtt/issues/795)). A link from an earlier version stays. The page is in the sidebar, as before, and the bridge can bring the link back ([#797](https://github.com/shakogegia/espnow2mqtt/issues/797)).
+
+### Fixed
+
+- A device with a radio, such as a transmitter for 433 MHz, leaves Home Assistant completely when its bridge forgets it. The integration removes only its own entities for that, and Home Assistant's MQTT integration removes the device.
+
 ## [0.47.2] - 2026-12-29
 
 An update of a device over ESP-NOW doesn't count in its packet loss any more, and the page says when a signal can't be measured.
@@ -1239,7 +1275,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.47.2...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.48.0...HEAD
+[0.48.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.47.2...v0.48.0
 [0.47.2]: https://github.com/shakogegia/espnow2mqtt/compare/v0.47.1...v0.47.2
 [0.47.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.47.0...v0.47.1
 [0.47.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.46.0...v0.47.0
