@@ -28,10 +28,10 @@ from .handover import (
     async_call_bridge,
     async_give_login,
     bridge_with_action,
-    broker_for_bridge,
     update_of_bridge,
 )
 from .model import Bridge, Contact, Device, Pairing, integer, json_object
+from .mqtt_login import stored_login
 from .usb_bridge import UsbBridge
 from .usb_bridges import UsbBridges, async_ask
 from .usb_update import Release, async_install, async_newest_version, usb_update_entity
@@ -159,14 +159,12 @@ class BridgeActions:
         await self._async_ask_bridge(new, NAME_ACTION, {"name": old_name})
 
     async def async_connect_bridge(self, name: str) -> None:
-        """Give a bridge the MQTT login of Home Assistant again, if it only can't reach the broker."""
+        """Give a bridge the MQTT login again that somebody typed, if it only can't reach the broker."""
         need_mqtt(self._hass)
         if name not in self._bridges:
             raise error("unknown_bridge", name=name)
-        try:
-            login = broker_for_bridge(self._hass)
-        except HandoverError as err:
-            raise error(err.key) from err
+        if (login := stored_login(self._hass)) is None:
+            raise error("mqtt_login_missing")
         await self._async_ask_bridge(self._bridges[name], LOGIN_ACTION, login)
 
     async def async_set_channel(self, bridge_name: str, channel: int) -> None:

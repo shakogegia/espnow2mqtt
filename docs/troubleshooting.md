@@ -43,7 +43,7 @@ After a restart of the broker, the bridge connects again by itself. You don't ha
 
 ## The bridge is offline after a change of the MQTT login or address {#mqtt-login}
 
-The bridge has its own copy of the login and the address of your MQTT broker. The address changes, for example, when you [move Home Assistant to another computer](backup.md#move-home-assistant). On the **ESP-NOW** page, its card says that it can't connect to MQTT. Press **Connect** there, and it gets both from Home Assistant. A bridge that you built in ESPHome has them in ESPHome's secrets.
+The bridge has its own copy of the login and the address of your MQTT broker. The address changes, for example, when you [move Home Assistant to another computer](backup.md#move-home-assistant). On the **ESP-NOW** page, its card says that it can't connect to MQTT. First change [the MQTT login for bridges](integration.md#mqtt-login) if it is no longer right: under **Settings > Devices & services > ESP-NOW**, open the menu with the three dots and select **Reconfigure**. Then press **Connect** on the card, and the bridge gets both from Home Assistant. A bridge that you built in ESPHome has them in ESPHome's secrets.
 
 ## A device was there and is now unavailable
 

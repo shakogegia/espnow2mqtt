@@ -1,4 +1,4 @@
-"""Adds the integration, and sets up a new bridge. There is nothing to fill in."""
+"""Adds the integration, and sets up a new bridge. The first bridge asks for its MQTT login."""
 
 import asyncio
 import logging
@@ -43,6 +43,15 @@ from .firmware import FirmwareError
 from .handover import HandoverError, async_hand_over
 from .improv import async_find_wifi_bridge
 from .markdown import as_text
+from .mqtt_login import (
+    CONF_MQTT,
+    Login,
+    async_store_login,
+    login_from_form,
+    login_schema,
+    shown_login,
+    stored_login,
+)
 from .usb_bridge import async_find_bridge
 from .usb_bridges import async_prepare_ports, usb_bridge_title
 from .usb_switch import async_switch, bridge_to_switch
@@ -64,6 +73,7 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
         self._found: ZeroconfServiceInfo | None = None
         self._task: asyncio.Task[None] | None = None
         self._error: HandoverError | None = None
+        self._login: Login | None = None  # what somebody typed here
 
     @staticmethod
     @callback
@@ -145,11 +155,35 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_bridge(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Ask, and show what went wrong the last time."""
-        if user_input is not None:
+        if not self.hass.config_entries.async_loaded_entries(mqtt.DOMAIN):
+            self._error = HandoverError("mqtt_missing")
+        elif (self._login or stored_login(self.hass)) is None or (
+            self._error and self._error.key == "refused"
+        ):
+            # Nobody has typed a login yet, or the bridge can't connect with it
+            return await self.async_step_login()
+        elif user_input is not None:
             return await self.async_step_connect()
         error, self._error = self._error, None
         return self.async_show_form(
             step_id="bridge",
+            errors={"base": error.key} if error else None,
+            description_placeholders={
+                **self.context["title_placeholders"],
+                "detail": error.detail if error else "",
+            },
+        )
+
+    async def async_step_login(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Ask for the MQTT server and login that the bridge should use."""
+        before = self._login or stored_login(self.hass)
+        if user_input is not None:
+            self._login = login_from_form(user_input, before)
+            return await self.async_step_connect()
+        error, self._error = self._error, None
+        return self.async_show_form(
+            step_id="login",
+            data_schema=self.add_suggested_values_to_schema(login_schema(), shown_login(before)),
             errors={"base": error.key} if error else None,
             description_placeholders={
                 **self.context["title_placeholders"],
@@ -166,7 +200,13 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
             # A task that ends before the progress shows would run again and again, because
             # Home Assistant then repeats the button press
             self._task = self.hass.async_create_task(
-                async_hand_over(self.hass, self.unique_id, self._found), eager_start=False
+                async_hand_over(
+                    self.hass,
+                    self.unique_id,
+                    self._found,
+                    self._login or stored_login(self.hass) or {},
+                ),
+                eager_start=False,
             )
         if not self._task.done():
             return self.async_show_progress(
@@ -180,7 +220,8 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
             task.result()
         except HandoverError as err:
             if err.key == "own_login":
-                # Its owner wrote the login into its YAML
+                # Its owner wrote the login into its YAML, so nobody knows if this one is right
+                self._login = None
                 return self.async_show_progress_done(next_step_id="finish")
             self._error = err
             return self.async_show_progress_done(next_step_id="bridge")
@@ -191,14 +232,34 @@ class Espnow2MqttConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_progress_done(next_step_id="finish")
 
     async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Add the page, unless it is there from an earlier bridge."""
+        """Add the page, unless it is there from an earlier bridge. Keep the login that worked."""
+        if self._login:
+            async_store_login(self.hass, self._login)
         await self.async_set_unique_id(DOMAIN, raise_on_progress=False)
         self._abort_if_unique_id_configured(
             error="bridge_connected", description_placeholders=self._name_in_text()
         )
         for flow in self._others(SOURCE_MQTT):
             self.hass.config_entries.flow.async_abort(flow["flow_id"])
-        return self.async_create_entry(title="ESP-NOW", data={})
+        return self.async_create_entry(
+            title="ESP-NOW", data={CONF_MQTT: self._login} if self._login else {}
+        )
+
+    # The login for the next bridge
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the MQTT login that the next bridge gets."""
+        before = stored_login(self.hass)
+        if user_input is not None:
+            async_store_login(self.hass, login_from_form(user_input, before))
+            return self.async_abort(reason="reconfigure_successful")
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(login_schema(), shown_login(before)),
+            description_placeholders={"tls_guide": f"{DOCS}/install#tls"},
+        )
 
     def _name_in_text(self) -> dict[str, str]:
         # Anything in the network can say that it is a bridge, with any name
@@ -224,6 +285,7 @@ class UsbBridgeFlow(ConfigSubentryFlow):
         self._network = ""
         self._title = ""
         self._leaving: asyncio.Task[None] | None = None
+        self._login: Login | None = None  # what somebody typed here
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Ask for the port."""
@@ -334,11 +396,16 @@ class UsbBridgeFlow(ConfigSubentryFlow):
         except UnknownSubEntry:
             return await self.async_step_joined()  # with an earlier try
         self._title = as_text(subentry.title)
+        login = self._login or stored_login(self.hass)
+        if login is None or (error and error.key == "no_mqtt"):
+            # Nobody has typed a login for bridges on Wi-Fi yet, or it didn't work
+            self._error = error
+            return await self.async_step_login()
         if user_input is not None:
             self._network = user_input[CONF_SSID]
             wifi = Wifi(self._network, user_input.get(CONF_PASSWORD, ""))
             if wifi.is_valid:
-                self._leaving = self._async_leave(subentry, wifi)
+                self._leaving = self._async_leave(subentry, wifi, login)
                 return await self.async_step_joining()
             error = HandoverError("invalid_wifi")
         password = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
@@ -358,6 +425,26 @@ class UsbBridgeFlow(ConfigSubentryFlow):
             description_placeholders={
                 "name": self._title,
                 "detail": as_text(error.detail) if error else "",
+            },
+        )
+
+    async def async_step_login(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Ask for the MQTT server and login that the bridge should use on Wi-Fi."""
+        before = self._login or stored_login(self.hass)
+        if user_input is not None:
+            self._login = login_from_form(user_input, before)
+            return await self.async_step_wifi()
+        error, self._error = self._error, None
+        return self.async_show_form(
+            step_id="login",
+            data_schema=self.add_suggested_values_to_schema(login_schema(), shown_login(before)),
+            errors={"base": error.key} if error else None,
+            description_placeholders={
+                "name": self._title,
+                "detail": as_text(error.detail) if error else "",
+                "tls_guide": f"{DOCS}/install#tls",
             },
         )
 
@@ -390,7 +477,9 @@ class UsbBridgeFlow(ConfigSubentryFlow):
         return self.async_abort(reason="uses_wifi")
 
     @callback
-    def _async_leave(self, subentry: ConfigSubentry, wifi: Wifi) -> asyncio.Task[None]:
+    def _async_leave(
+        self, subentry: ConfigSubentry, wifi: Wifi, login: Login
+    ) -> asyncio.Task[None]:
         entry = self._get_entry()
         hub = entry.runtime_data
         # It goes on when somebody closes the dialog, or the bridge would be in between
@@ -401,6 +490,7 @@ class UsbBridgeFlow(ConfigSubentryFlow):
                 hub.usb,
                 subentry,
                 wifi,
+                login,
                 lambda: hub.is_online(subentry.unique_id),
                 lambda percent: self.async_update_progress(percent / 100),
             ),

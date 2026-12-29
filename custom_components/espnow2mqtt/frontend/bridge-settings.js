@@ -282,7 +282,7 @@ export const BridgeSettings = (Base) => class extends Base {
 
   // The same steps as in Home Assistant's settings. The password goes no other way, because
   // Home Assistant can write what this page sends otherwise into its log.
-  async _useWifi(usb, ssid, password) {
+  async _useWifi(usb, ssid, password, login) {
     const send = async (method, path, data) => {
       try {
         return await this.hass.callApi(method, USB_STEPS + path, data);
@@ -294,8 +294,16 @@ export const BridgeSettings = (Base) => class extends Base {
       handler: [usb.entry_id, "usb_bridge"],
       subentry_id: usb.id,
     });
-    await send("POST", `/${flow}`, { next_step_id: "wifi" });
-    let step = await send("POST", `/${flow}`, { ssid, password });
+    let step = await send("POST", `/${flow}`, { next_step_id: "wifi" });
+    // It asks for the MQTT login first, until a bridge has connected with one
+    if (step.step_id === "login") {
+      if (!login) {
+        await send("DELETE", `/${flow}`);
+        return { error: "Home Assistant needs the MQTT login for the bridge first. Close this and open it again." };
+      }
+      await send("POST", `/${flow}`, login);
+    }
+    step = await send("POST", `/${flow}`, { ssid, password });
     while (step.type.startsWith("progress")) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       step = await send("GET", `/${flow}`);
@@ -304,7 +312,13 @@ export const BridgeSettings = (Base) => class extends Base {
     await send("DELETE", `/${flow}`);
     const localize = await this.hass.loadBackendTranslation("config_subentries", "espnow2mqtt");
     const key = `component.espnow2mqtt.config_subentries.usb_bridge.error.${step.errors.base}`;
-    return { error: localize(key, step.description_placeholders) || "Something went wrong." };
+    const error = localize(key, step.description_placeholders) || "Something went wrong.";
+    // Without a login from an earlier bridge, the fields for it are in the dialog
+    const change =
+      step.errors.base === "no_mqtt" && !login
+        ? " To change the MQTT login, open the settings of ESP-NOW and select Reconfigure."
+        : "";
+    return { error: error + change };
   }
 
   _renderWifi(dialog) {
@@ -322,10 +336,22 @@ export const BridgeSettings = (Base) => class extends Base {
         </div>
       `;
     }
+    // Home Assistant keeps the login that the first bridge on Wi-Fi connected with
+    const asksLogin = !this._data.has_mqtt_login;
     const start = (event) => {
       event.preventDefault();
-      const [ssid, password] = ["#ssid", "#password"].map((id) => this.renderRoot.querySelector(id).value);
-      this._run(() => this._useWifi(this._usb(bridge), ssid, password));
+      const value = (id) => this.renderRoot.querySelector(id).value;
+      const login = asksLogin
+        ? Object.fromEntries(
+            [
+              ["host", value("#mqtt-host").trim()],
+              ["port", Number(value("#mqtt-port")) || 1883],
+              ["username", value("#mqtt-username").trim()],
+              ["password", value("#mqtt-password")],
+            ].filter(([, entered]) => entered !== ""),
+          )
+        : undefined;
+      this._run(() => this._useWifi(this._usb(bridge), value("#ssid"), value("#password"), login));
     };
     return html`<form @submit=${start}>
       <h2 id="dialog-title">Use Wi-Fi instead of the USB cable</h2>
@@ -340,6 +366,46 @@ export const BridgeSettings = (Base) => class extends Base {
       <p class="hint">
         It needs 2.4 GHz. Only the bridge keeps the password. Its devices, its name and its backup stay.
       </p>
+      ${asksLogin
+        ? html`<p>
+              On Wi-Fi, the bridge connects to your MQTT broker by itself. Enter the broker and a login
+              for it.
+            </p>
+            <label class="field">
+              <span>Broker</span>
+              <input id="mqtt-host" maxlength="253" autocomplete="off" ?disabled=${dialog.busy} />
+            </label>
+            <label class="field">
+              <span>Port</span>
+              <input
+                id="mqtt-port"
+                type="number"
+                min="1"
+                max="65535"
+                value="1883"
+                required
+                ?disabled=${dialog.busy}
+              />
+            </label>
+            <label class="field">
+              <span>User name</span>
+              <input id="mqtt-username" maxlength="256" autocomplete="off" ?disabled=${dialog.busy} />
+            </label>
+            <label class="field">
+              <span>Password for MQTT</span>
+              <input
+                id="mqtt-password"
+                type="password"
+                maxlength="256"
+                autocomplete="off"
+                ?disabled=${dialog.busy}
+              />
+            </label>
+            <p class="hint">
+              Leave the broker empty if it runs on the computer of Home Assistant. Home Assistant keeps
+              this login for your next bridge.
+            </p>`
+        : nothing}
       ${dialog.busy
         ? html`<progress aria-label="Progress"></progress>
             <p class="hint" role="status">

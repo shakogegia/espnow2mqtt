@@ -365,7 +365,6 @@ async def test_a_name_that_is_in_use_stays(hass, entry, mqtt_mock, in_use):
 async def test_a_bridge_gets_the_login_again(hass, entry, hass_ws_client, monkeypatch):
     bridge = await Bridge("b1:02:03:04:05:06", action="connect_mqtt").add(hass)
     login = {"host": "192.0.2.7", "port": 1883, "username": "me", "password": "new"}
-    monkeypatch.setattr(bridge_actions, "broker_for_bridge", lambda hass: login)
     client = await hass_ws_client(hass)
 
     async def connect(name="bridge"):
@@ -374,18 +373,18 @@ async def test_a_bridge_gets_the_login_again(hass, entry, hass_ws_client, monkey
 
     await say(hass, f"{DOMAIN}/bridge/availability", "offline")
     assert (await connect("garage"))["error"]["translation_key"] == "unknown_bridge"
+    # Nobody has typed a login since the version that took it from the MQTT integration
+    assert (await connect())["error"]["translation_key"] == "mqtt_login_missing"
+    assert bridge.calls == []
+    assert not entry.runtime_data.snapshot()["has_mqtt_login"]
+    hass.config_entries.async_update_entry(entry, data={"mqtt": login})
+    assert entry.runtime_data.snapshot()["has_mqtt_login"]
     assert (await connect())["success"]
     assert bridge.calls == [("connect_mqtt", login)]
     bridge.answer = SimpleNamespace(success=False, error_message="The password is wrong")
     assert (await connect())["error"]["message"] == "The password is wrong"
     bridge.data.available = False
     assert (await connect())["error"]["translation_key"] == "bridge_unreachable"
-
-    def refuse(hass):
-        raise handover.HandoverError("mqtt_unsupported")
-
-    monkeypatch.setattr(bridge_actions, "broker_for_bridge", refuse)
-    assert (await connect())["error"]["translation_key"] == "mqtt_unsupported"
 
 
 # New firmware for the bridge

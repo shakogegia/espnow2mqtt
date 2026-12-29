@@ -38,6 +38,7 @@ from test_usb_switch import WifiBoard, answer
 FOUND = replace(ANOTHER, properties={**ANOTHER.properties, "mac": MAC})
 FIND = wifi_switch.async_find_in_network
 PASSWORD = "correct horse"
+MQTT_LOGIN = {"host": "192.0.2.7", "port": 1883, "username": "sim-user", "password": "sim-pass"}
 FIRMWARE = b"firmware with Wi-Fi" + bytes(5000)
 ERROR = b"IMPROV\x01\x02\x01\x03"
 ERROR += bytes([sum(ERROR) % 256]) + b"\n"
@@ -118,7 +119,12 @@ async def open_form(hass, entry):
         context={"source": SOURCE_RECONFIGURE, "subentry_id": subentry.subentry_id},
     )
     assert menu["type"] is FlowResultType.MENU
-    return await flows.async_configure(menu["flow_id"], {"next_step_id": "wifi"})
+    form = await flows.async_configure(menu["flow_id"], {"next_step_id": "wifi"})
+    if form["step_id"] == "login":
+        # Nobody has typed the MQTT login for a bridge on Wi-Fi yet
+        form = await flows.async_configure(form["flow_id"], MQTT_LOGIN)
+    assert form["step_id"] == "wifi"
+    return form
 
 
 async def submit(hass, form, name="Attic", password=PASSWORD):
@@ -148,7 +154,8 @@ async def test_a_bridge_changes_to_wifi(hass, entry, bridge, esphome, restarts, 
     assert not entry.subentries
     (added,) = hass.config_entries.async_entries("esphome")
     ((action, login),) = esphome.calls
-    assert (action, login["username"]) == ("connect_mqtt", "sim-user")
+    assert (action, login) == ("connect_mqtt", MQTT_LOGIN)
+    assert entry.data["mqtt"] == MQTT_LOGIN  # for the next bridge
     assert PASSWORD not in caplog.text
     assert PASSWORD not in json.dumps([dict(added.data), dict(entry.data), dict(entry.options)])
     assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
@@ -175,8 +182,16 @@ async def test_the_way_back_when_it_does_not_get_to_mqtt(
 ):
     esphome.answers = [(False, "The MQTT server refused the user name or the password")]
     form = await submit(hass, await open_form(hass, entry))
-    assert form["errors"] == {"base": "no_mqtt"}
+    # It asks for the login again, and has not kept the one that didn't work
+    assert (form["step_id"], form["errors"]) == ("login", {"base": "no_mqtt"})
     assert "user name" in form["description_placeholders"]["detail"]
+    assert suggested(form) == {
+        "host": "192.0.2.7",
+        "port": 1883,
+        "username": "sim-user",
+        "password": None,
+    }
+    assert "mqtt" not in entry.data
     # ESPHome doesn't look for it any more
     assert not hass.config_entries.async_entries("esphome")
     restarts[0].unplug()
@@ -293,7 +308,7 @@ def test_every_error_has_its_text():
     texts = json.loads(file.read_text())["config_subentries"]["usb_bridge"]["error"]
     assert {
         "invalid_wifi", "no_wifi", "no_cable", "own_firmware", "too_old", "refused", "not_found",
-        "not_added", "no_mqtt", "mqtt_missing", "mqtt_unsupported", "busy", "unknown",
+        "not_added", "no_mqtt", "mqtt_missing", "busy", "unknown",
     } <= set(texts)  # fmt: skip
 
 

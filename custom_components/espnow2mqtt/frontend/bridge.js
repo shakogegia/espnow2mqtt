@@ -4,7 +4,7 @@
 import { html, nothing } from "./lit.js";
 import {
   DOCS, RECONNECT_MS, SHORT_BREAK_MS, RETURN_MS, RETURNED_MS, MISSING_NAMES, RESTART_MS, icon, number, signal, duration,
-  capital, count, clock,
+  capital, count, clock, SETTINGS,
 } from "./words.js";
 
 export const Bridge = (Base) => class extends Base {
@@ -217,11 +217,25 @@ export const Bridge = (Base) => class extends Base {
         </div>
       `;
     }
+    if (!this._data.has_mqtt_login) {
+      return html`
+        <h2 id="dialog-title">Enter the MQTT login first</h2>
+        <p>
+          Home Assistant has no MQTT login for your bridges yet. Open the settings of ESP-NOW, select
+          <strong>Reconfigure</strong> in the menu with the three dots, and enter the broker and a
+          login for the bridge. Then come back here.
+        </p>
+        <div class="buttons">
+          <button class="text" @click=${() => this._close()}>Close</button>
+          <button class="primary" @click=${() => this._go(SETTINGS)}>Open the settings</button>
+        </div>
+      `;
+    }
     return html`
       <h2 id="dialog-title">Connect the bridge to MQTT?</h2>
       <p>
-        Home Assistant gives the bridge the address and the login of its own MQTT integration. The
-        bridge tries them first, and keeps them only if they work.
+        Home Assistant gives the bridge the MQTT login that you entered for your bridges. The bridge
+        tries it first, and keeps it only if it works.
       </p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">

@@ -6,18 +6,20 @@ keeps the password or puts it into the log.
 """
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
-from homeassistant.components import zeroconf
+from homeassistant.components import mqtt, zeroconf
 from homeassistant.config_entries import SOURCE_ZEROCONF, ConfigSubentry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .const import DOMAIN
-from .handover import ESPHOME, HandoverError, async_hand_over, broker_for_bridge
+from .handover import ESPHOME, HandoverError, async_hand_over
 from .improv import MAX_NAME, MAX_PASSWORD, async_improv
+from .mqtt_login import async_store_login
 from .usb_bridge import UsbBridge
 from .usb_bridges import USB_MANIFEST, UsbBridges
 from .usb_update import async_find_release, async_send
@@ -55,12 +57,17 @@ async def async_use_wifi(
     bridges: UsbBridges,
     subentry: ConfigSubentry,
     wifi: Wifi,
+    login: Mapping[str, Any],
     is_online: Callable[[], bool],
     progress: Callable[[float], None],
 ) -> None:
-    """Switch the bridge, and remove its subentry. Raises HandoverError, and can then run again."""
+    """Switch the bridge, and remove its subentry. Raises HandoverError, and can then run again.
+
+    The login is what somebody typed for the MQTT server. It is kept if the bridge connects with it.
+    """
     mac = subentry.unique_id
-    broker_for_bridge(hass)  # or it could never get to MQTT
+    if not hass.config_entries.async_loaded_entries(mqtt.DOMAIN):
+        raise HandoverError("mqtt_missing")  # or it could never get to MQTT
     with bridges.leaving(subentry):
         if bridge := bridges.async_get(mac):
             await _async_install(hass, bridge, progress)
@@ -68,7 +75,7 @@ async def async_use_wifi(
         async with bridges.async_borrow_port(subentry) as port:
             name = await _async_join(hass, port, mac, wifi)
         try:
-            await _async_add(hass, mac, name)
+            await _async_add(hass, mac, name, login)
         except HandoverError:
             # It has kept its login from an earlier time with Wi-Fi, and doesn't go back
             if not is_online():
@@ -128,20 +135,21 @@ async def async_find_in_network(hass: HomeAssistant, name: str) -> ZeroconfServi
     return info_from_service(service)
 
 
-async def _async_add(hass: HomeAssistant, mac: str, name: str) -> None:
+async def _async_add(hass: HomeAssistant, mac: str, name: str, login: Mapping[str, Any]) -> None:
     """Add the bridge to ESPHome, and give it the MQTT login."""
     if (found := await async_find_in_network(hass, name)) is None:
         raise HandoverError("not_found")
     entries = hass.config_entries
     known = entries.async_entry_for_domain_unique_id(ESPHOME, format_mac(mac))
     try:
-        await async_hand_over(hass, format_mac(mac), found)
+        await async_hand_over(hass, format_mac(mac), found, login)
     except HandoverError as err:
         _forget_discovery(hass, mac)
         added = entries.async_entry_for_domain_unique_id(ESPHOME, format_mac(mac))
         if added and not known:
             await entries.async_remove(added.entry_id)
         raise HandoverError("no_mqtt" if err.detail else "not_added", err.detail) from err
+    async_store_login(hass, login)
 
 
 @callback
