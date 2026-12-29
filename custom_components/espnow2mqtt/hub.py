@@ -109,6 +109,7 @@ MOVE_ERRORS = {
     "UnreadableBackup": "move_unreadable_backup",
     "UnknownDevice": "move_elsewhere",
 }
+PLACE_SPEEDS = {1: "SLOW", 2: "ON", 4: "FAST"}  # questions per second
 PLACE_AGAIN = timedelta(seconds=5)  # the bridge stops after 20 seconds without it
 NOTIFY_DELAY = 0.1  # seconds, because one report is several messages
 SAVE_DELAY = 5 * 60  # seconds
@@ -858,14 +859,14 @@ class Hub:
         self,
         mac: str,
         tell: Callable[[dict[str, Any]], None],
-        slow: bool = False,
+        per_second: int = 2,
         way: str | None = None,
     ) -> CALLBACK_TYPE:
         """Tell how well the bridge hears a device, for each of its packets, until it is stopped.
 
-        The bridge asks a device that is always on twice a second, or once if it should be slow.
+        The bridge asks a device that is always on so many times per second, a key of PLACE_SPEEDS.
         One that sleeps sends a packet when it wakes. Only a bridge that says how often it asks
-        can be slow.
+        can do it once, and only one that says "fastest" more than twice.
 
         The way is AUTOMATIC, DIRECT or a relay, and then only what comes that way counts. It
         changes nothing that the user has saved, and the bridge forgets it when nobody asks any
@@ -875,7 +876,7 @@ class Hub:
         if way and way not in {AUTOMATIC, DIRECT, *self._devices}:
             raise self._error("invalid_connection")
         ask = f"{DOMAIN}/{mac}/set/{LIBRARY_KEY_PREFIX}place"
-        payload = " ".join(filter(None, ("SLOW" if slow else "ON", way)))
+        payload = " ".join(filter(None, (PLACE_SPEEDS[per_second], way)))
 
         @callback
         def on_message(msg: mqtt.ReceiveMessage) -> None:
@@ -887,6 +888,7 @@ class Hub:
                     "asked": integer(place.get("asked")) or 0,
                     "answers": integer(place.get("answers")) or 0,
                     "per_second": integer(place.get("per_second")),
+                    "fastest": integer(place.get("fastest")),
                     "way": place.get("way"),
                     "can_try": "way" in place,
                 }

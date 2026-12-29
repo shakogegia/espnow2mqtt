@@ -641,7 +641,7 @@ TEST(a_way_that_somebody_tries_shows_nothing_if_it_does_not_reach_the_device) {
   line.off = {1};
   CHECK(try_way(line, kFar, "auto", 10).size() >= 14);
 
-  for (const char* wrong : {"ON plug", "ON 246f28000009", "ON direct ", "FAST", "SLOW  auto"}) {
+  for (const char* wrong : {"ON plug", "ON 246f28000009", "ON direct ", "QUICK", "SLOW  auto"}) {
     CHECK(line.bridge.on_mqtt_message(command_topic(kFar, kPlaceKey), wrong, line.now).refused ==
           Error::BadValue);
   }

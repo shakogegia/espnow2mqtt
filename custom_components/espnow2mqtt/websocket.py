@@ -12,7 +12,7 @@ from .approvals import valid_request
 from .backup import valid_key
 from .const import DOMAIN, MAX_PAIRING_CODE, SIGNAL_CHANGED, WATCHERS
 from .firmware import FirmwareError
-from .hub import Hub
+from .hub import PLACE_SPEEDS, Hub
 from .starter import BOOT_PINS, EXAMPLES
 
 # Each field is a string that the hub checks
@@ -302,7 +302,7 @@ async def ws_remove_device(
     {
         probatio.Required("type"): f"{DOMAIN}/find_place",
         probatio.Required("mac"): str,
-        probatio.Optional("slow", default=False): bool,
+        probatio.Optional("per_second", default=2): probatio.In(PLACE_SPEEDS),
         probatio.Optional("way"): str,
     }
 )
@@ -316,7 +316,7 @@ async def ws_find_place(
     def tell(place: dict[str, Any]) -> None:
         connection.send_message(websocket_api.event_message(msg["id"], place))
 
-    stop = await get_hub(hass).async_find_place(msg["mac"], tell, msg["slow"], msg.get("way"))
+    stop = await get_hub(hass).async_find_place(msg["mac"], tell, msg["per_second"], msg.get("way"))
     connection.subscriptions[msg["id"]] = stop
     connection.send_result(msg["id"])
 

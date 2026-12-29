@@ -162,8 +162,10 @@ const char* start_name(StartReason start);
 Message log_message(const Mac& device, const LogLine& line);
 
 // For somebody who looks for a good place for the device: its latest diagnostics message, and how
-// many of the last questions it answered. per_second is how often the bridge asks at most.
+// many of the last questions it answered. per_second is how often the bridge asks at most. It could
+// ask kPlaceFastest times, which older bridges don't say.
 // With is_chosen, somebody tries a way: radio is a relay, the device itself, or nullopt for any.
+constexpr uint8_t kPlaceFastest = 4;
 Message place_message(const Mac& device, const std::optional<Message>& diagnostics, size_t asked,
                       size_t answers, unsigned per_second, bool is_chosen,
                       const std::optional<Mac>& radio);

@@ -549,13 +549,13 @@ TEST(the_bridge_asks_a_device_again_and_again_while_somebody_looks_for_a_place) 
   Lamp lamp;
   lamp.say(kListening);
   CHECK_EQ(payload_on(lamp.command(kPlaceKey, "ON"), kPlaceTopic),
-           std::string(R"({"diagnostics":null,"asked":0,"answers":0,"per_second":2,"way":null})"));
+           std::string(R"({"diagnostics":null,"asked":0,"answers":0,"per_second":2,"fastest":4,"way":null})"));
 
   uint64_t now = kNow;
   CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
   CHECK_EQ(payload_on(lamp.say(kListening, now), kPlaceTopic),
            std::string(R"({"diagnostics":{"rssi":-50,"loss":null,"route":"Bridge","awake":true},)"
-                       R"("asked":1,"answers":1,"per_second":2,"way":null})"));
+                       R"("asked":1,"answers":1,"per_second":2,"fastest":4,"way":null})"));
   CHECK(lamp.bridge.tick(now + 499).send.empty());
   now += 500;
   CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
@@ -567,24 +567,34 @@ TEST(the_bridge_asks_a_device_again_and_again_while_somebody_looks_for_a_place) 
     const std::string text = payload_on(lamp.say(kListening, now), kPlaceTopic);
     return text.substr(text.find("\"asked\""));
   };
-  CHECK_EQ(count(), std::string(R"("asked":3,"answers":2,"per_second":2,"way":null})"));
-  CHECK_EQ(count(), std::string(R"("asked":3,"answers":2,"per_second":2,"way":null})"));  // two answers count as one
+  CHECK_EQ(count(), std::string(R"("asked":3,"answers":2,"per_second":2,"fastest":4,"way":null})"));
+  CHECK_EQ(count(), std::string(R"("asked":3,"answers":2,"per_second":2,"fastest":4,"way":null})"));  // two answers count as one
   CHECK_EQ(payload_on(lamp.command(kPlaceKey, "ON", now), kPlaceTopic),  // it goes on
-           std::string(R"({"diagnostics":null,"asked":3,"answers":2,"per_second":2,"way":null})"));
+           std::string(R"({"diagnostics":null,"asked":3,"answers":2,"per_second":2,"fastest":4,"way":null})"));
   for (int i = 0; i < 9; ++i) {
     now += 500;
     CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
     count();
   }
   // The first two are too old
-  CHECK_EQ(count(), std::string(R"("asked":10,"answers":10,"per_second":2,"way":null})"));
+  CHECK_EQ(count(), std::string(R"("asked":10,"answers":10,"per_second":2,"fastest":4,"way":null})"));
 
   // Somebody wants it once a second
   lamp.command(kPlaceKey, "SLOW", now);
   CHECK(lamp.bridge.tick(now + 999).send.empty());
   now += 1000;
   CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
-  CHECK_EQ(count(), std::string(R"("asked":10,"answers":10,"per_second":1,"way":null})"));
+  CHECK_EQ(count(), std::string(R"("asked":10,"answers":10,"per_second":1,"fastest":4,"way":null})"));
+
+  // Or four times. Then it also waits less for an answer.
+  lamp.command(kPlaceKey, "FAST", now);
+  CHECK(lamp.bridge.tick(now + 249).send.empty());
+  now += 250;
+  CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
+  CHECK(lamp.bridge.tick(now + 749).send.empty());
+  now += 750;
+  CHECK(lamp.is_nudge(lamp.bridge.tick(now)));
+  CHECK_EQ(count(), std::string(R"("asked":10,"answers":9,"per_second":4,"fastest":4,"way":null})"));
 
   // Nobody looks any more
   CHECK(lamp.bridge.tick(now + 20000).send.empty());
@@ -616,7 +626,7 @@ TEST(a_device_that_sleeps_shows_its_signal_at_each_wake) {
   for (int i = 0; i < 2; ++i) {
     CHECK_EQ(payload_on(receive(lamp.bridge, lamp.device.report(Report{})), kPlaceTopic),
              std::string(R"({"diagnostics":{"rssi":-50,"loss":null,"route":"Bridge"},)"
-                         R"("asked":0,"answers":0,"per_second":2,"way":null})"));
+                         R"("asked":0,"answers":0,"per_second":2,"fastest":4,"way":null})"));
   }
 }
 

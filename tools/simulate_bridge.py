@@ -35,6 +35,7 @@ PRODUCT = "desk_panel"  # which firmware it takes
 FIRMWARE = "espnow2mqtt/firmware"
 RELAY_MAC = UPDATED_MAC
 FAR_MAC = "a10203040501"  # the device that needs the relay
+PLACE_SPEEDS = {"SLOW": 1, "ON": 2, "FAST": 4}  # questions per second
 QUIET_MAC = "a10203040505"  # the device that can stop reporting
 PERMIT_JOIN_SECONDS = 120
 
@@ -318,7 +319,7 @@ class Simulation:
             threading.Thread(target=self.install, daemon=True).start()
         if key == "e2m_place":
             speed, _, way = payload.partition(" ")
-            self.find_place(mac, 1 if speed == "SLOW" else 2, way or None)
+            self.find_place(mac, PLACE_SPEEDS[speed], way or None)
             return
         if key == "e2m_forget":
             self.forget(mac)
@@ -352,6 +353,7 @@ class Simulation:
                 "asked": asked,
                 "answers": 0 if silent else asked,
                 "per_second": per_second,
+                "fastest": max(PLACE_SPEEDS.values()),
                 "way": way,
             }
             self.publish(f"espnow2mqtt/{mac}/place", place)

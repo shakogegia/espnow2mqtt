@@ -37,6 +37,8 @@ constexpr uint32_t kPlaceLapsesMs = 20 * 1000;  // so that it ends when nobody l
 // Without an answer after this long, the question counts as lost. Older firmware says at most one
 // Hello in a second, so its answer can take that long.
 constexpr uint32_t kPlaceAnswerMs = 1500;
+// With four questions per second. One from 0.38.0 on says two, so its answer is in time as well.
+constexpr uint32_t kFastPlaceAnswerMs = 750;
 constexpr uint8_t kPlaceAsks = 10;              // the last ones count
 constexpr uint32_t kNudgeGapsMs[] = {1000, 2000};  // after the first and the second nudge
 
@@ -518,7 +520,7 @@ Message Bridge::diagnostics(const Header& header, const Device& device, uint64_t
 Result<void> Bridge::find_place(const Mac& mac, Device& device, std::string_view order,
                                 uint64_t now, Effects& out) {
   const std::string_view speed = next_word(order);
-  if (speed != "ON" && speed != "SLOW") return Error::BadValue;
+  if (speed != "ON" && speed != "SLOW" && speed != "FAST") return Error::BadValue;
   PlaceWay way;
   if (!order.empty()) {
     way.is_chosen = true;
@@ -535,7 +537,7 @@ Result<void> Bridge::find_place(const Mac& mac, Device& device, std::string_view
   if (!device.place || !(device.place->way == way)) device.place = Place{};
   device.place->way = way;
   device.place->until = now + kPlaceLapsesMs;
-  device.place->per_second = speed == "SLOW" ? 1 : 2;
+  device.place->per_second = speed == "SLOW" ? 1 : speed == "FAST" ? kPlaceFastest : 2;
   tell_place(mac, *device.place, std::nullopt, out);
   return {};
 }
@@ -557,7 +559,9 @@ void Bridge::ask_from_place(const Mac& mac, Device& device, uint64_t now, Effect
   if (!device.listening) return;
   // So a device gets the next question only when it can answer it, however old its firmware is
   const bool answered = place.answers & 1;
-  const uint32_t gap = answered ? 1000 / place.per_second : kPlaceAnswerMs;
+  const uint32_t patience =
+      place.per_second == kPlaceFastest ? kFastPlaceAnswerMs : kPlaceAnswerMs;
+  const uint32_t gap = answered ? 1000 / place.per_second : patience;
   if (place.asked_at && now - *place.asked_at < gap) return;
   place.asked_at = now;
   if (!nudge(device, now, out)) return;

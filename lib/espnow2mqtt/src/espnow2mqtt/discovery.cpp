@@ -1573,7 +1573,8 @@ Message place_message(const Mac& device, const std::optional<Message>& diagnosti
   json.raw("diagnostics", diagnostics ? diagnostics->payload : "null")
       .raw("asked", std::to_string(asked))
       .raw("answers", std::to_string(answers))
-      .raw("per_second", std::to_string(per_second));
+      .raw("per_second", std::to_string(per_second))
+      .raw("fastest", std::to_string(kPlaceFastest));
   if (!is_chosen) {
     json.raw("way", "null");
   } else if (radio) {
