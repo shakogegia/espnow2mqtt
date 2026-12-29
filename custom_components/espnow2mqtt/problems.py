@@ -1,6 +1,6 @@
 """Tells people about lasting problems outside of the page, under Settings > Repairs."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
@@ -17,7 +17,7 @@ class Problem:
     subject: str  # what has it, in a form that stays the same
     path: str = ""  # behind the address of the page
     name: str = ""  # {name} in the title, and {name_in_text} in the description, which is Markdown
-    fix: dict[str, str] = field(default_factory=dict)  # what repairs.py needs, if it can solve it
+    url: str = ""  # where to solve it, if that is not on the page
 
 
 class Problems:
@@ -40,9 +40,8 @@ class Problems:
                     self._hass,
                     DOMAIN,
                     ident,
-                    is_fixable=bool(problem.fix),
-                    data=dict(problem.fix) or None,
-                    learn_more_url=None if problem.fix else f"{PAGE}{problem.path}",
+                    is_fixable=False,
+                    learn_more_url=problem.url or f"{PAGE}{problem.path}",
                     severity=ir.IssueSeverity.WARNING,
                     translation_key=problem.key,
                     translation_placeholders={

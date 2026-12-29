@@ -126,7 +126,7 @@
         },
         "switch": {
           "title": "Use the USB cable",
-          "description": "{name} is on this port, but it uses Wi-Fi. It can use the cable instead. Its devices, its name and its backup stay.\n\nThe bridge installs the other firmware by itself, which takes a minute or two. If Home Assistant can't reach it over the cable then, it goes back to Wi-Fi after 5 minutes. If it can, Home Assistant removes the bridge from ESPHome, because it doesn't need that any more."
+          "description": "{name} is on this port, but it uses Wi-Fi. It can use the cable instead. Its devices, its name and its backup stay.\n\nThe bridge installs the other firmware by itself, which takes a minute or two. If Home Assistant can't reach it over the cable then, it goes back to Wi-Fi after 5 minutes. If it can, delete the bridge under ESPHome afterwards, because Home Assistant no longer reaches it there. A message under Settings > Repairs reminds you."
         },
         "login": {
           "title": "Use Wi-Fi",
@@ -207,14 +207,7 @@
     },
     "left_in_esphome": {
       "title": "{name} is in ESPHome too, but no longer uses Wi-Fi",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "title": "Remove the old entry of {name}",
-            "description": "The ESP-NOW bridge {name_in_text} works on its USB cable now. ESPHome's integration still has it from its time on Wi-Fi, and shows its firmware and its button as unavailable.\n\nSelect Submit to remove this old entry. The bridge on the cable stays as it is, and so do your devices."
-          }
-        }
-      }
+      "description": "The ESP-NOW bridge {name_in_text} works on its USB cable now. ESPHome's integration still has it from its time on Wi-Fi, and shows its firmware and its button as unavailable.\n\nOpen Settings > Devices & services > ESPHome, and delete {name_in_text} there. The bridge on the cable stays as it is, and so do your devices. This message then goes away."
     },
     "bridge_offline": {
       "title": "{name} is offline",

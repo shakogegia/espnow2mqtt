@@ -139,11 +139,11 @@ async def async_wait_until_gone(hass: HomeAssistant, before: Before) -> None:
 
 
 async def async_keep_entities(hass: HomeAssistant, before: Before, device_id: str) -> None:
-    """Remove the old device, and give its entity IDs and settings to the new one."""
-    if before.entry:
-        await hass.config_entries.async_remove(before.entry.entry_id)
-    else:
-        await async_wait_until_gone(hass, before)
+    """Give the entity IDs and settings of the old device to the new one, once the old one goes.
+
+    Its owner removes what ESPHome's integration has. MQTT removes a device that its bridge forgot.
+    """
+    await async_wait_until_gone(hass, before)
     entities = er.async_get(hass)
     for old, new in before.pairs:
         if new.entity_id in entities.entities:  # or it went meanwhile

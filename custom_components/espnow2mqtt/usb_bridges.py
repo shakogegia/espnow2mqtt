@@ -214,8 +214,10 @@ class UsbBridges:
             bridge = self._bridges.get(subentry.subentry_id)
             if bridge and bridge.is_there and self.async_get_subentry(bridge.mac) is None:
                 self._async_replace(subentry, bridge.mac)
-            if bridge and bridge.state == CONNECTED and CONF_REPLACES in subentry.data:
-                self._async_leave_wifi(subentry)
+            if CONF_REPLACES in subentry.data:
+                # From a version that removed ESPHome's entry of a bridge that changed to its cable
+                data = {CONF_PORT: subentry.data[CONF_PORT]}
+                self._hass.config_entries.async_update_subentry(self._entry, subentry, data=data)
         self._note_gone()
         self._changed()
 
@@ -230,27 +232,16 @@ class UsbBridges:
     def async_leftovers(self) -> list[tuple[str, ConfigEntry]]:
         """Return the bridges on cables that ESPHome's integration still has, by MAC address.
 
-        Their firmware has no Wi-Fi, so ESPHome can't reach them any more. A bridge that this
-        integration switched to the cable has none, but one that somebody flashed does.
+        Their firmware has no Wi-Fi, so ESPHome can't reach them any more. Only their owner
+        removes them there.
         """
         return [
             (bridge.mac, old)
             for subentry in self._wanted()
-            if CONF_REPLACES not in subentry.data
-            and (bridge := self._bridges.get(subentry.subentry_id))
+            if (bridge := self._bridges.get(subentry.subentry_id))
             and bridge.state == CONNECTED
             and (old := leftover_entry(self._hass, bridge.mac))
         ]
-
-    @callback
-    def _async_leave_wifi(self, subentry: ConfigSubentry) -> None:
-        """Remove ESPHome's entry of a bridge that works on its cable now."""
-        entries = self._hass.config_entries
-        old = entries.async_get_entry(subentry.data[CONF_REPLACES])
-        data = {CONF_PORT: subentry.data[CONF_PORT]}
-        entries.async_update_subentry(self._entry, subentry, data=data)
-        if old and (old.unique_id or "").replace(":", "") == subentry.unique_id:
-            self._hass.async_create_task(entries.async_remove(old.entry_id))
 
     @callback
     def _async_replace(self, subentry: ConfigSubentry, mac: str) -> None:

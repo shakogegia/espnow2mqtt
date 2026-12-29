@@ -329,8 +329,8 @@ async def ws_find_place(
 async def ws_keep_entities(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Let a device replace the one that it was in ESPHome's integration."""
-    await get_hub(hass).async_keep_entities(msg["mac"])
+    """Let a device replace the one that it was in ESPHome's integration, once that is gone."""
+    get_hub(hass).async_keep_entities(msg["mac"])
     connection.send_result(msg["id"])
 
 

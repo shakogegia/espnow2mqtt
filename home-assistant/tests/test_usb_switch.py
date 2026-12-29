@@ -11,9 +11,12 @@ import tty
 
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
 import pytest
 
 from custom_components.espnow2mqtt import improv, usb_bridge, usb_switch
+from custom_components.espnow2mqtt.const import DOMAIN
 from esphome_standin import Bridge, mock_esphome
 from test_usb_bridge import (  # noqa: F401
     MAC,
@@ -132,35 +135,17 @@ async def test_a_bridge_changes_to_its_cable(hass, entry, wifi_board):
         result = await confirm(hass, form)
         assert result["type"] is FlowResultType.CREATE_ENTRY
         await until(lambda: usb(entry)["state"] == "connected")
-        # Only now it doesn't need its old entry any more
-        await until(lambda: not hass.config_entries.async_entries("esphome"))
         (subentry,) = entry.subentries.values()
         assert subentry.unique_id == MAC
         assert dict(subentry.data) == {"port": str(usb_board.port)}
-    finally:
-        usb_board.unplug()
-
-
-async def test_the_old_entry_stays_until_the_bridge_is_online(hass, entry, broker, wifi_board):
-    esphome = await in_esphome(hass)
-    form = await choose(hass, entry, wifi_board.port)
-    usb_board = Board(wifi_board.port)
-
-    def install():
-        broker.stop()
-        wifi_board.unplug()
-        usb_board.plug_in()
-
-    esphome.on_call = install
-    try:
-        result = await confirm(hass, form)
-        assert result["type"] is FlowResultType.CREATE_ENTRY
-        await until(lambda: usb(entry)["state"] == "no_broker")
-        assert hass.config_entries.async_entries("esphome")
-        # Also over a restart of Home Assistant
-        assert await hass.config_entries.async_reload(entry.entry_id)
-        await broker.start()
-        await until(lambda: not hass.config_entries.async_entries("esphome"))
+        # Only its owner removes what ESPHome's integration has of it. A message asks for that.
+        esphome.disconnect()
+        hub = entry.runtime_data
+        hub._find_problems(dt_util.utcnow())
+        assert hass.config_entries.async_entries("esphome") == [esphome.entry]
+        issue = ir.async_get(hass).async_get_issue(DOMAIN, f"left_in_esphome_{MAC}")
+        assert not issue.is_fixable
+        assert issue.translation_placeholders["name"] == "[Attic](x)"
     finally:
         usb_board.unplug()
 

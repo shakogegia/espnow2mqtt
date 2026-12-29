@@ -202,6 +202,7 @@ export const USB_PROBLEMS = {
     "The bridge changes to Wi-Fi, which takes a few minutes. Leave it plugged in. If it can't get online, it uses its cable again.",
 };
 export const MQTT_SETTINGS = "/config/integrations/integration/mqtt";
+export const ESPHOME_SETTINGS = "/config/integrations/integration/esphome";
 export const SETTINGS = "/config/integrations/integration/espnow2mqtt";
 // starter.py has the same ones
 export const NEW_CHIPS = {

@@ -5,7 +5,7 @@ import { MAKERS, boardOf, sleepCurrent } from "./boards.js";
 import { html, nothing } from "./lit.js";
 import {
   HOME, DOCS, LOW_BATTERY, icon, number, signal, lossTone, ago, awakeText, sleepText, batteryLife, lifeText,
-  leftText, longerText, macWithColons,
+  leftText, longerText, macWithColons, ESPHOME_SETTINGS,
 } from "./words.js";
 
 export const Device = (Base) => class extends Base {
@@ -365,6 +365,18 @@ export const Device = (Base) => class extends Base {
   // A device that ESPHome's integration had over Wi-Fi is in Home Assistant twice
   _renderBefore({ mac, before }) {
     if (!before) return nothing;
+    if (before.waits) {
+      // Only the user removes what ESPHome's integration has
+      return html`<section class="card">
+        <h2>Now delete the old ${before.name}</h2>
+        <p class="hint">
+          Open
+          <a href=${ESPHOME_SETTINGS} @click=${(event) => this._link(event, ESPHOME_SETTINGS)}>ESPHome</a>
+          under Settings > Devices & services, and delete ${before.name} there. This device takes
+          over its entity IDs and its history as soon as the old one is gone.
+        </p>
+      </section>`;
+    }
     return html`<section class="card">
       <div class="heading">
         <h2 class="grow">This device was on Wi-Fi before</h2>

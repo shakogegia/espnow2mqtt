@@ -2,7 +2,7 @@
 // A part of the ESP-NOW page. espnow2mqtt-panel.js puts the parts together.
 
 import { html, nothing } from "./lit.js";
-import { HOME, DOCS, macWithColons, SETTINGS, changes } from "./words.js";
+import { HOME, DOCS, macWithColons, SETTINGS, ESPHOME_SETTINGS, changes } from "./words.js";
 
 export const RenameAndReplace = (Base) => class extends Base {
   // The other dialogs
@@ -82,12 +82,14 @@ export const RenameAndReplace = (Base) => class extends Base {
   _renderReplaceOld(dialog) {
     const before = dialog.done ?? this._dialogDevice(dialog)?.before;
     if (!before) return this._renderGone();
-    if (dialog.done) return this._renderReplaced(before);
-    const { name, users } = before;
+    if (dialog.done) return this._renderDeleteOld(before);
+    const { name } = before;
     return html`
       <h2 id="dialog-title">Replace the old ${name}?</h2>
       ${this._renderTakenOver(before)}
-      <p>The old device leaves Home Assistant's ESPHome integration. You can't undo this.</p>
+      <p>
+        Then you delete the old device under ESPHome, and this one takes over as soon as it is gone.
+      </p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button class="text" @click=${() => this._close()}>Cancel</button>
@@ -97,7 +99,7 @@ export const RenameAndReplace = (Base) => class extends Base {
           @click=${() =>
             this._run(async () => {
               await this._call("keep_entities", { mac: dialog.mac });
-              return users.length ? { done: before } : undefined;
+              return { done: before };
             })}
         >
           ${dialog.busy ? "Replacing" : "Replace"}
@@ -114,6 +116,32 @@ export const RenameAndReplace = (Base) => class extends Base {
       <ul class="names">
         ${users.map((user) => html`<li>${user}</li>`)}
       </ul>
+      <div class="buttons">
+        <button class="primary" @click=${() => this._close()}>Done</button>
+      </div>
+    `;
+  }
+
+  // What the user has to do so that a device replaces the one that it was on Wi-Fi. Only they
+  // remove what ESPHome's integration has.
+  _renderDeleteOld({ name, users }) {
+    return html`
+      <h2 id="dialog-title">Now delete the old ${name}</h2>
+      <p>
+        Open
+        <a href=${ESPHOME_SETTINGS} @click=${(event) => this._link(event, ESPHOME_SETTINGS)}>ESPHome</a>
+        under Settings > Devices & services, and delete ${name} there. This device takes over as
+        soon as the old one is gone. You can't undo this.
+      </p>
+      ${users.length
+        ? html`<p>
+              These use the device itself and not its entities. Open them afterwards and choose the
+              device again:
+            </p>
+            <ul class="names">
+              ${users.map((user) => html`<li>${user}</li>`)}
+            </ul>`
+        : nothing}
       <div class="buttons">
         <button class="primary" @click=${() => this._close()}>Done</button>
       </div>

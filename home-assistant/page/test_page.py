@@ -4380,7 +4380,8 @@ def test_a_device_can_replace_the_one_that_it_was_on_wifi(page):
     panel = with_data(
         page,
         """(data) => {
-            data.devices.find((d) => d.name === "Garden sensor").before = panel.calls?.length ? null : {
+            data.devices.find((d) => d.name === "Garden sensor").before = window.gone ? null : {
+                waits: Boolean(window.waits),
                 name: "Garden",
                 kept: ["sensor.garden_temperature", "sensor.garden_humidity"],
                 gone: ["WiFi Signal", "Status"],
@@ -4397,11 +4398,22 @@ def test_a_device_can_replace_the_one_that_it_was_on_wifi(page):
     expect(dialog).to_contain_text("2 entities take over the old IDs")
     expect(dialog.get_by_role("listitem").first).to_have_text("sensor.garden_temperature")
     expect(dialog).to_contain_text("they go away: WiFi Signal, Status.")
+    expect(dialog).to_contain_text("Then you delete the old device under ESPHome")
     dialog.get_by_role("button", name="Replace").click()
-    expect(dialog.get_by_role("heading")).to_have_text("The old device is replaced")
+    # Only the user removes what ESPHome's integration has
+    expect(dialog.get_by_role("heading")).to_have_text("Now delete the old Garden")
+    expect(dialog.get_by_role("link", name="ESPHome")).to_have_attribute(
+        "href", "/config/integrations/integration/esphome"
+    )
     expect(dialog.get_by_role("listitem")).to_have_text("Too hot")
     ((call, values),) = panel.evaluate("(panel) => panel.calls")
     assert call == "keep_entities" and len(values["mac"]) == 12
-    panel.evaluate("(panel) => panel.again()")
+    panel.evaluate("(panel) => { window.waits = true; panel.again(); }")
     dialog.get_by_role("button", name="Done").click()
     expect(offer).to_have_count(0)
+    waiting = card(page, "Now delete the old Garden")
+    expect(waiting).to_contain_text("takes over its entity IDs and its history as soon as")
+    expect(waiting.get_by_role("link", name="ESPHome")).to_be_visible()
+    # It is gone from ESPHome
+    panel.evaluate("(panel) => { window.gone = true; panel.again(); }")
+    expect(waiting).to_have_count(0)

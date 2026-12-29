@@ -67,6 +67,8 @@ class Contact:
     # What its user says about it, see Hub.set_battery()
     battery: dict[str, int | str] | None = None
     quiet: bool = False  # it should have reported since
+    # It takes over from the device that it was on Wi-Fi, once that is gone from ESPHome
+    replaces_old: bool = False
     gaps: list[int] = field(default_factory=list)  # seconds between its last reports
     timer: int | None = None  # the last interval that was known
     low_battery: bool = False
