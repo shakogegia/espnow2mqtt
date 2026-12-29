@@ -42,7 +42,7 @@ DEVICE_FILES = (
 )
 BRIDGE_ONLY = (
     "backup.*", "bridge*", "channels.*", "command_queue.h", "discovery.*",
-    "links.*", "ownership.*", "usb_link.*",
+    "links.*", "loss_meter.h", "ownership.*", "usb_link.*",
 )  # fmt: skip
 
 
