@@ -19,7 +19,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.setup import async_setup_component
 
 from .const import CONF_REPLACES, DOMAIN, SUBENTRY_USB_BRIDGE
-from .handover import HandoverError, leftover_entry
+from .esphome_bridge import HandoverError, leftover_entry
 from .usb_bridge import CONNECTED, CONNECTING, UsbBridge
 from .usb_link import Request
 from .usb_update import check_button_id

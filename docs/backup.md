@@ -15,7 +15,7 @@ To copy the key, in case you ever start over without a backup of Home Assistant,
 Home Assistant does the same for this bridge if two things are true:
 
 - The bridge is added under **ESPHome** in **Settings > Devices & services**, and not only under **ESP-NOW**.
-- Its config has the action `set_backup_key`. A config that you copied before version 0.35.0 doesn't. Copy the lines under `actions:` from [`bridge.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/stable/firmware/bridge.yaml), add `id: bridge` under `espnow2mqtt:`, and install the bridge again.
+- Its config has the actions `seal_key` and `set_backup_key_sealed`. Home Assistant sends the key with them in a form that only the bridge can read. A config that you copied before version 0.48.0 doesn't have them. Copy the lines under `actions:` from [`bridge.yaml`](https://github.com/shakogegia/espnow2mqtt/blob/stable/firmware/bridge.yaml), add `id: bridge` under `espnow2mqtt:`, and install the bridge again.
 
 Without the integration, or to keep the key in your YAML, use a key of your own:
 

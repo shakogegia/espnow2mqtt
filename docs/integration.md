@@ -47,6 +47,8 @@ A bridge on Wi-Fi connects to your MQTT broker by itself, so it needs the addres
 
 If the bridge can't connect with them, the form says why and asks again.
 
+The login goes to the bridge through the ESPHome integration, [sealed](design.md#sealed-secrets) so that only the bridge can read it. That needs a bridge with version 0.48.0 or later. For an older one, install [its update](bridge.md#updates) first.
+
 To change what the next bridge gets, open **Settings > Devices & services > ESP-NOW**, open the menu with the three dots and select **Reconfigure**. A bridge that is set up keeps the login that it has. If it [can't connect any more](troubleshooting.md#mqtt-login), **Connect** on its card gives it the new one.
 
 A bridge on a USB cable needs no login, because it uses the MQTT connection of Home Assistant.
@@ -57,8 +59,8 @@ The bridge always needs MQTT. All your devices reach Home Assistant through it. 
 
 The bridge can still be listed as discovered under **ESPHome**. What to do there depends on how you installed it:
 
-- **From the browser:** leave it. Adding **ESP-NOW** adds it for you, and updates and backups need it.
-- **Built in ESPHome:** add it too, with the `key` under `api` in its config. The [backup](backup.md) and the channel of a bridge on a network cable need it. If you select **Ignore**, everything else still works.
+- **From the browser:** leave it. Adding **ESP-NOW** adds it for you, and updates and backups need it. If ESPHome has the bridge already and [wants something from you](troubleshooting.md#esphome-entry), answer that first.
+- **Built in ESPHome:** add it too, with the `key` under `api` in its config. The [backup](backup.md) and the channel of a bridge on a network cable need it, together with the lines under `actions:` in the config. If you select **Ignore**, everything else still works.
 
 ## Without the integration
 

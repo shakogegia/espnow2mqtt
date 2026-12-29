@@ -45,6 +45,7 @@ from custom_components.espnow2mqtt import (
     usb_link,
 )
 from custom_components.espnow2mqtt.const import DOMAIN
+from esphome_standin import Bridge as EsphomeBridge
 
 ROOT = Path(__file__).parents[2]
 PROGRAM = ROOT / "build" / "usb_bridge"
@@ -541,11 +542,9 @@ async def test_the_entry_from_its_time_on_wifi(hass, entry, bridge):
     issues = ir.async_get(hass)
     other = MockConfigEntry(domain="esphome", unique_id="34:85:18:99:99:99")
     other.add_to_hass(hass)
-    old = MockConfigEntry(
-        domain="esphome", unique_id="34:85:18:0d:0e:0f", title="ESP-NOW Bridge 0d0e0f"
-    )
-    old.runtime_data = SimpleNamespace(available=True)
-    old.add_to_hass(hass)
+    on_wifi = EsphomeBridge(hass, mac=MAC)
+    old = on_wifi.add_entry(title="ESP-NOW Bridge 0d0e0f")
+    on_wifi.connect()
 
     def issue():
         hub._find_problems(dt_util.utcnow())
@@ -555,7 +554,7 @@ async def test_the_entry_from_its_time_on_wifi(hass, entry, bridge):
     # What it left on MQTT goes too. See test_a_board_that_became_a_device
     assert hub._needs_no_offer(MAC, dt_util.utcnow())
     assert not hub._needs_no_offer("348518999999", dt_util.utcnow())
-    old.runtime_data.available = False
+    on_wifi.disconnect()
     assert issue().is_fixable
     assert issue().translation_placeholders["name"] == "ESP-NOW Bridge 0d0e0f"
 

@@ -78,7 +78,7 @@ The chip is always warmer than the air around it, and the value can be off by a 
 
 ## Change from ESPHome to the ready firmware {#from-yaml}
 
-You can also put the ready firmware on a board with a bridge that you built in ESPHome. Choose to erase the board, go through [the steps](flash.md) and pair your devices again. The integration replaces the old encryption key in ESPHome's entry. Without the integration, first delete the bridge from **ESPHome** in **Settings > Devices & services**.
+You can also put the ready firmware on a board with a bridge that you built in ESPHome. First delete the bridge from **ESPHome** in **Settings > Devices & services**, because that still has the encryption key from your config. Then choose to erase the board, go through [the steps](flash.md) and pair your devices again.
 
 To go back, install your own config over USB. Home Assistant then asks for the key from your secrets.
 

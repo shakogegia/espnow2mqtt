@@ -17,7 +17,8 @@ from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .const import DOMAIN
-from .handover import ESPHOME, HandoverError, async_hand_over
+from .esphome_bridge import ESPHOME, HandoverError
+from .handover import async_hand_over
 from .improv import MAX_NAME, MAX_PASSWORD, async_improv
 from .mqtt_login import async_store_login
 from .usb_bridge import UsbBridge
@@ -27,6 +28,8 @@ from .usb_update import async_find_release, async_send
 WIFI_MANIFEST = "/manifest"  # and the rest is the same as for USB
 TOO_OLD = "The bridge's firmware is too old for this"  # as it says in usb_connection.cpp
 SERVICE = "_esphomelib._tcp.local."
+# What only somebody in ESPHome's integration can change
+ASKS_THE_OWNER = ("esphome_ignores", "esphome_asks")
 
 START_TIMEOUT = 60  # seconds, until the bridge answers with the other firmware
 RETRY_AFTER = 1.0  # seconds
@@ -148,6 +151,8 @@ async def _async_add(hass: HomeAssistant, mac: str, name: str, login: Mapping[st
         added = entries.async_entry_for_domain_unique_id(ESPHOME, format_mac(mac))
         if added and not known:
             await entries.async_remove(added.entry_id)
+        if err.key in ASKS_THE_OWNER:
+            raise
         raise HandoverError("no_mqtt" if err.detail else "not_added", err.detail) from err
     async_store_login(hass, login)
 

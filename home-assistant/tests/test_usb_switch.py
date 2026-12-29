@@ -8,20 +8,13 @@ import json
 import os
 from pathlib import Path
 import tty
-from types import SimpleNamespace
 
-from homeassistant.config_entries import SOURCE_USER, ConfigFlow
+from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
 import pytest
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    MockModule,
-    mock_config_flow,
-    mock_integration,
-    mock_platform,
-)
 
 from custom_components.espnow2mqtt import improv, usb_bridge, usb_switch
+from esphome_standin import Bridge, mock_esphome
 from test_usb_bridge import (  # noqa: F401
     MAC,
     Board,
@@ -77,39 +70,13 @@ class WifiBoard:
         self.port.unlink()
 
 
-class Esphome:
-    """The bridge in ESPHome's integration."""
-
-    def __init__(self, action="use_usb_cable", mac="34:85:18:0d:0e:0f"):
-        self.answer = SimpleNamespace(success=True, error_message="")
-        self.installs = lambda: None
-        self.entry = MockConfigEntry(domain="esphome", unique_id=mac, title="[Attic](x)")
-        self.data = SimpleNamespace(
-            available=True,
-            device_info=SimpleNamespace(project_name="shakogegia.espnow2mqtt"),
-            client=SimpleNamespace(noise_psk="key", execute_service=self.execute_service),
-            services={1: SimpleNamespace(name=action)},
-        )
-
-    async def execute_service(self, action, data, *, return_response, timeout):
-        assert (action.name, data) == ("use_usb_cable", {})
-        if self.answer.success:
-            self.installs()
-        return self.answer
-
-    async def add(self, hass):
-        async def set_up(hass, entry):
-            return True
-
-        self.entry.add_to_hass(hass)
-        self.entry.runtime_data = self.data
-        mock_integration(
-            hass, MockModule("esphome", async_setup_entry=set_up, async_unload_entry=set_up)
-        )
-        mock_platform(hass, "esphome.config_flow", None)
-        with mock_config_flow("esphome", ConfigFlow):
-            assert await hass.config_entries.async_setup(self.entry.entry_id)
-        return self
+async def in_esphome(hass, action="use_usb_cable", mac="3485180d0e0f"):
+    """Return the bridge in ESPHome's integration."""
+    mock_esphome(hass)
+    bridge = Bridge(hass, mac=mac, actions=(action,))
+    bridge.add_entry(title="[Attic](x)")
+    bridge.connect()
+    return bridge
 
 
 @pytest.fixture(autouse=True)
@@ -150,7 +117,7 @@ async def confirm(hass, form):
 
 
 async def test_a_bridge_changes_to_its_cable(hass, entry, wifi_board):
-    esphome = await Esphome().add(hass)
+    esphome = await in_esphome(hass)
     form = await choose(hass, entry, wifi_board.port)
     assert form["description_placeholders"]["name"] == "\\[Attic\\]\\(x\\)"
 
@@ -160,7 +127,7 @@ async def test_a_bridge_changes_to_its_cable(hass, entry, wifi_board):
         wifi_board.unplug()
         usb_board.plug_in()
 
-    esphome.installs = install
+    esphome.on_call = install
     try:
         result = await confirm(hass, form)
         assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -175,7 +142,7 @@ async def test_a_bridge_changes_to_its_cable(hass, entry, wifi_board):
 
 
 async def test_the_old_entry_stays_until_the_bridge_is_online(hass, entry, broker, wifi_board):
-    esphome = await Esphome().add(hass)
+    esphome = await in_esphome(hass)
     form = await choose(hass, entry, wifi_board.port)
     usb_board = Board(wifi_board.port)
 
@@ -184,7 +151,7 @@ async def test_the_old_entry_stays_until_the_bridge_is_online(hass, entry, broke
         wifi_board.unplug()
         usb_board.plug_in()
 
-    esphome.installs = install
+    esphome.on_call = install
     try:
         result = await confirm(hass, form)
         assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -199,8 +166,8 @@ async def test_the_old_entry_stays_until_the_bridge_is_online(hass, entry, broke
 
 
 async def test_a_bridge_that_stays_on_wifi(hass, entry, wifi_board, monkeypatch):
-    esphome = await Esphome().add(hass)
-    esphome.answer = SimpleNamespace(success=False, error_message="No [download](x)")
+    esphome = await in_esphome(hass)
+    esphome.answers = [(False, "No [download](x)")]
     form = await choose(hass, entry, wifi_board.port)
     result = await confirm(hass, form)
     assert result["errors"] == {"base": "refused"}
@@ -209,11 +176,10 @@ async def test_a_bridge_that_stays_on_wifi(hass, entry, wifi_board, monkeypatch)
     def broken():
         raise RuntimeError
 
-    esphome.answer.success = True
-    esphome.installs = broken
+    esphome.on_call = broken
     result = await confirm(hass, result)
     assert result["errors"] == {"base": "unknown"}
-    esphome.installs = lambda: None
+    esphome.on_call = None
 
     # It says yes, but never comes
     monkeypatch.setattr(usb_switch, "SWITCH_TIMEOUT", 0.5)
@@ -226,11 +192,11 @@ async def test_a_bridge_that_stays_on_wifi(hass, entry, wifi_board, monkeypatch)
 async def test_a_bridge_that_can_not_switch(hass, entry, wifi_board):
     result = await choose(hass, entry, wifi_board.port)
     assert result["errors"] == {"port": "wifi_bridge"}, result["description_placeholders"]
-    another = await Esphome(mac="34:85:18:00:00:01").add(hass)
+    another = await in_esphome(hass, mac="348518000001")
     result = await choose(hass, entry, wifi_board.port)
     assert result["errors"] == {"port": "wifi_bridge"}, result["description_placeholders"]
     await hass.config_entries.async_remove(another.entry.entry_id)
-    await Esphome(action="set_led").add(hass)
+    await in_esphome(hass, action="set_led")
     result = await choose(hass, entry, wifi_board.port)
     assert result["errors"] == {"port": "wifi_bridge_old"}
 
@@ -246,7 +212,7 @@ async def test_a_bridge_that_can_not_switch(hass, entry, wifi_board):
     ],
 )
 async def test_something_else_on_the_port(hass, entry, wifi_board, says):
-    await Esphome().add(hass)
+    await in_esphome(hass)
     wifi_board.says = says
     result = await choose(hass, entry, wifi_board.port)
     assert result["errors"] == {"port": "no_bridge"}

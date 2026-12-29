@@ -12,7 +12,7 @@ from typing import override
 
 from homeassistant.core import HomeAssistant
 
-from .handover import HandoverError
+from .esphome_bridge import HandoverError
 from .usb_bridge import CLOSE_TIMEOUT, async_open_port
 
 ASK_EVERY = 1.0  # seconds

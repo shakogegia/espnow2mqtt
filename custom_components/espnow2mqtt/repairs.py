@@ -5,7 +5,7 @@ from typing import override
 from homeassistant.components.repairs import ConfirmRepairFlow, RepairsFlow, RepairsFlowResult
 from homeassistant.core import HomeAssistant
 
-from .handover import leftover_entry
+from .esphome_bridge import leftover_entry
 
 
 class RemoveLeftover(ConfirmRepairFlow):

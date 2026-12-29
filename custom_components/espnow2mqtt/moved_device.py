@@ -16,7 +16,7 @@ from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from .handover import ESPHOME
+from .esphome_bridge import ESPHOME, is_reachable
 
 # What people can set on an entity, apart from its ID and its options
 SETTINGS = ("aliases", "area_id", "device_class", "hidden_by", "icon", "labels", "name")
@@ -56,7 +56,7 @@ def async_find_before(hass: HomeAssistant, mac: str, device_id: str | None) -> B
     entry = hass.config_entries.async_entry_for_domain_unique_id(ESPHOME, address)
     if device_id is None or entry is None or entry.source == SOURCE_IGNORE:
         return None
-    if getattr(getattr(entry, "runtime_data", None), "available", False):
+    if is_reachable(hass, entry):
         return None
     devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
     connection = (dr.CONNECTION_NETWORK_MAC, address)

@@ -17,7 +17,7 @@ from homeassistant.helpers.device_registry import format_mac
 from homeassistant.util import dt as dt_util
 from homeassistant.util.json import json_loads_object
 
-from .handover import ESPHOME
+from .esphome_bridge import ESPHOME
 
 TOPIC = "esphome/discover/+"
 MAC = re.compile(r"[0-9a-f]{12}")

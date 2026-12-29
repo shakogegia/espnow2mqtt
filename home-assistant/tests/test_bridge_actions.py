@@ -1,37 +1,43 @@
 """What the page asks a bridge for over ESPHome, with a stand-in for ESPHome's integration."""
 
 import json
-from types import SimpleNamespace
 
-from aioesphomeapi import APIConnectionError
-from homeassistant.config_entries import ConfigFlow
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
-    MockModule,
     async_fire_mqtt_message,
-    mock_config_flow,
-    mock_integration,
-    mock_platform,
 )
 
-from custom_components.espnow2mqtt import bridge_actions, handover, hub as hub_module, usb_update
+from custom_components.espnow2mqtt import (
+    backup,
+    bridge_actions,
+    esphome_bridge,
+    hub as hub_module,
+    usb_update,
+)
 from custom_components.espnow2mqtt.const import DOMAIN
+from esphome_standin import Bridge, lost, timed_out
 
 MAC = "b10203040506"
 MAC_TEXT = "b1:02:03:04:05:06"
+OTHER = "b10203040507"
 
 
-async def set_up(hass, entry):
-    return True
+async def add(hass, mac=MAC, *actions, **more):
+    """Let ESPHome's integration have a bridge with these actions, and reach it."""
+    bridge = Bridge(hass, mac=mac, actions=actions or ("set_led",), **more)
+    bridge.add_entry()
+    bridge.connect()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    return bridge
 
 
 @pytest.fixture
 async def entry(hass, mqtt_mock, hass_storage, enable_custom_integrations, monkeypatch):
-    monkeypatch.setattr(handover, "POLL", 0)
-    monkeypatch.setattr(handover, "CONNECT_TIMEOUT", 0.1)
+    monkeypatch.setattr(esphome_bridge, "RETRY_AFTER", (0.01,))
+    monkeypatch.setattr(backup, "CONNECT_TIMEOUT", 0.1)
     monkeypatch.setattr(hub_module, "NOTIFY_DELAY", 0)
     entry = MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN)
     entry.add_to_hass(hass)
@@ -46,35 +52,6 @@ async def entry(hass, mqtt_mock, hass_storage, enable_custom_integrations, monke
     async_fire_mqtt_message(hass, f"{DOMAIN}/bridge/availability", "online")
     await hass.async_block_till_done()
     return entry
-
-
-class Bridge:
-    """A bridge in ESPHome's integration, and the pins that it got."""
-
-    def __init__(self, mac, action="set_led"):
-        self.calls = []
-        self.answer = SimpleNamespace(success=True, error_message="", response_data=b"")
-        self.entry = MockConfigEntry(domain="esphome", unique_id=mac)
-        self.data = SimpleNamespace(
-            available=True,
-            device_info=SimpleNamespace(project_name="shakogegia.espnow2mqtt"),
-            client=SimpleNamespace(noise_psk="key", execute_service=self.execute_service),
-            services={1: SimpleNamespace(name=action)},
-        )
-
-    async def execute_service(self, action, data, *, return_response, timeout):
-        self.calls.append((action.name, data))
-        return self.answer
-
-    async def add(self, hass):
-        self.entry.add_to_hass(hass)
-        self.entry.runtime_data = self.data
-        mock_integration(hass, MockModule("esphome", async_setup_entry=set_up))
-        mock_platform(hass, "esphome.config_flow", None)
-        with mock_config_flow("esphome", ConfigFlow):
-            assert await hass.config_entries.async_setup(self.entry.entry_id)
-        await hass.async_block_till_done()
-        return self
 
 
 @pytest.fixture
@@ -95,9 +72,9 @@ def led(entry):
 
 
 async def test_set_and_remove_the_pin(hass, entry, ask):
-    other = await Bridge("b1:02:03:04:05:07").add(hass)
+    other = await add(hass, OTHER)
     assert not led(entry)["can_set"]
-    bridge = await Bridge("b1:02:03:04:05:06").add(hass)
+    bridge = await add(hass)
     assert led(entry) == {
         "can_set": True,
         "can_set_color": False,  # it has older firmware
@@ -116,12 +93,12 @@ async def test_set_and_remove_the_pin(hass, entry, ask):
 
 
 async def test_set_the_pin_of_a_color_led(hass, entry, ask):
-    bridge = await Bridge("b1:02:03:04:05:06", "set_color_led").add(hass)
+    bridge = await add(hass, MAC, "set_color_led")
     assert led(entry)["can_set_color"]
     assert (await ask(48, color=True))["success"]
     assert bridge.calls == [("set_color_led", {"pin": 48})]
     # An older one can't
-    bridge.data.services = {1: SimpleNamespace(name="set_led")}
+    bridge.set_actions("set_led")
     assert "can't reach the bridge" in (await ask(48, color=True))["error"]["message"]
 
     state = json.dumps({"led": "ON", "led_pin": 48, "led_inverted": False, "led_color": True})
@@ -142,21 +119,21 @@ async def test_the_page_knows_the_pin(hass, entry):
 
 
 async def test_the_bridge_says_why_it_refuses_a_pin(hass, entry, ask):
-    bridge = await Bridge("b1:02:03:04:05:06").add(hass)
+    bridge = await add(hass)
     reason = "The board's USB connector needs this pin"
-    bridge.answer = SimpleNamespace(success=False, error_message=reason)
+    bridge.answers = [(False, reason)]
     assert (await ask(18))["error"]["message"] == reason
 
 
 async def test_a_bridge_that_is_not_there(hass, entry, ask):
     # From its own YAML, or with older firmware
-    old = await Bridge("b1:02:03:04:05:06", "set_backup_key").add(hass)
+    old = await add(hass, MAC, "set_backup_key")
     assert not led(entry)["can_set"]
     assert "can't reach the bridge" in (await ask(8))["error"]["message"]
     assert all(name != "set_led" for name, _ in old.calls)
 
-    old.data.services = {1: SimpleNamespace(name="set_led")}
-    old.data.available = False
+    old.set_actions("set_led")
+    old.disconnect()
     assert led(entry)["can_set"]
     assert "can't reach the bridge" in (await ask(8))["error"]["message"]
 
@@ -180,7 +157,7 @@ def antenna(entry):
 
 async def test_choose_the_antenna(hass, entry, choose):
     assert antenna(entry) == {"can_set": False, "low": [], "high": []}
-    bridge = await Bridge("b1:02:03:04:05:06", "set_antenna").add(hass)
+    bridge = await add(hass, MAC, "set_antenna")
     assert antenna(entry)["can_set"]
     assert (await choose([3], [14]))["success"]
     # The second one tells the bridge to keep it
@@ -196,40 +173,25 @@ async def test_choose_the_antenna(hass, entry, choose):
 
 
 async def test_an_antenna_that_loses_the_bridge_is_not_kept(hass, entry, choose):
-    bridge = await Bridge("b1:02:03:04:05:06", "set_antenna").add(hass)
-    answer = bridge.execute_service
-
-    async def gone_after_the_first(action, data, **options):
-        if bridge.calls:
-            raise TimeoutError
-        return await answer(action, data, **options)
-
-    bridge.data.client.execute_service = gone_after_the_first
+    bridge = await add(hass, MAC, "set_antenna")
+    bridge.answers = [(True, ""), timed_out()]
     assert "goes back" in (await choose([3], [14]))["error"]["message"]
     assert len(bridge.calls) == 1
 
 
 async def test_the_bridge_says_why_it_refuses_an_antenna(hass, entry, choose):
-    bridge = await Bridge("b1:02:03:04:05:06", "set_antenna").add(hass)
+    bridge = await add(hass, MAC, "set_antenna")
     reason = "The board's USB connector needs this pin"
-    bridge.answer = SimpleNamespace(success=False, error_message=reason)
+    bridge.answers = [(False, reason)]
     assert (await choose([], [18]))["error"]["message"] == reason
     assert len(bridge.calls) == 1
-    bridge.answer = SimpleNamespace(success=True, error_message="")
-    first = bridge.execute_service
-
-    async def refuses_to_keep_it(action, data, **options):
-        answer = await first(action, data, **options)
-        bridge.answer = SimpleNamespace(success=False, error_message="The bridge can't write")
-        return answer
-
-    bridge.data.client.execute_service = refuses_to_keep_it
+    bridge.answers = [(True, ""), (False, "The bridge can't write")]
     assert (await choose([], [5]))["error"]["message"] == "The bridge can't write"
 
 
 @pytest.mark.parametrize("pins", [[-1], [100], ["8"], [1, 2, 3, 4, 5], None])
 async def test_only_pins_choose_the_antenna(hass, entry, choose, pins):
-    bridge = await Bridge("b1:02:03:04:05:06", "set_antenna").add(hass)
+    bridge = await add(hass, MAC, "set_antenna")
     assert (await choose(pins, []))["error"]["code"] == "invalid_format"
     assert (await choose([], pins))["error"]["code"] == "invalid_format"
     assert bridge.calls == []
@@ -237,23 +199,20 @@ async def test_only_pins_choose_the_antenna(hass, entry, choose, pins):
 
 @pytest.mark.parametrize("pin", [-1, 100, "8", 1.5])
 async def test_only_a_number_of_a_pin(hass, entry, ask, pin):
-    bridge = await Bridge("b1:02:03:04:05:06").add(hass)
+    bridge = await add(hass)
     assert (await ask(pin))["error"]["code"] == "invalid_format"
     assert bridge.calls == []
 
 
-@pytest.mark.parametrize("error", [TimeoutError, APIConnectionError])
+@pytest.mark.parametrize("error", [timed_out, lost])
 async def test_a_bridge_that_stops_answering(hass, entry, ask, error):
-    async def stop(*args, **kwargs):
-        raise error
-
-    bridge = await Bridge("b1:02:03:04:05:06").add(hass)
-    bridge.data.client.execute_service = stop
+    bridge = await add(hass)
+    bridge.answers = [error()]
     assert (await ask(8))["error"]["translation_key"] == "bridge_unreachable"
 
 
 async def test_nothing_works_without_the_broker(hass, entry, ask, mqtt_mock):
-    bridge = await Bridge("b1:02:03:04:05:06").add(hass)
+    bridge = await add(hass)
     mqtt_mock.connected = False
     assert (await ask(8))["error"]["translation_key"] == "mqtt_disconnected"
     assert bridge.calls == []
@@ -264,10 +223,9 @@ async def test_the_page_finds_the_update_of_the_bridge(hass, entry):
         return entry.runtime_data.snapshot()["bridges"][0]["update_entity"]
 
     entities = er.async_get(hass)
-    other = await Bridge("b1:02:03:04:05:07").add(hass)
-    entities.async_get_or_create("update", "esphome", "other", config_entry=other.entry)
+    await add(hass, OTHER)  # another bridge has one
     assert update_entity() is None
-    bridge = await Bridge("b1:02:03:04:05:06").add(hass)
+    bridge = await add(hass, has_update=False)
     # ESPHome's dashboard adds this one, and it can't install a version of this project
     entities.async_get_or_create("update", "esphome", MAC_TEXT, config_entry=bridge.entry)
     assert update_entity() is None
@@ -285,10 +243,10 @@ async def test_what_a_bridge_said_for_esphome_goes_once_it_is_there(hass, entry)
     hub = entry.runtime_data
     now = dt_util.utcnow()
     assert not hub._needs_no_offer(MAC, now)  # somebody may want to add it
-    await Bridge("b1:02:03:04:05:07").add(hass)
+    await add(hass, OTHER)
     assert not hub._needs_no_offer(MAC, now)
-    assert not hub._needs_no_offer("b10203040507", now)  # none of ours
-    await Bridge(MAC_TEXT).add(hass)
+    assert not hub._needs_no_offer(OTHER, now)  # none of ours
+    await add(hass)
     assert hub._needs_no_offer(MAC, now)
 
 
@@ -307,7 +265,7 @@ def discovery(mac, name):
 
 
 async def test_a_new_bridge_takes_over(hass, entry, hass_ws_client, mqtt_mock):
-    bridge = await Bridge("b1:02:03:04:05:06", action="set_name").add(hass)
+    bridge = await add(hass, MAC, "set_name")
     await say(hass, *discovery("b1020304ffff", "garage"))
     client = await hass_ws_client(hass)
 
@@ -325,7 +283,7 @@ async def test_a_new_bridge_takes_over(hass, entry, hass_ws_client, mqtt_mock):
     assert can == {"bridge": True, "garage": False}
     assert (await take_over("garage"))["success"]
     assert bridge.calls == [("set_name", {"name": "garage"})]
-    bridge.answer = SimpleNamespace(success=False, error_message="It has devices")
+    bridge.answers = [(False, "It has devices")]
     assert (await take_over("garage"))["error"]["message"] == "It has devices"
 
     # It restarts with the other name, and nothing is left of the first one
@@ -363,7 +321,7 @@ async def test_a_name_that_is_in_use_stays(hass, entry, mqtt_mock, in_use):
 
 
 async def test_a_bridge_gets_the_login_again(hass, entry, hass_ws_client, monkeypatch):
-    bridge = await Bridge("b1:02:03:04:05:06", action="connect_mqtt").add(hass)
+    bridge = await add(hass, MAC, "seal_key", "connect_mqtt", "connect_mqtt_sealed")
     login = {"host": "192.0.2.7", "port": 1883, "username": "me", "password": "new"}
     client = await hass_ws_client(hass)
 
@@ -381,10 +339,23 @@ async def test_a_bridge_gets_the_login_again(hass, entry, hass_ws_client, monkey
     assert entry.runtime_data.snapshot()["has_mqtt_login"]
     assert (await connect())["success"]
     assert bridge.calls == [("connect_mqtt", login)]
-    bridge.answer = SimpleNamespace(success=False, error_message="The password is wrong")
+    bridge.answers = [(False, "The password is wrong")]
     assert (await connect())["error"]["message"] == "The password is wrong"
-    bridge.data.available = False
+    # Nothing else in Home Assistant could read it
+    assert [list(values) for values in bridge.seen] == [[], ["sealed"]] * 2
+    bridge.disconnect()
     assert (await connect())["error"]["translation_key"] == "bridge_unreachable"
+
+
+async def test_a_bridge_that_takes_the_login_only_as_it_is(hass, entry, hass_ws_client):
+    """A firmware before version 0.48.0. The login doesn't go where everything can read it."""
+    bridge = await add(hass, MAC, "connect_mqtt")
+    login = {"host": "192.0.2.7", "port": 1883, "username": "me", "password": "new"}
+    hass.config_entries.async_update_entry(entry, data={"mqtt": login})
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/connect_bridge", "bridge": "bridge"})
+    assert (await client.receive_json())["error"]["translation_key"] == "bridge_needs_update"
+    assert bridge.seen == []
 
 
 # New firmware for the bridge
@@ -422,7 +393,7 @@ async def test_look_for_updates_when_the_page_opens(
     monkeypatch.setattr(bridge_actions, "async_update_entity", ask_bridge)
     website(json={"version": "1.3.0"})
     assert await open_page() == (0, 0)  # somebody built this one in ESPHome
-    bridge = await Bridge(MAC_TEXT).add(hass)
+    bridge = await add(hass, has_update=False)
     own = er.async_get(hass).async_get_or_create(
         "update", "esphome", f"{MAC_TEXT}-update-firmware", config_entry=bridge.entry
     )
@@ -462,9 +433,10 @@ async def test_choose_the_channel_of_a_bridge_on_a_network_cable(hass, entry, ha
         return entry.runtime_data.snapshot()["bridges"][0]
 
     assert not shown()["can_set_channel"]
-    bridge = await Bridge(MAC_TEXT, "set_channel").add(hass)
-    bridge.data.device_info.project_name = ""  # it has its own YAML
-    bridge.data.services[2] = SimpleNamespace(name="scan_channels")
+    # It has its own YAML, and with it any name. It says which bridge it is when it gets the backup key.
+    actions = ("set_channel", "scan_channels", "seal_key", "set_backup_key_sealed")
+    bridge = await add(hass, MAC, *actions, name="attic", project=None)
+    assert bridge.keys == [entry.data["backup_key"]]
     assert shown()["can_set_channel"]
     # It hasn't said on which channel it is
     assert (await ask("suggest_channel"))["error"]["translation_key"] == "bridge_unreachable"
@@ -472,7 +444,7 @@ async def test_choose_the_channel_of_a_bridge_on_a_network_cable(hass, entry, ha
     await hass.async_block_till_done()
 
     loads = [[1, 5, 300], [6, 2, 90], [11, 3, 200]]
-    bridge.answer.response_data = json.dumps({"channels": loads}).encode()
+    bridge.data = {"channels": loads}
     assert (await ask("suggest_channel"))["result"] == {
         "channel": 6,
         "reason": "quietest",
@@ -482,6 +454,6 @@ async def test_choose_the_channel_of_a_bridge_on_a_network_cable(hass, entry, ha
     assert (await ask("set_channel", channel=6))["success"]
     assert bridge.calls[-1] == ("set_channel", {"channel": 6})
 
-    for nonsense in (b"", b"[]", b'{"channels": 5}', b'{"channels": [[1, 2], ["a", 1, 1], 7]}'):
-        bridge.answer.response_data = nonsense
+    for nonsense in ({}, {"channels": 5}, {"channels": [[1, 2], ["a", 1, 1], 7]}):
+        bridge.data = nonsense
         assert (await ask("suggest_channel"))["result"]["networks"] == {}

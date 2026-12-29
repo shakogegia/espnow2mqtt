@@ -22,15 +22,9 @@ from homeassistant.helpers.entity_component import async_update_entity
 from .channels import Experience, experience, loads_from, suggest
 from .const import DOMAIN, PERMIT_JOIN_SECONDS
 from .errors import error, need_mqtt
-from .handover import (
-    ACTION as LOGIN_ACTION,
-    HandoverError,
-    async_call_bridge,
-    async_give_login,
-    bridge_with_action,
-    update_of_bridge,
-)
-from .model import Bridge, Contact, Device, Pairing, integer, json_object
+from .esphome_bridge import HandoverError, async_call_bridge, name_with_action, update_of_bridge
+from .handover import ACTION as LOGIN_ACTION, PLAIN_ACTION as OLD_LOGIN_ACTION, async_give_login
+from .model import Bridge, Contact, Device, Pairing, integer
 from .mqtt_login import stored_login
 from .usb_bridge import UsbBridge
 from .usb_bridges import UsbBridges, async_ask
@@ -93,7 +87,7 @@ class BridgeActions:
         """Return if somebody can ask the bridge with this MAC address to do that, on a cable or over Wi-Fi."""
         return (
             self._usb_bridges.async_get(mac) is not None
-            or bridge_with_action(self._hass, mac, action) is not None
+            or name_with_action(self._hass, mac, action) is not None
         )
 
     def update_entity(self, mac: str | None, *, on_usb: bool) -> str | None:
@@ -187,7 +181,7 @@ class BridgeActions:
         if current is None:
             raise error("bridge_unreachable")
         usb = self._usb(bridge)
-        loads = usb.channels if usb else loads_from(json_object(answer))
+        loads = usb.channels if usb else loads_from(answer)
         suggestion = suggest(
             current,
             loads,
@@ -293,23 +287,26 @@ class BridgeActions:
 
     async def _async_ask_bridge(
         self, bridge: Bridge, action: str, values: dict[str, Any], *, has_answer: bool = False
-    ) -> bytes:
+    ) -> dict[str, Any]:
         mac, _ = self._bridge_ids.get(bridge.name, (None, None))
         usb = self._usb_bridges.async_get(mac)
-        entry = bridge_with_action(self._hass, mac, action)
-        if usb is None and entry is None:
+        name = name_with_action(self._hass, mac, action)
+        if usb is None and name is None:
+            if action == LOGIN_ACTION and name_with_action(self._hass, mac, OLD_LOGIN_ACTION):
+                # Its firmware takes the login only as it is, where everything in Home Assistant can read it
+                raise error("bridge_needs_update")
             raise error("bridge_unreachable")
         try:
             if usb:
                 await async_ask(usb, action, values)
             elif action == LOGIN_ACTION:
-                await async_give_login(self._hass, entry, values)
+                await async_give_login(self._hass, name, values)
             else:
                 return await async_call_bridge(
-                    self._hass, entry, action, values, has_answer=has_answer
+                    self._hass, name, action, values, has_answer=has_answer
                 )
         except HandoverError as err:
             if err.key == "refused":
                 raise error("bridge_refused", reason=err.detail) from err
             raise error("usb_unreachable" if usb else "bridge_unreachable") from err
-        return b""
+        return {}

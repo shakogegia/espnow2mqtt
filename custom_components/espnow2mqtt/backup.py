@@ -17,13 +17,25 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_SERVICE_REGISTERED
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 
-from .handover import ESPHOME, HandoverError, async_call_bridge, bridges_with_action
+from .esphome_bridge import (
+    CONNECT_TIMEOUT,
+    ESPHOME,
+    MODEL,
+    HandoverError,
+    async_send_secret,
+    mac_of,
+    name_with_action,
+    names_with_action,
+)
+from .sealed import BACKUP_KEY
 from .usb_bridge import UsbBridge
 from .usb_bridges import UsbBridges, async_ask
 
 _LOGGER = logging.getLogger(__name__)
 
-ACTION = "set_backup_key"
+ACTION = "set_backup_key"  # of a bridge on a cable, and all that a bridge on Wi-Fi before version 0.48.0 has
+SEALED_ACTION = "set_backup_key_sealed"
+TOO_OLD = "This bridge takes another key only from version 0.48.0 on. Update it"
 CONF_BACKUP_KEY = "backup_key"
 KEY_SIZE = 32  # bytes
 
@@ -62,7 +74,8 @@ class BackupKey:
         self._macs = macs
         self._changed = changed
         self._errors: dict[str, str] = {}  # a bridge's MAC address to what it said
-        self._tasks: dict[str, asyncio.Task[None]] = {}  # by ESPHome's config entry or the port
+        # By how the bridge's actions in ESPHome start, or by the port
+        self._tasks: dict[str, asyncio.Task[None]] = {}
         self._unsubscribe: CALLBACK_TYPE | None = None
 
     @property
@@ -94,15 +107,23 @@ class BackupKey:
         self._cancel()
         self._errors.clear()
         self._store(key)
+        for mac in self._macs():
+            if self._takes_no_sealed_key(mac):
+                self._errors[mac] = TOO_OLD
         self.async_send()
         self._changed()
+
+    def _takes_no_sealed_key(self, mac: str) -> bool:
+        """Return if the bridge takes a key only as it is, where everything in Home Assistant can read it."""
+        has = name_with_action(self._hass, mac, ACTION) is not None
+        return has and name_with_action(self._hass, mac, SEALED_ACTION) is None
 
     @callback
     def async_send(self) -> None:
         """Send the key to every bridge. One that has it already does nothing."""
-        on_wifi = bridges_with_action(self._hass, ACTION, self._macs())
+        on_wifi = names_with_action(self._hass, SEALED_ACTION)
         for bridge in [*on_wifi, *self._usb.async_all()]:
-            place = bridge.port if isinstance(bridge, UsbBridge) else bridge.entry_id
+            place = bridge.port if isinstance(bridge, UsbBridge) else bridge
             if self.key is None:
                 self._store(base64.b64encode(secrets.token_bytes(KEY_SIZE)).decode())
                 self._changed()
@@ -117,7 +138,7 @@ class BackupKey:
     @callback
     def _on_service(self, event: Event[Any]) -> None:
         # ESPHome names it after the bridge
-        if event.data["domain"] == ESPHOME and event.data["service"].endswith(f"_{ACTION}"):
+        if event.data["domain"] == ESPHOME and event.data["service"].endswith(f"_{SEALED_ACTION}"):
             self.async_send()
 
     def _store(self, key: str) -> None:
@@ -135,19 +156,34 @@ class BackupKey:
         if self._tasks.get(place) is task:
             del self._tasks[place]
 
-    async def _async_send_to(self, bridge: ConfigEntry | UsbBridge) -> None:
-        values = {"key": self.key}
-        if isinstance(bridge, UsbBridge):
-            mac, title = bridge.mac, bridge.port
-            answer = async_ask(bridge, ACTION, values)
-        else:
-            mac, title = (bridge.unique_id or "").replace(":", ""), bridge.title
-            answer = async_call_bridge(self._hass, bridge, ACTION, values)
+    def _is_ours(self, name: str, mac: str) -> bool:
+        """Return if the key is for this bridge in ESPHome's integration.
+
+        Something with its own YAML can have any name, so it counts only if it is a bridge on MQTT.
+        """
+        return name == f"{MODEL}_{mac[-6:]}" or mac in self._macs()
+
+    async def _async_send_to(self, bridge: str | UsbBridge) -> None:
+        mac = bridge.mac if isinstance(bridge, UsbBridge) else None
         try:
-            await answer
+            if isinstance(bridge, UsbBridge):
+                await async_ask(bridge, ACTION, {"key": self.key})
+            else:
+                mac = await async_send_secret(
+                    self._hass,
+                    bridge,
+                    SEALED_ACTION,
+                    BACKUP_KEY,
+                    (self.key or "").encode(),
+                    wait=CONNECT_TIMEOUT,
+                    is_wanted=lambda mac: self._is_ours(bridge, mac),
+                )
         except HandoverError as err:
-            if err.key != "refused":
-                # It isn't there now. It gets the key when it is back.
+            if not isinstance(bridge, UsbBridge):
+                mac = mac_of(self._hass, bridge)
+            if err.key != "refused" or mac is None:
+                # It isn't there now, or it isn't a bridge of this broker. It gets the key when it is.
+                title = bridge.port if isinstance(bridge, UsbBridge) else bridge
                 _LOGGER.debug("Can't send the backup key to %s: %s", title, err.key)
                 return
             self._errors[mac] = err.detail

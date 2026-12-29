@@ -1,7 +1,6 @@
 """A device that was on Wi-Fi with ESPHome, and is on the bridge now."""
 
 import json
-from types import SimpleNamespace
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigFlow
@@ -44,6 +43,7 @@ class Temperature(SensorEntity):
     _attr_native_unit_of_measurement = "°C"
     _attr_device_class = "temperature"
     _attr_native_value = 20
+    _attr_available = False  # ESPHome doesn't reach the device
     _attr_device_info = dr.DeviceInfo(
         connections={(dr.CONNECTION_NETWORK_MAC, ADDRESS)}, name="Test"
     )
@@ -54,7 +54,6 @@ async def esphome(hass, enable_custom_integrations):
     """A device that ESPHome doesn't reach any more, with a sensor and something else."""
 
     async def async_setup_entry(hass, entry):
-        entry.runtime_data = SimpleNamespace(available=False)
         await hass.config_entries.async_forward_entry_setups(entry, ["sensor"])
         return True
 
@@ -184,7 +183,7 @@ async def test_a_name_that_two_entities_share_is_no_match(hass, before, esphome,
 
 
 async def test_a_device_that_esphome_reaches_stays_there(hass, before, esphome, entry, ws):
-    esphome.runtime_data.available = True
+    hass.states.async_set("sensor.test_temp", "20")
     assert device(entry)["before"] is None
     assert not (await ws("keep_entities", mac=MAC))["success"]
     assert hass.config_entries.async_entries("esphome") == [esphome]

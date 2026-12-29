@@ -16,7 +16,7 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_call_later
 
-from .handover import HandoverError
+from .esphome_bridge import HandoverError
 from .usb_bridge import UsbBridge
 from .usb_entity import UsbBridgeEntity, async_add_for_bridges
 from .usb_update import Release, async_find_release
