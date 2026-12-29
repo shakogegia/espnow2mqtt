@@ -6,6 +6,20 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.47.2] - 2026-12-29
+
+An update of a device over ESP-NOW doesn't count in its packet loss any more, and the page says when a signal can't be measured.
+
+Update the Home Assistant integration and the bridge. Your devices need no update.
+
+### Changed
+
+- If a device is connected through an ESP8266, its page and **Find a good place** say **Not available** for the signal, because an ESP8266 can't measure it. **Not measured** stays for a signal that can still come. Only the integration needs the update.
+
+### Fixed
+
+- An update of a device over ESP-NOW doesn't make its packet loss look high for hours any more. The bridge needs the update for that, the devices don't.
+
 ## [0.47.1] - 2026-12-29
 
 The battery estimate says first how long the battery still lasts, and it is steadier in the first days of a device.
@@ -1225,7 +1239,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.47.1...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.47.2...HEAD
+[0.47.2]: https://github.com/shakogegia/espnow2mqtt/compare/v0.47.1...v0.47.2
 [0.47.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.47.0...v0.47.1
 [0.47.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.46.0...v0.47.0
 [0.46.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.45.0...v0.46.0
