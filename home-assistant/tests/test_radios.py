@@ -181,6 +181,18 @@ async def test_a_forgotten_device_goes_with_its_radios(hass, mqtt_mock, types, m
     assert in_registry(hass).icon == "mdi:remote"
 
 
+async def test_the_device_itself_is_left_to_mqtt(hass, mqtt_mock, types):
+    """MQTT keeps a device that something else is on, so nothing here removes it."""
+    other = MockConfigEntry(domain="other")
+    other.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create(
+        "sensor", "other", "1", config_entry=other, device_id=on_mqtt(hass).id
+    )
+    await say(hass, CONFIG, "")
+    assert in_registry(hass) is None
+    assert on_mqtt(hass) is not None
+
+
 async def test_they_come_back_with_their_device(hass, mqtt_mock, types, messages):
     dr.async_get(hass).async_remove_device(on_mqtt(hass).id)
     await hass.async_block_till_done()

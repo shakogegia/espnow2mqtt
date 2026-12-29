@@ -51,7 +51,7 @@ If a device uses a [relay](relay.md), or you have several bridges, **Connections
 
 ## From Home Assistant's own pages
 
-The bridge and each device also have a page under **Settings > Devices & services > MQTT**, with their values and a few controls. Settings such as the bridge's channel, its backup key and the pin of its LED are only on the **ESP-NOW** page. **Visit** under **Device info** takes you there.
+The bridge and each device also have a page under **Settings > Devices & services > MQTT**, with their values and a few controls. Settings such as the bridge's channel, its backup key and the pin of its LED are only on the **ESP-NOW** page in the sidebar.
 
 ## Versions of a device
 

@@ -9,9 +9,8 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import SIGNAL_CHANGED
+from .const import PAGE, SIGNAL_CHANGED
 from .usb_bridge import UsbBridge
-from .visit import PAGE
 
 if TYPE_CHECKING:
     from . import HubConfigEntry
