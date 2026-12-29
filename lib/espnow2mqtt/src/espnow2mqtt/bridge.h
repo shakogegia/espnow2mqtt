@@ -16,6 +16,7 @@
 #include "espnow2mqtt/error.h"
 #include "espnow2mqtt/firmware.h"
 #include "espnow2mqtt/links.h"
+#include "espnow2mqtt/loss_meter.h"
 #include "espnow2mqtt/ownership.h"
 #include "espnow2mqtt/pairing.h"
 #include "espnow2mqtt/payloads.h"
