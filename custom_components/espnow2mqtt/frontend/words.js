@@ -20,6 +20,7 @@ export const PLACE_ANSWER_MS = 12000; // how long the bridge may take to say tha
 export const PLACE_SILENT_MS = 4000; // it asks a device that is always on at least every 1.5 seconds
 export const PLACE_READINGS = 40; // also in styles.js
 export const PLACE_TWICE_SINCE = "0.38.0"; // the first version of a device that answers twice a second
+export const PLACE_FAST_SINCE = "0.48.0"; // the same for four times
 export const SEARCH_FROM = 8; // devices
 export const ACTIVITY_ROWS = 8;
 export const LINK_ROWS = 6; // of direct control on the first page

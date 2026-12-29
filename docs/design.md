@@ -101,7 +101,7 @@ A command also expires, so that an old press doesn't open a valve days later. It
 
 A sleeping device gets its commands when it wakes. A device on mains power can keep its radio on and say so in its `Hello`. The bridge then sends it a nudge when something changes, and the device asks for the news with a `Hello`.
 
-The nudge has no content, and the bridge doesn't push commands directly. So there is one way to get a command and one place that decides if it is new. An attacker who replays a nudge gets one extra `Hello` out of the device per second.
+The nudge has no content, and the bridge doesn't push commands directly. So there is one way to get a command and one place that decides if it is new. An attacker who replays a nudge gets a few extra `Hello`s out of the device, at most four per second.
 
 After a bridge reboot, the bridge doesn't know which devices listen until each one's next `Hello`. A command can take up to 50 seconds then.
 

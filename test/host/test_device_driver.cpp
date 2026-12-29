@@ -1318,7 +1318,7 @@ TEST(driver_on_mains_power_repeats_every_state_for_a_new_bridge) {
   }
 }
 
-TEST(driver_on_mains_power_answers_twice_a_second_while_somebody_looks_for_a_place) {
+TEST(driver_on_mains_power_answers_as_often_as_somebody_wants_who_looks_for_a_place) {
   Air air;
   Node node(air);
   node.stays_awake = true;
@@ -1338,6 +1338,9 @@ TEST(driver_on_mains_power_answers_twice_a_second_while_somebody_looks_for_a_pla
   air.mqtt(kPrefix + "set/e2m_place", "SLOW");
   const size_t slow = heard(10000);
   CHECK(slow >= 9 && slow <= 11);
+  air.mqtt(kPrefix + "set/e2m_place", "FAST");
+  const size_t fast = heard(10000);
+  CHECK(fast >= 38 && fast <= 41);
 
   // It walks out of range, and comes back
   air.answers = false;

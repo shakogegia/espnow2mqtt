@@ -12,7 +12,7 @@ The **ESP-NOW** page shows the signal and the packet loss of each device. Often 
 
 To try places, open the device on the **ESP-NOW** page and select **Find a good place**. While that is open, the page shows live how well the bridge or the relay hears the device. Take your phone along, and look for a place with **Good** or **Excellent**.
 
-- The bridge asks a device that is always on twice a second. **Last answers** says how many of the last 10 questions it answered. Under **Check the signal**, you can choose once a second.
+- The bridge asks a device that is always on twice a second. **Last answers** says how many of the last 10 questions it answered. Under **Check the signal**, you can choose once or four times a second. With four, you see a change sooner while you walk around.
 - A device on a battery sends something only when it wakes. At each place, press its button or its reset button.
 - Turn on **Sound** to look at the device and not at the phone. You hear a beep for each answer, and it gets higher with a better signal. If you hear nothing, see if the phone is on silent.
 - If the bridge has a relay, you can compare the ways at the same place: under **Try a connection**, choose **Straight to the bridge** or a relay. If the device doesn't reach the bridge that way, the window says so. This is only a test, and the device keeps [its own connection](relay.md#choose). The bridge needs version 0.41.0 or later for it, and the device needs nothing new.
@@ -22,7 +22,7 @@ To try places, open the device on the **ESP-NOW** page and select **Find a good 
   <img width="420" src="./images/page-place-light.webp" alt="Find a good place: the signal of the garden sensor gets better from bar to bar and is excellent now, through the desk panel. Below, you can try another connection and turn on a sound.">
 </picture>
 
-It ends when you close it, so it costs no battery and no radio time afterwards. To choose how often it checks, and to get two answers a second, the bridge and the device need version 0.38.0 or later. An older device answers about once a second.
+It ends when you close it, so it costs no battery and no radio time afterwards. To choose how often it checks, and to get two answers a second, the bridge and the device need version 0.38.0 or later. For four a second, both need version 0.48.0 or later. An older device answers about once a second.
 
 ## A relay or another bridge? {#relay-or-bridge}
 

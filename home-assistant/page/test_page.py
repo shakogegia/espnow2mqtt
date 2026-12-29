@@ -2795,7 +2795,7 @@ def test_the_page_checks_the_signal_as_often_as_you_choose(page):
             const subscribe = connection.subscribeMessage.bind(connection);
             panel.asked = [];
             connection.subscribeMessage = (tell, message) => {
-                if (message.type.endsWith("find_place")) panel.asked.push([tell, message.slow]);
+                if (message.type.endsWith("find_place")) panel.asked.push([tell, message.per_second]);
                 return subscribe(tell, message);
             };
         }"""
@@ -2806,10 +2806,15 @@ def test_the_page_checks_the_signal_as_often_as_you_choose(page):
     dialog = page.get_by_role("dialog")
     choice = dialog.get_by_label("Check the signal")
     expect(choice).to_have_value("2")
-    choice.select_option("Once a second")
-    expect(choice).to_have_value("1")
-    assert panel.evaluate("(panel) => panel.asked.map(([tell, slow]) => slow)") == [False, True]
-    page.wait_for_function("(panel) => panel._dialog.perSecond === 1", arg=panel.element_handle())
+    for speed, times in (("Once a second", 1), ("Four times a second", 4)):
+        choice.select_option(speed)
+        expect(choice).to_have_value(str(times))
+        page.wait_for_function(
+            "([panel, times]) => panel._dialog.perSecond === times",
+            arg=[panel.element_handle(), times],
+        )
+    asked = panel.evaluate("(panel) => panel.asked.map(([tell, times]) => times)")
+    assert asked == [2, 1, 4]
     # The first question can still get an answer, which the second one gets too
     late = """(panel) => {
         const { readings } = panel._dialog;
@@ -2817,6 +2822,21 @@ def test_the_page_checks_the_signal_as_often_as_you_choose(page):
         return panel._dialog.readings === readings;
     }"""
     assert panel.evaluate(late)
+
+    # Four times needs a newer device, and a bridge that says that it can
+    fast = choice.get_by_role("option", name="Four times a second")
+    hint = "For four times a second, the bridge and the device need"
+    expect(fast).to_be_enabled()
+    expect(dialog).not_to_contain_text(hint)
+    panel.evaluate("(panel) => { window.library = '0.47.0'; panel.again(); }")
+    expect(fast).to_be_disabled()
+    expect(dialog).to_contain_text(hint)
+    panel.evaluate("(panel) => { window.library = '99.0.0'; panel.again(); }")
+    expect(fast).to_be_enabled()
+    older = "(panel) => panel._receivePlace({ asked: 1, answers: 1, per_second: 2 })"
+    panel.evaluate(older)
+    expect(fast).to_be_disabled()
+    expect(dialog).to_contain_text(hint)
 
     panel.evaluate("(panel) => { window.library = '0.37.0'; panel.again(); }")
     expect(choice).to_be_disabled()

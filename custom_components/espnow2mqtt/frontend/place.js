@@ -3,7 +3,7 @@
 
 import { html, nothing } from "./lit.js";
 import {
-  DIRECT, DOMAIN, PLACE_ANSWER_MS, PLACE_SILENT_MS, PLACE_READINGS, PLACE_TWICE_SINCE, isNewer, signal,
+  DIRECT, DOMAIN, PLACE_ANSWER_MS, PLACE_SILENT_MS, PLACE_READINGS, PLACE_TWICE_SINCE, PLACE_FAST_SINCE, isNewer, signal,
 } from "./words.js";
 
 // From the weakest signal to the best one, in dBm and in Hz
@@ -18,17 +18,17 @@ export const Place = (Base) => class extends Base {
 
   _openPlace(mac) {
     this._now = Date.now();
-    this._dialog = { kind: "place", mac, opened: this._now, readings: [] };
+    this._dialog = { kind: "place", mac, opened: this._now, pace: 2, readings: [] };
     this._askPlace();
   }
 
   _askPlace() {
     this._stopAsking();
-    const { mac, slow = false, way } = this._dialog;
+    const { mac, pace, way } = this._dialog;
     // The one before can still hear the first answers to this one
     const placing = this.hass.connection.subscribeMessage(
       (place) => this._placing === placing && this._receivePlace(place),
-      { type: `${DOMAIN}/find_place`, mac, slow, ...(way === undefined ? {} : { way: way || "auto" }) },
+      { type: `${DOMAIN}/find_place`, mac, per_second: pace, ...(way === undefined ? {} : { way: way || "auto" }) },
     );
     this._placing = placing;
     placing.catch((error) => {
@@ -46,9 +46,10 @@ export const Place = (Base) => class extends Base {
     this._setSound(false);
   }
 
-  _receivePlace({ heard, asked, answers, per_second, can_try }) {
+  _receivePlace({ heard, asked, answers, per_second, fastest, can_try }) {
     this._now = Date.now();
-    const next = { ...this._dialog, asked, answers, works: true, perSecond: per_second, canTry: can_try };
+    const known = { works: true, perSecond: per_second, canBeFast: fastest >= 4, canTry: can_try };
+    const next = { ...this._dialog, asked, answers, ...known };
     if (heard) {
       this._beep(heard);
       next.heardAt = this._now;
@@ -170,26 +171,41 @@ export const Place = (Base) => class extends Base {
       <p class="hint">Only for this test. Nothing is saved.</p>`;
   }
 
-  _renderPlaceSpeed(device, { slow }) {
+  _renderPlaceSpeed(device, { pace, canBeFast }) {
     // Without its version, it may be able to
-    const isOld = Boolean(device.library) && isNewer(PLACE_TWICE_SINCE, device.library);
+    const isOlder = (version) => Boolean(device.library) && isNewer(version, device.library);
+    const isOld = isOlder(PLACE_TWICE_SINCE);
+    const isSlow = !canBeFast || isOlder(PLACE_FAST_SINCE);
     const choose = (event) => {
-      const once = event.target.value === "1";
-      this._dialog = { ...this._dialog, slow: once };
+      this._dialog = { ...this._dialog, pace: Number(event.target.value) };
       this._askPlace();
     };
+    const speeds = [
+      [4, "Four times a second", isSlow],
+      [2, "Twice a second", isOld],
+      [1, "Once a second", false],
+    ];
+    let hint;
+    if (isOld) {
+      hint = `To answer twice a second, the device needs espnow2mqtt ${PLACE_TWICE_SINCE} or later.`;
+    } else if (isSlow) {
+      hint = `For four times a second, the bridge and the device need espnow2mqtt ${PLACE_FAST_SINCE} or later.`;
+    }
     return html`<label class="field">
         <span>Check the signal</span>
         <select ?disabled=${isOld} @change=${choose}>
-          <option value="2" .selected=${!isOld && !slow}>Twice a second</option>
-          <option value="1" .selected=${isOld || slow}>Once a second</option>
+          ${speeds.map(
+            ([value, text, tooFast]) => html`<option
+              value=${value}
+              ?disabled=${tooFast}
+              .selected=${value === (isOld ? 1 : pace)}
+            >
+              ${text}
+            </option>`,
+          )}
         </select>
       </label>
-      ${isOld
-        ? html`<p class="hint">
-            To answer twice a second, the device needs espnow2mqtt ${PLACE_TWICE_SINCE} or later.
-          </p>`
-        : nothing}`;
+      ${hint ? html`<p class="hint">${hint}</p>` : nothing}`;
   }
 
   _renderReadings(device, readings, answered) {
