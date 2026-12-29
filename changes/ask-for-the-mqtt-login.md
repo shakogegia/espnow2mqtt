@@ -1,3 +1,0 @@
-### Changed
-
-- Home Assistant asks for [the MQTT login of the bridge](https://shakogegia.github.io/espnow2mqtt/integration#mqtt-login) when you add your first bridge on Wi-Fi, or switch the first one from its USB cable to Wi-Fi. It keeps that login for your next bridge and for **Connect** on a bridge's card, and you change it with **Reconfigure** under **Settings > Devices & services > ESP-NOW**. Until now the integration took the login from Home Assistant's MQTT integration, which it must not do ([#795](https://github.com/shakogegia/espnow2mqtt/issues/795)). Bridges that are set up keep working, because each has its own copy of the login. After the update, the next new bridge, or **Connect** on a card, asks for the login once.
