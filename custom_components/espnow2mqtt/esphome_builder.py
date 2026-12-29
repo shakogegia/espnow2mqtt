@@ -1,7 +1,7 @@
 """Builds the firmware of a device in ESPHome, on the connections that its own page uses.
 
-Home Assistant finds ESPHome itself if it is one of its apps. For any other, such as one in its own
-container, the options of this integration have the address.
+ESPHome can be one of the apps of Home Assistant, which the Supervisor knows. For any other, such as
+one in its own container, the options of this integration have the address.
 """
 
 import asyncio
@@ -23,6 +23,7 @@ from aiohttp import (
 from homeassistant.const import CONF_PASSWORD, CONF_URL, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.hassio import is_hassio
 from homeassistant.util import slugify
 from yarl import URL
 
@@ -31,7 +32,8 @@ from .starter import MAX_HOST_NAME, NO_EXAMPLES, example_yaml, starter_yaml
 
 _LOGGER = logging.getLogger(__name__)
 
-MANAGER = "esphome_dashboard_manager"  # in hass.data
+# ESPHome among the apps of Home Assistant: its own, with its beta and dev versions, or a copy
+APP = re.compile(r"(?:[0-9a-z]+_)?esphome(?:-beta|-dev)?")
 COMPONENT = "espnow2mqtt_device"
 EXAMPLES_URL = "https://raw.githubusercontent.com/shakogegia/espnow2mqtt"
 EXAMPLE_TIMEOUT = 20  # seconds
@@ -71,20 +73,40 @@ class Build:
 
 
 @callback
-def _app(hass: HomeAssistant) -> Any | None:
-    """Return the ESPHome that Home Assistant found, which is one of its apps, or None."""
-    # While ESPHome's integration starts, something else is there
-    get = getattr(hass.data.get(MANAGER), "async_get", None)
-    return get() if get else None
+def _app(hass: HomeAssistant) -> tuple[str, str] | None:
+    """Return the address and the name of ESPHome as an app of Home Assistant, or None."""
+    if not is_hassio(hass):
+        return None
+    # Only here, because it is there only on Home Assistant OS
+    from homeassistant.components.hassio import (  # noqa: PLC0415
+        HassioNotReadyError,
+        get_addons_info,
+    )
+
+    try:
+        apps = get_addons_info(hass)
+    except HassioNotReadyError:
+        return None
+    # The released one before its beta and dev versions
+    for slug in sorted(apps, key=len):
+        info = apps[slug]
+        if not info or not APP.fullmatch(slug) or info.get("state") != "started":
+            continue
+        if not (port := info.get("ingress_port")):
+            continue
+        # It shares the network of the computer, and then takes Home Assistant only from there
+        host = "127.0.0.1" if info.get("host_network") else info.get("ip_address")
+        return f"http://{host}:{port}", slug
+    return None
 
 
 @callback
 def esphome_url(hass: HomeAssistant, options: Mapping[str, Any]) -> str | None:
-    """Return where ESPHome is, from the options or as Home Assistant found it, or None."""
+    """Return where ESPHome is, from the options or as an app of Home Assistant, or None."""
     if url := options.get(CONF_URL):
         return url
     app = _app(hass)
-    return app.url if app else None
+    return app[0] if app else None
 
 
 @callback
@@ -93,7 +115,7 @@ def esphome_page(hass: HomeAssistant, options: Mapping[str, Any]) -> str | None:
     if url := options.get(CONF_URL):
         return url
     app = _app(hass)
-    return f"/app/{app.addon_slug}" if app else None
+    return f"/app/{app[1]}" if app else None
 
 
 def login_for(options: Mapping[str, Any], url: str) -> tuple[str, str]:
