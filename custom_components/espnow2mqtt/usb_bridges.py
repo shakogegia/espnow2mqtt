@@ -247,7 +247,9 @@ class UsbBridges:
     def _async_replace(self, subentry: ConfigSubentry, mac: str) -> None:
         """Another bridge is on the port. Its name can stay the same, such as in a container."""
         old = subentry.unique_id or ""
-        title = usb_bridge_title(mac) if subentry.title == usb_bridge_title(old) else subentry.title
+        title = subentry.title
+        if old and title.endswith(old[-6:]):  # a name that nobody chose ends with the address
+            title = title.removesuffix(old[-6:]) + mac[-6:]
         self._hass.config_entries.async_update_subentry(
             self._entry, subentry, unique_id=mac, title=title
         )

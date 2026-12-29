@@ -386,7 +386,8 @@ class UsbBridgeFlow(ConfigSubentryFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         """Add the bridge. A repair asks its owner to remove what ESPHome's integration has of it."""
-        return self._async_finish(self._get_entry(), None, self._port, self._task.result())
+        mac = self._task.result()
+        return self._async_finish(self._get_entry(), None, self._port, mac, self._wifi.title)
 
     async def async_step_wifi(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Ask for the Wi-Fi that the bridge should use instead of its cable."""
@@ -501,7 +502,12 @@ class UsbBridgeFlow(ConfigSubentryFlow):
 
     @callback
     def _async_finish(
-        self, entry: ConfigEntry, moved: ConfigSubentry | None, port: str, mac: str
+        self,
+        entry: ConfigEntry,
+        moved: ConfigSubentry | None,
+        port: str,
+        mac: str,
+        title: str | None = None,
     ) -> SubentryFlowResult:
         data = {CONF_PORT: port}
         known = next((s for s in entry.subentries.values() if s.unique_id == mac), None)
@@ -514,7 +520,8 @@ class UsbBridgeFlow(ConfigSubentryFlow):
             return self.async_update_and_abort(
                 entry, moved, unique_id=mac, data_updates=data, reason="moved"
             )
-        return self.async_create_entry(title=usb_bridge_title(mac), data=data, unique_id=mac)
+        title = title or usb_bridge_title(mac)
+        return self.async_create_entry(title=title, data=data, unique_id=mac)
 
 
 async def _async_wait_for(task: asyncio.Task[None]) -> None:

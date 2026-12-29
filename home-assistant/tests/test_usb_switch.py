@@ -138,6 +138,8 @@ async def test_a_bridge_changes_to_its_cable(hass, entry, wifi_board):
         (subentry,) = entry.subentries.values()
         assert subentry.unique_id == MAC
         assert dict(subentry.data) == {"port": str(usb_board.port)}
+        # It keeps the name that the form showed
+        assert subentry.title == usb(entry)["title"] == "[Attic](x)"
         # Only its owner removes what ESPHome's integration has of it. A message asks for that.
         esphome.disconnect()
         hub = entry.runtime_data
