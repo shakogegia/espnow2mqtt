@@ -1,14 +1,11 @@
 """New firmware that ESPHome's own app builds, for the button on the page of a device."""
 
 import asyncio
-from importlib import import_module
 import json
 from pathlib import Path
-import sys
-from types import ModuleType
 
 from aiohttp import web
-from homeassistant import components
+from homeassistant.components import hassio
 import pytest
 from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
 
@@ -181,20 +178,15 @@ class ESPHome:
 
 
 @pytest.fixture
-def dashboard(monkeypatch):
-    """The part of ESPHome's integration that knows its app.
-
-    The whole integration needs the packages of the voice assistant, too.
-    """
-    name = "homeassistant.components.esphome"
-    package = ModuleType(name)
-    package.__path__ = [str(Path(components.__file__).parent / "esphome")]
-    for part in ("", ".const", ".coordinator", ".dashboard"):
-        monkeypatch.delitem(sys.modules, name + part, raising=False)
-    monkeypatch.setitem(sys.modules, name, package)
-    yield import_module(f"{name}.dashboard")
-    for part in (".const", ".coordinator", ".dashboard"):
-        sys.modules.pop(name + part, None)
+def apps(monkeypatch):
+    """What the Supervisor says about the apps of Home Assistant, by their names."""
+    apps = {
+        "core_mosquitto": {"state": "started", "ingress_port": None, "host_network": False},
+        "5c53de3b_esphome-dev": None,  # the Supervisor knows nothing about it yet
+    }
+    monkeypatch.setattr(esphome_builder, "is_hassio", lambda hass: True)
+    monkeypatch.setattr(hassio, "get_addons_info", lambda hass: apps)
+    return apps
 
 
 @pytest.fixture
@@ -210,10 +202,14 @@ async def elsewhere(public_key, broker, aiohttp_server, socket_enabled):
 
 
 @pytest.fixture
-async def esphome(hass, dashboard, elsewhere):
+async def esphome(apps, elsewhere):
     """ESPHome as an app of Home Assistant."""
-    server = elsewhere.server
-    await dashboard.async_set_dashboard_info(hass, "esphome", str(server.host), server.port)
+    apps["esphome"] = {
+        "state": "started",
+        "ingress_port": elsewhere.server.port,
+        "host_network": True,
+        "ip_address": "192.0.2.7",  # where it takes only the Supervisor
+    }
     return elsewhere
 
 
@@ -514,6 +510,32 @@ async def test_without_esphome(ws, entry, broker, public_key):
     assert entry.runtime_data.snapshot()["esphome_page"] is None
     answer = await ws("create_in_esphome", name="Porch", chip="esp32")
     assert answer["error"]["translation_key"] == "esphome_away"
+
+
+async def test_only_an_app_that_runs(entry, esphome, apps):
+    apps["esphome"]["state"] = "stopped"
+    assert not entry.runtime_data.snapshot()["has_esphome"]
+    # Its beta version runs in place of it, and in its own network
+    apps["5c53de3b_esphome-beta"] = {
+        "state": "started",
+        "ingress_port": 8099,
+        "host_network": False,
+        "ip_address": "192.0.2.7",
+    }
+    assert entry.runtime_data.snapshot()["esphome_page"] == "/app/5c53de3b_esphome-beta"
+    assert entry.runtime_data.installs.builder.get_esphome().url == "http://192.0.2.7:8099"
+    # Not what only has a name like it
+    apps["5c53de3b_esphome-beta"]["state"] = "stopped"
+    apps["a0d7b954_esphome-proxy"] = {"state": "started", "ingress_port": 8099}
+    assert not entry.runtime_data.snapshot()["has_esphome"]
+
+
+async def test_before_the_supervisor_is_ready(entry, esphome, monkeypatch):
+    def not_ready(hass):
+        raise hassio.HassioNotReadyError
+
+    monkeypatch.setattr(hassio, "get_addons_info", not_ready)
+    assert not entry.runtime_data.snapshot()["has_esphome"]
 
 
 async def test_a_new_device_in_esphome(ws, entry, esphome, public_key):

@@ -71,6 +71,18 @@ class Installer(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("needs 'encryption:' under 'api'", output)
 
+    def test_secrets_can_come_sealed(self):
+        """Home Assistant runs these for its integration, where others can read the arguments."""
+        code, output = self.config()
+        self.assertEqual(code, 0, output)
+        self.assertIn('root["mac"] = id(bridge).mac_address();', output)
+        for action in ("seal_key", "connect_mqtt_sealed", "set_backup_key_sealed"):
+            self.assertIn(f" action: {action} ", output)
+        for name in ("bridge.yaml", "bridge-ethernet.yaml"):
+            text = (ROOT / "firmware" / name).read_text()
+            for action in ("seal_key", "set_backup_key_sealed"):
+                self.assertIn(f"- action: {action}\n", text)
+
     def test_the_boards_with_a_network_socket(self):
         """They have the pins of the guide, and no Wi-Fi."""
         page = (ROOT / "docs" / "ethernet.md").read_text()

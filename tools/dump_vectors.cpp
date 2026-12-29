@@ -5,8 +5,10 @@
 #include <cstring>
 #include <string>
 
+#include "espnow2mqtt/base64.h"
 #include "espnow2mqtt/pairing.h"
 #include "espnow2mqtt/protocol.h"
+#include "espnow2mqtt/sealed.h"
 
 using namespace e2m;
 
@@ -80,6 +82,21 @@ int dump_code_pairing(const SessionId& session, const Mac& device, const Mac& br
   return 0;
 }
 
+// A secret as its sender seals it. The bridge has the receiver's key. The sender's key is new in
+// each run.
+int dump_sealed(const PrivateKey& receiver_private, std::string_view purpose, ByteView secret) {
+  Result<PublicKey> receiver = public_key_of(receiver_private);
+  if (!receiver) return 1;
+  Result<std::string> sealed = seal_secret(*receiver, purpose, secret);
+  if (!sealed) return 1;
+  Result<Bytes> bytes = from_base64(*sealed);
+  if (!bytes) return 1;
+  std::printf("sealed receiver_private=%s purpose=%s travels=%s secret=%s\n",
+              hex(receiver_private).c_str(), hex(Bytes(purpose.begin(), purpose.end())).c_str(),
+              hex(*bytes).c_str(), hex(secret).c_str());
+  return 0;
+}
+
 }  // namespace
 
 int main() {
@@ -101,6 +118,9 @@ int main() {
     failed |= dump_code_pairing(SessionId{i, 0x5e}, device, bridge,
                                 std::string(i == 0 ? "correct horse 4711" : "204816"));
   }
+  failed |= dump_sealed(bridge_private, kSealedBackupKey, key.bytes);
+  failed |= dump_sealed(bridge_private, kSealedMqttLogin,
+                        write_mqtt_login({"192.0.2.7", 1883, "bridges", "battery staple"}));
   return failed | dump_frame(key, Header{PacketType::Report, device, Seq{3, 41}, 7, 0x5a17, 2}, report) |
          dump_frame(key, Header{PacketType::Ack, bridge, Seq{0x01000000, 0xfffffffe}, 3, 0x5a17, 0}, ack) |
          dump_pairing(device_private, bridge_private, device, bridge, "") |

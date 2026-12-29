@@ -257,6 +257,17 @@ A bridge that you build in ESPHome checks nothing here. It gets its updates from
 
 The signature is the same as for [a device](#firmware-updates), because it works on every chip. ESPHome can check signed updates too, but how depends on the chip. The first ESP32 needs another kind of signature than an ESP32-S3, and there it can't know a second key.
 
+### Secrets from Home Assistant {#sealed-secrets}
+
+A bridge on Wi-Fi gets two secrets from Home Assistant: the MQTT login and the [backup key](#backup). Home Assistant's integration for the bridge sends them as actions of ESPHome, such as `esphome.espnow2mqtt_0d0e0f_connect_mqtt_sealed`. Home Assistant tells every integration and every automation which actions run, with their arguments. So the secret is sealed for the bridge before it becomes an argument.
+
+- **The bridge makes a key for one secret.** The action `seal_key` answers with a new X25519 public key. The integration makes a key pair too, and seals the secret with the key that both sides get from the two. The exact form is in the [protocol](protocol.md#sealed-secrets).
+- **The key works once, for a minute.** After the next sealed secret, or after 60 seconds, the bridge has forgotten it. A recorded action is of no use later.
+- **A secret says what it is for.** A sealed backup key can't be given to the bridge as a login.
+- **Nobody proves who they are.** This keeps the secret from everything that only reads along. It is not a login: whoever can run actions of the bridge can give it a broker of their own, with or without a seal. That is what the encryption key of ESPHome is for.
+
+The actions `connect_mqtt` and `set_backup_key`, which take the secret as it is, stay. They are for **Developer tools > Actions** and for a setup [without the integration](integration.md#without-the-integration).
+
 ### What this does not protect against
 
 - **Mistakes in the design.** Nobody outside the project has reviewed it yet. Don't use it for locks, alarms or anything that can hurt someone.

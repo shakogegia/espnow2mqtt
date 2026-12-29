@@ -1,4 +1,4 @@
-"""Rebuild frames and pairings from docs/protocol.md and compare them with the C++ output.
+"""Rebuild frames, pairings and sealed secrets from the docs and compare them with the C++ output.
 
 Reads the lines that build/dump_vectors prints on stdin. Each line is a kind
 and its fields. This file shares no code with the library: AES-CCM and X25519
@@ -111,7 +111,24 @@ def check_code_pairing(f):
     }
 
 
-CHECKS = {"frame": check_frame, "pairing": check_pairing, "code_pairing": check_code_pairing}
+def check_sealed(f):
+    """Takes the bridge's side and opens what the C++ code sealed as the sender."""
+    f = {name: bytes.fromhex(value) for name, value in f.items()}
+    mark = b"e2m-sealed-1:"
+    receiver = X25519PrivateKey.from_private_bytes(f["receiver_private"])
+    sender, sealed = f["travels"][:32], f["travels"][32:]
+    shared = receiver.exchange(X25519PublicKey.from_public_bytes(sender))
+    message = mark + receiver.public_key().public_bytes_raw() + sender
+    key = hmac.new(shared, message, hashlib.sha256).digest()[:16]
+    return {"secret": AESCCM(key, tag_length=8).decrypt(bytes(13), sealed, mark + f["purpose"])}
+
+
+CHECKS = {
+    "frame": check_frame,
+    "pairing": check_pairing,
+    "code_pairing": check_code_pairing,
+    "sealed": check_sealed,
+}
 
 
 def main():

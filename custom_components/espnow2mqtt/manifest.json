@@ -4,6 +4,7 @@
   "after_dependencies": [
     "automation",
     "esphome",
+    "hassio",
     "mqtt_statestream",
     "script",
     "usb",
