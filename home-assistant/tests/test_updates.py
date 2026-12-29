@@ -3,6 +3,7 @@
 import asyncio
 import json
 import struct
+import threading
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -131,6 +132,28 @@ async def test_a_key_of_the_command_line_can_move_in(ws, entry):
         error = (await ws("set_firmware_key", key=wrong))["error"]
         assert error["translation_key"] == "invalid_firmware_key"
     assert entry.runtime_data.snapshot()["firmware_key"] == public
+
+
+async def test_the_event_loop_stays_free(hass, ws, entry, broker, upload, monkeypatch):
+    """Home Assistant does nothing else while its event loop makes a key or signs a firmware."""
+    ran_in = {}
+
+    def watch(name):
+        work = getattr(firmware, name)
+
+        def watched(*args):
+            ran_in[name] = threading.get_ident()
+            return work(*args)
+
+        monkeypatch.setattr(firmware, name, watched)
+
+    for name in ("make_key", "find_updates", "make_manifest", "make_blocks", "check_published"):
+        watch(name)
+    assert (await ws("create_firmware_key"))["success"]
+    image = make_image(entry.runtime_data.snapshot()["firmware_key"])
+    assert await upload(image) == (200, None)
+    assert len(ran_in) == 5
+    assert threading.get_ident() not in ran_in.values()
 
 
 # The firmware

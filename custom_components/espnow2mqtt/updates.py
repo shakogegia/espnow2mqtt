@@ -43,11 +43,12 @@ class FirmwareUpdates:
         """The text of the key file, for a copy outside Home Assistant."""
         return self._entry.data.get(CONF_FIRMWARE_KEY)
 
-    @callback
-    def async_create_key(self) -> None:
+    async def async_create_key(self) -> None:
         """Make a key, unless there is one. The devices trust only the one that they know."""
         if self._key is None:
-            self._store(firmware.make_key().decode())
+            pem = await self._hass.async_add_executor_job(firmware.make_key)
+            if self._key is None:  # nobody set one in between
+                self._store(pem.decode())
 
     @callback
     def async_set_key(self, pem: str) -> None:
@@ -62,9 +63,10 @@ class FirmwareUpdates:
         self._key = _load(pem)
         self._changed()
 
-    def check(self, image: bytes) -> Updates:
+    async def async_check(self, image: bytes) -> Updates:
         """Return what the firmware says about itself. Refuses one that ends the updates."""
-        updates = firmware.find_updates(image)
+        # It looks through the whole file
+        updates = await self._hass.async_add_executor_job(firmware.find_updates, image)
         if self._key is None:
             raise FirmwareError("no_firmware_key")
         if updates.public_key != self.public_key:
@@ -73,12 +75,14 @@ class FirmwareUpdates:
 
     async def async_publish(self, image: bytes, updates: Updates) -> None:
         """Put a firmware on the MQTT server, instead of an earlier one of the product."""
-        manifest = firmware.make_manifest(image, updates, self._key)
-        blocks = firmware.make_blocks(image, updates)
+        # Hashing, signing and cutting a firmware takes too long for the event loop
+        manifest, blocks = await self._hass.async_add_executor_job(_sign, image, updates, self._key)
         base = f"{firmware.TOPIC}/{updates.product}"
         async with self._lock:
             before = await self._async_kept(base)
-            firmware.check_published(before.get(base, b""), image, updates)
+            await self._hass.async_add_executor_job(
+                firmware.check_published, before.get(base, b""), image, updates
+            )
             not_kept = FirmwareError(
                 "firmware_not_kept", size=str(firmware.BLOCK), count=str(len(blocks) + 1)
             )
@@ -137,6 +141,12 @@ class FirmwareUpdates:
             stop_waiting()
             unsubscribe()
         return kept
+
+
+def _sign(
+    image: bytes, updates: Updates, key: ec.EllipticCurvePrivateKey
+) -> tuple[bytes, dict[str, bytes]]:
+    return firmware.make_manifest(image, updates, key), firmware.make_blocks(image, updates)
 
 
 def _load(pem: str | None) -> ec.EllipticCurvePrivateKey | None:

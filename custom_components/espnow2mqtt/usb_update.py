@@ -96,6 +96,10 @@ async def _async_download(hass: HomeAssistant, url: str, timeout: int) -> bytes:
         raise HandoverError("update_failed", f"Can't download {url}: {reason}") from err
 
 
+def _md5(firmware: bytes) -> str:
+    return hashlib.md5(firmware, usedforsecurity=False).hexdigest()
+
+
 async def async_send(
     hass: HomeAssistant,
     bridge: UsbBridge,
@@ -106,7 +110,7 @@ async def async_send(
 ) -> None:
     """Download the firmware and send it to the bridge, which then restarts. Raises HandoverError."""
     firmware = await _async_download(hass, release.url, DOWNLOAD_TIMEOUT)
-    if hashlib.md5(firmware, usedforsecurity=False).hexdigest() != release.md5:
+    if await hass.async_add_executor_job(_md5, firmware) != release.md5:
         raise HandoverError("update_failed", "The download is damaged")
 
     if is_for_wifi:

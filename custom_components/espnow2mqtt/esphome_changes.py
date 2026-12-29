@@ -8,6 +8,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from homeassistant.core import HomeAssistant
+
 from .esphome_builder import COMPONENT, ESPHome, ESPHomeBuilder, product_of
 from .firmware import FirmwareError, Updates, find_updates
 
@@ -36,8 +38,9 @@ class _File:
 class ESPHomeChanges:
     """Compares the devices with ESPHome, for as long as somebody looks at the page."""
 
-    def __init__(self, builder: ESPHomeBuilder) -> None:
+    def __init__(self, hass: HomeAssistant, builder: ESPHomeBuilder) -> None:
         """Start without knowing a file."""
+        self._hass = hass
         self._builder = builder
         self._files: dict[str, _File] = {}
         # The builds that nobody has to install, for a device with an older one
@@ -86,7 +89,9 @@ class ESPHomeChanges:
     async def _async_read(self, esphome: ESPHome, device: dict[str, Any], file: _File) -> None:
         name, own = device["configuration"], product_of(device["name"])
         try:
-            updates = find_updates(await esphome.async_download(name))
+            image = await esphome.async_download(name)
+            # It looks through the whole file
+            updates = await self._hass.async_add_executor_job(find_updates, image)
         except FirmwareError as err:
             if err.key == "esphome_away" or err.key in LOGIN_ERRORS:
                 raise
