@@ -68,6 +68,37 @@ api:
         - api.respond:
             success: !lambda return id(bridge).mqtt_login_error().empty();
             error_message: !lambda return id(bridge).mqtt_login_error();
+    - action: seal_key
+      description: Gives a key for one secret. Home Assistant's ESP-NOW integration seals the MQTT login or the backup key with it, so that nothing else in Home Assistant can read them, and sends them with the two actions below.
+      then:
+        - api.respond:
+            data: !lambda |-
+              root["key"] = id(bridge).seal_key();
+    - action: connect_mqtt_sealed
+      description: The same as connect_mqtt, for a login that is sealed with the answer of seal_key.
+      variables:
+        sealed:
+          type: string
+          description: From Home Assistant's ESP-NOW integration.
+      then:
+        - lambda: id(bridge).connect_mqtt_sealed(sealed);
+        - wait_until:
+            condition:
+              lambda: return id(bridge).mqtt_login_done();
+        - api.respond:
+            success: !lambda return id(bridge).mqtt_login_error().empty();
+            error_message: !lambda return id(bridge).mqtt_login_error();
+    - action: set_backup_key_sealed
+      description: The same as set_backup_key, for a key that is sealed with the answer of seal_key.
+      variables:
+        sealed:
+          type: string
+          description: From Home Assistant's ESP-NOW integration.
+      then:
+        - lambda: id(bridge).set_backup_key_sealed(sealed);
+        - api.respond:
+            success: !lambda return id(bridge).backup_key_error().empty();
+            error_message: !lambda return id(bridge).backup_key_error();
     - action: set_backup_key
       description: Keeps an encrypted backup of the paired devices on the MQTT server. A new bridge restores it with the same key.
       variables:

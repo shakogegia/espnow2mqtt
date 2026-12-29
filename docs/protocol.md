@@ -1458,6 +1458,31 @@ The ciphertext and its 8-byte tag come from AES-128-CCM with `key`, a nonce of 1
 
 A restored bridge first saves the epoch `max(backup, own) + 16777216 + random (24 bits)`, and its next boot adds 1 as always. It removes the discovery message of the old bridge if that had another MAC address.
 
+### Sealed secrets
+
+A bridge with the API of ESPHome takes the MQTT login and the backup key in a sealed form, so that they can be the argument of an action that others can read. [Design](design.md#sealed-secrets) says why.
+
+The action `seal_key` answers `{"key": "<base64>"}`, the X25519 public key `R` of a key pair that the bridge has just made. The bridge keeps the pair for one secret and for at most 60 seconds. A new `seal_key` replaces it.
+
+The sender makes its own X25519 key pair with the public key `S`, and seals the secret:
+
+```
+mark   = "e2m-sealed-1:"
+key    = the first 16 bytes of HMAC-SHA256(X25519(own private key, public key of the other side), mark | R | S)
+sealed = base64(S | ciphertext | tag)
+```
+
+The ciphertext and its 8-byte tag come from AES-128-CCM with `key`, a nonce of 13 zero bytes, and `mark | purpose` as the additional data. The key is for one secret only, so the nonce never repeats. A secret has at most 1024 bytes.
+
+The sender then runs the action for that purpose with `sealed` as its only argument:
+
+| Action | `purpose` | Secret |
+| --- | --- | --- |
+| `connect_mqtt_sealed` | `mqtt-login` | The port (`u16`), and then the host, the user name and the password, each as its size (`u16`) and its bytes. An empty host means the machine that Home Assistant runs on |
+| `set_backup_key_sealed` | `backup-key` | The backup key as text: 32 random bytes in base64 |
+
+The bridge answers as `connect_mqtt` and `set_backup_key` do. If it can't open the secret, because the key is used or too old, the purpose is another one or a byte changed, it says so and changes nothing.
+
 ### Entities that the bridge adds
 
 Every device gets these entities in addition to those in its description.

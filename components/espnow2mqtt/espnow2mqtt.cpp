@@ -16,6 +16,8 @@
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 
+#include "espnow2mqtt/base64.h"
+#include "espnow2mqtt/sealed.h"
 #include "flash_names.h"
 #include "own_channel.h"
 
@@ -336,6 +338,32 @@ LedSignal Espnow2MqttComponent::led_signal_() {
   return network ? LedSignal::NO_MQTT : LedSignal::NO_NETWORK;
 }
 
+// Secrets that Home Assistant sends through its own actions
+
+// Long enough for the next action, which follows at once
+static constexpr uint32_t SEAL_KEY_MS = 60000;
+
+std::string Espnow2MqttComponent::seal_key() {
+  const auto pair = e2m::generate_key_pair();
+  this->seal_pair_.reset();
+  if (!pair)
+    return {};
+  this->seal_pair_ = *pair;
+  this->seal_made_ = millis();
+  return e2m::to_base64(pair->public_key);
+}
+
+std::optional<e2m::Bytes> Espnow2MqttComponent::open_sealed_(std::string_view purpose, const std::string &sealed) {
+  // Once, so that nobody can try a second secret with a key that somebody else asked for
+  const auto pair = std::exchange(this->seal_pair_, std::nullopt);
+  if (!pair || millis() - this->seal_made_ > SEAL_KEY_MS)
+    return std::nullopt;
+  auto secret = e2m::open_secret(*pair, purpose, sealed);
+  if (!secret)
+    return std::nullopt;
+  return std::move(*secret);
+}
+
 #ifdef USE_MQTT
 
 // The MQTT login
@@ -348,6 +376,17 @@ void Espnow2MqttComponent::on_api_client(StringRef info, StringRef address) {
 void Espnow2MqttComponent::connect_mqtt(std::string host, int32_t port, std::string username, std::string password) {
   if (this->login_ && !this->is_failed())
     this->login_->connect(std::move(host), port, std::move(username), std::move(password));
+}
+
+void Espnow2MqttComponent::connect_mqtt_sealed(const std::string &sealed) {
+  if (!this->login_ || this->is_failed())
+    return;
+  const auto secret = this->open_sealed_(e2m::kSealedMqttLogin, sealed);
+  auto login = secret ? e2m::read_mqtt_login(*secret) : e2m::Result<e2m::MqttLoginSecret>(e2m::Error::AuthFailed);
+  if (!login)
+    return this->login_->refuse(SEALED_ERROR);
+  this->login_->connect(std::move(login->host), login->port, std::move(login->username), std::move(login->password),
+                        true);
 }
 
 std::string Espnow2MqttComponent::mqtt_login_error() const {

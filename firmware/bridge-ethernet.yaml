@@ -42,6 +42,21 @@ api:
         - api.respond:
             success: !lambda return id(bridge).backup_key_error().empty();
             error_message: !lambda return id(bridge).backup_key_error();
+    # The same for a key that Home Assistant sealed with the answer of seal_key, so that nothing else in Home Assistant
+    # can read it.
+    - action: set_backup_key_sealed
+      variables:
+        sealed: string
+      then:
+        - lambda: id(bridge).set_backup_key_sealed(sealed);
+        - api.respond:
+            success: !lambda return id(bridge).backup_key_error().empty();
+            error_message: !lambda return id(bridge).backup_key_error();
+    - action: seal_key
+      then:
+        - api.respond:
+            data: !lambda |-
+              root["key"] = id(bridge).seal_key();
     # For a new board that takes the place of one of several bridges.
     - action: set_name
       variables:

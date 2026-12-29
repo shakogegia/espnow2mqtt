@@ -1211,6 +1211,14 @@ TEST(a_key_from_home_assistant_restores_and_outlives_a_restart) {
   chip.api_has_key = OVER_USB;  // nobody else can read what goes over a cable
   CHECK_EQ(bridge.set_backup_key(BACKUP_KEY), OVER_USB);
   CHECK_EQ(bridge.backup_key_error().find("not encrypted") != std::string::npos, !OVER_USB);
+  // Sealed, it needs no key for the api
+  const auto as_bytes = [](const std::string &text) { return Bytes(text.begin(), text.end()); };
+  CHECK(!bridge.set_backup_key_sealed(world.sealed(kSealedMqttLogin, as_bytes(BACKUP_KEY))));
+  CHECK(bridge.backup_key_error().find("can't read this secret") != std::string::npos);
+  CHECK(!bridge.set_backup_key_sealed(world.sealed(kSealedBackupKey, as_bytes("too short"))));
+  CHECK(bridge.backup_key_error().find("32 bytes") != std::string::npos);
+  CHECK(bridge.set_backup_key_sealed(world.sealed(kSealedBackupKey, as_bytes(BACKUP_KEY))));
+  CHECK(bridge.backup_key_error().empty());
   chip.api_has_key = true;
   CHECK(bridge.set_backup_key(BACKUP_KEY));
   CHECK(bridge.backup_key_error().empty());
@@ -1596,6 +1604,52 @@ TEST(no_login_crosses_an_open_connection) {
   chip.api_has_key = false;
   CHECK(world.connect_mqtt(BROKER_HOST, USER, PASSWORD).find("not encrypted") != std::string::npos);
   CHECK(chip.trials.empty());
+}
+
+TEST(a_sealed_login_crosses_an_open_connection) {
+  if (OVER_USB)
+    return;  // the computer has the login
+  World world(1, true, true);
+  chip.broker_user = USER;
+  chip.broker_password = PASSWORD;
+  chip.api_has_key = false;
+  CHECK_EQ(world.connect_mqtt_sealed(world.sealed_login(BROKER_HOST, USER, "wrong")),
+           "The MQTT server refused the user name or the password");
+  CHECK_EQ(world.connect_mqtt_sealed(world.sealed_login(BROKER_HOST, USER, PASSWORD)), "");
+  world.run(100);
+  CHECK(world.pair(world.node()));
+}
+
+TEST(a_key_seals_one_secret_for_a_minute) {
+  if (OVER_USB)
+    return;  // the computer has the login
+  World world(1, true, true);
+  chip.broker_user = USER;
+  chip.broker_password = PASSWORD;
+  const auto refused = [&world](const std::string &sealed) {
+    const size_t trials = chip.trials.size();
+    const std::string error = world.connect_mqtt_sealed(sealed);
+    CHECK_EQ(chip.trials.size(), trials);
+    return error.find("can't read this secret") != std::string::npos;
+  };
+  // Without a key, and with a key for something else
+  CHECK(refused("AAAA"));
+  CHECK(refused(world.sealed(kSealedBackupKey, write_mqtt_login({BROKER_HOST, 1883, USER, PASSWORD}))));
+  // What is inside is no login
+  CHECK(refused(world.sealed(kSealedMqttLogin, Bytes{1, 2, 3})));
+  // Too late
+  std::string sealed = world.sealed_login(BROKER_HOST, USER, PASSWORD);
+  world.run(61000);
+  CHECK(refused(sealed));
+  // A second time, also after a first one that the server refused
+  sealed = world.sealed_login(BROKER_HOST, USER, "wrong");
+  CHECK_EQ(world.connect_mqtt_sealed(sealed), "The MQTT server refused the user name or the password");
+  CHECK(refused(sealed));
+  // The key of an earlier question
+  sealed = world.sealed_login(BROKER_HOST, USER, PASSWORD);
+  world.program().component.seal_key();
+  CHECK(refused(sealed));
+  CHECK_EQ(world.connect_mqtt_sealed(world.sealed_login(BROKER_HOST, USER, PASSWORD)), "");
 }
 
 TEST(another_login_restarts_the_bridge_and_keeps_the_devices) {

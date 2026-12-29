@@ -113,7 +113,13 @@ void MqttLogin::on_home_assistant(std::string address) {
     this->restart_at_ = millis() + RESTART_DELAY_MS;
 }
 
-void MqttLogin::connect(std::string host, int32_t port, std::string username, std::string password) {
+void MqttLogin::refuse(std::string error) {
+  if (!this->waiting_)
+    this->finish_(std::move(error));
+}
+
+void MqttLogin::connect(std::string host, int32_t port, std::string username, std::string password,
+                        bool came_sealed) {
   if (this->waiting_)
     return;  // The first caller's result is for both
   this->error_.clear();
@@ -123,7 +129,7 @@ void MqttLogin::connect(std::string host, int32_t port, std::string username, st
   if (port == 0)
     port = DEFAULT_PORT;
 
-  if (!is_api_encrypted())
+  if (!came_sealed && !is_api_encrypted())
     return this->finish_("The connection to the bridge is not encrypted yet. Try again in a minute");
   if (this->trial_ || this->restart_at_)
     return this->finish_("The bridge is still busy with the last login. Try again in a minute");

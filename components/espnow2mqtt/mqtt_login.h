@@ -29,8 +29,11 @@ class MqttLogin {
   void on_home_assistant(std::string address);
 
   /// Tries a login with an MQTT client of its own, so that a wrong one never replaces one that works. An empty host
-  /// means the machine of Home Assistant, also when its address changes later.
-  void connect(std::string host, int32_t port, std::string username, std::string password);
+  /// means the machine of Home Assistant, also when its address changes later. The login came sealed if nobody could
+  /// read it on its way, also without a key for the api.
+  void connect(std::string host, int32_t port, std::string username, std::string password, bool came_sealed = false);
+  /// Ends a login that never got as far as connect(), with a sentence for the user
+  void refuse(std::string error);
   bool is_done() const { return !this->waiting_; }
   /// Why the last connect() failed, in words for the user
   const std::string &error() const { return this->error_; }

@@ -26,4 +26,8 @@ inline constexpr const char *NVS_NAME = "name";
 inline constexpr const char *NVS_LINKS = "links";
 inline constexpr const char *NVS_OPEN_LINKS = "open_links";
 
+// What the user reads if a sealed secret doesn't open, also in flash.cpp
+inline constexpr const char *SEALED_ERROR =
+    "The bridge can't read this secret. Ask it for a new key with seal_key, and use that key within a minute";
+
 }  // namespace esphome::espnow2mqtt
