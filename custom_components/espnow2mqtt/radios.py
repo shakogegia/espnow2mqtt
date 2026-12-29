@@ -72,6 +72,7 @@ class Radios:
             ],
             # Home Assistant hears of a device and of its radios in any order
             self._hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_registry),
+            self._hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_entities),
             self._entry.async_on_state_change(self._load),
         ]
 
@@ -117,13 +118,7 @@ class Radios:
     def async_forget(self, mac: str) -> None:
         """Remove the radios of a device that its bridge has forgotten."""
         self._forgotten.add(mac)
-        device = self._device(mac)
         self._remove_others(mac, set())
-        # MQTT leaves a device that has something, and if it was here first, that was a radio
-        if device and not er.async_entries_for_device(
-            er.async_get(self._hass), device.id, include_disabled_entities=True
-        ):
-            dr.async_get(self._hass).async_remove_device(device.id)
 
     @callback
     def _on_message(self, msg: mqtt.ReceiveMessage) -> None:
@@ -161,6 +156,29 @@ class Radios:
                     self._remove_others(mac, set())
         if self._configs:
             async_dispatcher_send(self._hass, SIGNAL_RADIOS)
+
+    @callback
+    def _on_entities(self, event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        """Remove the radios of a device that has nothing else left.
+
+        MQTT removes its device together with the last entity, unless something else is still on
+        it. So the radios go first, and the device stays the business of MQTT.
+        """
+        if event.data["action"] != "remove":
+            return
+        entities = er.async_get(self._hass)
+        radios = [
+            entity
+            for entity in er.async_entries_for_config_entry(entities, self._entry.entry_id)
+            if entity.domain == RADIO_FREQUENCY and entity.device_id
+        ]
+        for device_id in {radio.device_id for radio in radios}:
+            on_device = er.async_entries_for_device(
+                entities, device_id, include_disabled_entities=True
+            )
+            if all(entity in radios for entity in on_device):
+                for radio in on_device:
+                    entities.async_remove(radio.entity_id)
 
     def _remove_others(self, mac: str, stay: set[str]) -> None:
         """Remove what Home Assistant has of the radios of a device, apart from these."""

@@ -164,37 +164,19 @@ async def test_the_page_goes_and_comes_with_the_entry(hass, entry):
     assert DOMAIN in hass.data["frontend_panels"]
 
 
-async def test_home_assistants_pages_link_to_the_page_only_while_it_is_there(
-    hass, entry, ready, send
-):
+async def test_the_devices_of_mqtt_stay_as_mqtt_made_them(hass, entry, ready, send):
     registry = dr.async_get(hass)
 
-    def links():
-        return {next(iter(d.identifiers))[1]: d.configuration_url for d in registry.devices}
+    def devices():
+        return {next(iter(d.identifiers))[1]: d.dict_repr for d in registry.devices}
 
-    page = "homeassistant://espnow2mqtt"
-    known, bridge = f"espnow2mqtt_{MAC}", "espnow2mqtt_bridge_b10203040506"
-    assert links() == {bridge: page, known: f"{page}/device/{MAC}"}
-
-    # A new description of the device doesn't take the link away
+    before = devices()
+    assert set(before) == {f"espnow2mqtt_{MAC}", "espnow2mqtt_bridge_b10203040506"}
+    assert {device["configuration_url"] for device in before.values()} == {None}
     await send("changed", retain=True)
-    assert links()[known]
-    # MQTT devices of others stay as they are
-    other = {
-        "device": {"identifiers": ["other"], "name": "Other"},
-        "origin": {"name": "other"},
-        "components": {"a": {"platform": "sensor", "unique_id": "other", "state_topic": "other"}},
-    }
-    await send(topic="homeassistant/device/other/config", payload=other)
-    assert links()["other"] is None
-
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    assert set(links().values()) == {None}
-    # A link from somebody else stays
-    [own] = [d for d in registry.devices if (("mqtt", known) in d.identifiers)]
-    registry.async_update_device(own.id, configuration_url="http://192.0.2.1")
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    assert links() == {bridge: page, known: "http://192.0.2.1", "other": None}
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert {key: d["configuration_url"] for key, d in devices().items()} == dict.fromkeys(before)
 
 
 async def test_nothing_stays_after_it_is_removed(hass, entry, ready, send, hass_storage):

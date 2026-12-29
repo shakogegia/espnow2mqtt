@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 
-from .const import DOMAIN
+from .const import DOMAIN, PAGE
 from .markdown import as_text
 
 
@@ -42,9 +42,7 @@ class Problems:
                     ident,
                     is_fixable=bool(problem.fix),
                     data=dict(problem.fix) or None,
-                    learn_more_url=None
-                    if problem.fix
-                    else f"homeassistant://{DOMAIN}{problem.path}",
+                    learn_more_url=None if problem.fix else f"{PAGE}{problem.path}",
                     severity=ir.IssueSeverity.WARNING,
                     translation_key=problem.key,
                     translation_placeholders={

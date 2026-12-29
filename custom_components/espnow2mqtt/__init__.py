@@ -1,8 +1,9 @@
 """The ESP-NOW page for an espnow2mqtt bridge.
 
-The bridge's devices and entities come from Home Assistant's MQTT integration. This
-integration listens to the same messages and shows them on one page. It adds only the entities
-that MQTT can't have: two for the updates of a bridge on a USB cable, and the radios of devices.
+The bridge's devices and entities come from Home Assistant's MQTT integration, and stay as that
+integration made them. This one listens to the same messages and shows them on one page. It adds
+only the entities that MQTT can't have: two for the updates of a bridge on a USB cable, and the
+radios of devices.
 """
 
 from homeassistant.components import mqtt
@@ -21,7 +22,6 @@ from .direct_control import stored_paused_links
 from .hub import Hub, stored_activity, stored_contacts
 from .radios import RADIO_FREQUENCY
 from .upload import FirmwareUploadView
-from .visit import async_add_links
 
 PLATFORMS = [Platform.BUTTON, Platform.UPDATE]
 
@@ -48,7 +48,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: HubConfigEntry) -> bool:
     entry.runtime_data = hub
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await panel.async_add(hass)
-    entry.async_on_unload(async_add_links(hass))
     # The entry counts as loaded only after this function
     entry.async_on_state_change(lambda: async_dispatcher_send(hass, SIGNAL_CHANGED))
     return True
