@@ -93,11 +93,17 @@ You do this once for each device. The device appears in Home Assistant with ever
 
 ## 4. Replace the old device {#replace}
 
-If Home Assistant had this device over Wi-Fi before, it now has it twice. Open the device on the **ESP-NOW** page and select **Replace the old one**. The device then takes over from the one under ESPHome:
+If Home Assistant had this device over Wi-Fi before, it now has it twice. The device can take over from the one under ESPHome:
 
-- Its entities get their old entity IDs, names and settings back, so your automations, dashboards and history go on as before. An entity needs the same `name` in the config for that.
+1. Open the device on the **ESP-NOW** page and select **Replace the old one**. The page shows what the device takes over.
+2. Under **Settings > Devices & services**, open **ESPHome** and delete the old device there. Home Assistant only removes it from ESPHome when you do that yourself.
+
+As soon as the old device is gone, this happens:
+
+- The entities get their old entity IDs, names and settings back, so your automations, dashboards and history go on as before. An entity needs the same `name` in the config for that.
 - The device gets its old name, area and labels.
-- The old device under ESPHome goes away.
+
+Keep this order. If you delete the old device first, Home Assistant no longer knows what it had.
 
 An automation can also use the device itself and not one of its entities. The page names those before you confirm. Open them afterwards and choose the device again.
 

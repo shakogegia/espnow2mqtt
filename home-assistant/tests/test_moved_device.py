@@ -106,6 +106,15 @@ async def before(hass, esphome, entry, ready):
     return old
 
 
+async def replace(hass, ws, esphome):
+    """Do what somebody does on the page and then under ESPHome. Only they remove something there."""
+    assert (await ws("keep_entities", mac=MAC))["success"]
+    await hass.async_block_till_done()
+    assert hass.config_entries.async_entries("esphome") == [esphome]
+    await hass.config_entries.async_remove(esphome.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
 async def test_nothing_is_offered_without_an_old_device(entry, ready, ws):
     assert device(entry)["before"] is None
     answer = await ws("keep_entities", mac=MAC)
@@ -122,6 +131,7 @@ async def test_the_new_device_gets_what_the_old_one_had(hass, before, esphome, e
     assert await async_setup_component(hass, "automation", {"automation": rule})
     await hass.async_block_till_done()
     assert device(entry)["before"] == {
+        "waits": False,
         "name": "Weather",
         "kept": ["sensor.test_temp"],
         "gone": ["WiFi Signal"],
@@ -130,8 +140,13 @@ async def test_the_new_device_gets_what_the_old_one_had(hass, before, esphome, e
 
     assert (await ws("keep_entities", mac=MAC))["success"]
     await hass.async_block_till_done()
-    assert hass.config_entries.async_entries("esphome") == []
+    # Nothing happens until its owner removes the old one from ESPHome
+    assert hass.config_entries.async_entries("esphome") == [esphome]
+    assert device(entry)["before"]["waits"]
     entities = er.async_get(hass)
+    assert entities.async_get("sensor.test_temp").platform == "esphome"
+    await hass.config_entries.async_remove(esphome.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
     new = entities.async_get("sensor.test_temp")
     assert (new.platform, new.name, new.icon) == ("mqtt", "Outside", "mdi:tree")
     assert (new.labels, new.area_id) == ({"garden"}, "garden")
@@ -159,18 +174,43 @@ async def test_diagnostics_have_no_names_of_the_old_device(hass, before, entry):
         assert private not in text
 
 
-async def test_a_name_that_somebody_has_just_chosen_stays(hass, before, entry, ws):
+async def test_a_name_that_somebody_has_just_chosen_stays(hass, before, esphome, entry, ws):
     devices, new = dr.async_get(hass), device(entry)["device_id"]
     devices.async_update_device(new, name_by_user="Terrace")
-    assert (await ws("keep_entities", mac=MAC))["success"]
+    await replace(hass, ws, esphome)
     assert devices.async_get(new).name_by_user == "Terrace"
+    assert devices.async_get(new).area_id == "garden"  # which it took over
 
 
-async def test_an_entity_that_somebody_has_turned_off_stays_off(hass, before, entry, ws):
+async def test_the_old_one_goes_after_a_restart(hass, before, esphome, entry, ws):
+    assert (await ws("keep_entities", mac=MAC))["success"]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data._contacts[MAC].replaces_old
+    await hass.config_entries.async_remove(esphome.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    new = er.async_get(hass).async_get("sensor.test_temp")
+    assert (new.platform, new.name) == ("mqtt", "Outside")
+    assert not entry.runtime_data._contacts[MAC].replaces_old
+
+
+async def test_an_old_one_that_went_while_nothing_looked(hass, before, esphome, entry, ws):
+    assert (await ws("keep_entities", mac=MAC))["success"]
+    hub = entry.runtime_data
+    hub._takes_over.clear()  # as if Home Assistant ran without this integration
+    await hass.config_entries.async_remove(esphome.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    hub._plan_takeovers()
+    assert not hub._contacts[MAC].replaces_old
+    assert er.async_get(hass).async_get("sensor.test_temp_2").platform == "mqtt"
+
+
+async def test_an_entity_that_somebody_has_turned_off_stays_off(hass, before, esphome, entry, ws):
     entities = er.async_get(hass)
     entities.async_update_entity("sensor.test_temp", disabled_by=er.RegistryEntryDisabler.USER)
     assert device(entry)["before"]["kept"] == ["sensor.test_temp"]
-    assert (await ws("keep_entities", mac=MAC))["success"]
+    await replace(hass, ws, esphome)
+    assert entities.async_get("sensor.test_temp").platform == "mqtt"
     assert entities.async_get("sensor.test_temp").disabled_by is er.RegistryEntryDisabler.USER
 
 

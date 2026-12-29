@@ -30,7 +30,9 @@ Home Assistant has to find the bridge in your network, so both have to be in the
 2. Under **Settings > Devices & services**, open **ESP-NOW** and select **Add a USB bridge**. Select its port.
 3. Home Assistant finds the bridge there and asks if it should use the cable. Select **Submit** and wait a minute or two.
 
-The bridge downloads the other firmware by itself, and stays on your router's Wi-Fi channel, so your devices don't have to search for it. When it is online on the cable, Home Assistant removes it from ESPHome.
+The bridge downloads the other firmware by itself, and stays on your router's Wi-Fi channel, so your devices don't have to search for it.
+
+ESPHome no longer reaches the bridge after that, and still lists it. When the bridge is online on the cable, a message under **Settings > Repairs** asks you to delete it there: under **Settings > Devices & services**, open **ESPHome** and delete the bridge. The message then goes away.
 
 ## If devices don't come back {#devices}
 
@@ -46,6 +48,6 @@ You don't have to forget or pair a device for this.
 
 Change the bridge's connection in its YAML, as on the page for [Wi-Fi](install.md), for [USB](usb-esphome.md) or for [a network cable](ethernet.md), and install it over the cable without erasing the board. Then delete the old entry: a bridge that was on Wi-Fi under **Settings > Devices & services > ESPHome**, and one that was on a cable under **ESP-NOW** there.
 
-If you put the firmware for the cable on a bridge that was on Wi-Fi, from the browser or with your own YAML, a message under **Settings > Repairs** offers to remove the old entry from ESPHome for you.
+If you put the firmware for the cable on a bridge that was on Wi-Fi, from the browser or with your own YAML, a message under **Settings > Repairs** reminds you to delete the old entry from ESPHome.
 
 If you want to use another board instead, [replace the bridge](backup.md#replace-a-broken-bridge). A bridge on a cable can take over from one on Wi-Fi, and the other way around.

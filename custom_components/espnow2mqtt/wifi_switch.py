@@ -17,7 +17,7 @@ from homeassistant.helpers.device_registry import format_mac
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .const import DOMAIN
-from .esphome_bridge import ESPHOME, HandoverError
+from .esphome_bridge import HandoverError
 from .handover import async_hand_over
 from .improv import MAX_NAME, MAX_PASSWORD, async_improv
 from .mqtt_login import async_store_login
@@ -142,15 +142,11 @@ async def _async_add(hass: HomeAssistant, mac: str, name: str, login: Mapping[st
     """Add the bridge to ESPHome, and give it the MQTT login."""
     if (found := await async_find_in_network(hass, name)) is None:
         raise HandoverError("not_found")
-    entries = hass.config_entries
-    known = entries.async_entry_for_domain_unique_id(ESPHOME, format_mac(mac))
     try:
         await async_hand_over(hass, format_mac(mac), found, login)
     except HandoverError as err:
+        # What ESPHome's integration has of it by now stays, for the next try
         _forget_discovery(hass, mac)
-        added = entries.async_entry_for_domain_unique_id(ESPHOME, format_mac(mac))
-        if added and not known:
-            await entries.async_remove(added.entry_id)
         if err.key in ASKS_THE_OWNER:
             raise
         raise HandoverError("no_mqtt" if err.detail else "not_added", err.detail) from err

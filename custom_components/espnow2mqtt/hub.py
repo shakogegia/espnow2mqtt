@@ -15,12 +15,12 @@ import re
 from typing import Any
 
 from homeassistant.components import mqtt
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntry, ConfigEntryChange
 from homeassistant.const import CONF_DISCOVERY
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
-from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_loaded_integration
@@ -49,7 +49,7 @@ from .const import (
 )
 from .direct_control import DirectControl
 from .errors import error, need_mqtt
-from .esphome_bridge import is_in_esphome, name_with_action
+from .esphome_bridge import ESPHOME_ENTRIES, is_in_esphome, name_with_action
 from .installs import Installs
 from .leftovers import TOPIC as LEFTOVERS_TOPIC, Leftovers
 from .links import (
@@ -318,6 +318,9 @@ class Hub:
         )
         self._problems = Problems(hass)
         self._leftovers = Leftovers(hass)
+        # By the entry of ESPHome's integration that somebody has to remove: the MAC address of
+        # its device, what there is of it, and the device in the registry that takes over from it
+        self._takes_over: dict[str, tuple[str, Before, str]] = {}
         self._reports_problems = entry.options.get(CONF_REPORT_PROBLEMS, True)
         self.firmware = FirmwareUpdates(hass, entry, self._changed)
         self.installs = Installs(
@@ -356,6 +359,7 @@ class Hub:
         for mac, contact in (await self._store.async_load() or {}).items():
             # A newer version may have saved more, if somebody went back to this one
             self._contacts[mac] = Contact(**{k: v for k, v in contact.items() if k in known})
+        self._plan_takeovers()
         for entry in await self._activity_store.async_load() or []:
             self._remember(entry)
             self._recall(entry)
@@ -380,6 +384,7 @@ class Hub:
             hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._on_registry),
             hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_registry),
             hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._on_deleted, _is_deletion),
+            async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, self._on_entry_change),
             async_track_time_interval(hass, self._find_problems, QUIET_CHECK),
             async_track_time_interval(hass, self.installs.async_look_at_esphome, ESPHOME_CHECK),
         ]
@@ -545,8 +550,9 @@ class Hub:
             "sw_version": device.sw_version,
             "library": device.library,
             "device_id": device_id,
-            # What ESPHome's integration has of it, if it was on Wi-Fi before
-            "before": before and before.snapshot(self._hass),
+            # What ESPHome's integration has of it, if it was on Wi-Fi before. It waits when somebody
+            # wants this one in its place, and still has to remove it there.
+            "before": before and {**before.snapshot(self._hass), "waits": contact.replaces_old},
             "expire_after": device.expire_after,
             "interval": contact.interval,
             "last_seen": contact.last_seen,
@@ -724,6 +730,7 @@ class Hub:
             return
         self._find_quiet(now)
         self._end_stale_online()
+        self._plan_takeovers()
         self._entry.async_create_task(
             self._hass, self._leftovers.async_clear(self._needs_no_offer), eager_start=True
         )
@@ -799,7 +806,7 @@ class Hub:
         if not self._finds_devices():
             found.append(Problem("no_discovery", mqtt.DOMAIN))
         found.extend(
-            Problem("left_in_esphome", mac, name=old.title, fix={"mac": mac})
+            Problem("left_in_esphome", mac, name=old.title, url=ESPHOME_ENTRIES)
             for mac, old in self.usb.async_leftovers()
         )
         relays = self._relays()
@@ -933,13 +940,57 @@ class Hub:
 
         return stop
 
-    async def async_keep_entities(self, mac: str) -> None:
-        """Let a device replace the one that it was in ESPHome's integration."""
+    @callback
+    def async_keep_entities(self, mac: str) -> None:
+        """Let a device replace the one that it was in ESPHome's integration.
+
+        It takes over when its owner has removed the old one there. Only they change what ESPHome's
+        integration has.
+        """
         self._device(mac)
-        device_id = self._registry_id(f"{DOMAIN}_{mac}")
-        if (before := async_find_before(self._hass, mac, device_id)) is None:
+        if not self._plan_takeover(mac):
             raise self._error("nothing_before")
+        # Also after a restart of Home Assistant
+        self._contacts.setdefault(mac, Contact()).replaces_old = True
+        self._save_later()
+        self._changed()
+
+    @callback
+    def _plan_takeover(self, mac: str) -> bool:
+        """Note what a device takes over. Nothing says that after the old one is gone."""
+        device_id = self._registry_id(f"{DOMAIN}_{mac}")
+        before = async_find_before(self._hass, mac, device_id)
+        if before is None or before.entry is None or device_id is None:
+            return False
+        self._takes_over[before.entry.entry_id] = (mac, before, device_id)
+        return True
+
+    @callback
+    def _plan_takeovers(self) -> None:
+        """Do so again for each that waits, because its entities can change until then."""
+        waiting = {mac for mac, _, _ in self._takes_over.values()}
+        for mac, contact in self._contacts.items():
+            if not contact.replaces_old or self._plan_takeover(mac) or mac in waiting:
+                continue
+            if not is_in_esphome(self._hass, mac):  # gone while nothing here looked
+                contact.replaces_old = False
+                self._save_later()
+
+    @callback
+    def _on_entry_change(self, change: ConfigEntryChange, entry: ConfigEntry) -> None:
+        if change is not ConfigEntryChange.REMOVED:
+            return
+        if plan := self._takes_over.pop(entry.entry_id, None):
+            self._entry.async_create_task(
+                self._hass, self._async_take_over(*plan), "espnow2mqtt replace the old device"
+            )
+
+    async def _async_take_over(self, mac: str, before: Before, device_id: str) -> None:
         await async_keep_entities(self._hass, before, device_id)
+        if contact := self._contacts.get(mac):
+            contact.replaces_old = False
+            self._save_later()
+        self._changed()
 
     def _replaced(self, mac: str, by: str) -> tuple[Before, str]:
         """Return what one device can take over from another, and its ID in the registry."""

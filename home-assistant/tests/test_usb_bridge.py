@@ -535,8 +535,7 @@ async def test_the_button_that_looks_for_updates(
 
 
 async def test_the_entry_from_its_time_on_wifi(hass, entry, bridge):
-    """Somebody flashed the bridge for the cable, so nothing removed it from ESPHome."""
-    assert await async_setup_component(hass, "repairs", {})
+    """Only its owner removes it from ESPHome. A message asks for that until it is gone."""
     mock_integration(hass, MockModule("esphome"))
     hub = entry.runtime_data
     issues = ir.async_get(hass)
@@ -555,18 +554,16 @@ async def test_the_entry_from_its_time_on_wifi(hass, entry, bridge):
     assert hub._needs_no_offer(MAC, dt_util.utcnow())
     assert not hub._needs_no_offer("348518999999", dt_util.utcnow())
     on_wifi.disconnect()
-    assert issue().is_fixable
+    assert not issue().is_fixable
     assert issue().translation_placeholders["name"] == "ESP-NOW Bridge 0d0e0f"
+    assert issue().learn_more_url == "homeassistant://config/integrations/integration/esphome"
 
     texts = json.loads((Path(hub_module.__file__).parent / "translations/en.json").read_text())
-    assert "confirm" in texts["issues"]["left_in_esphome"]["fix_flow"]["step"]
-    fixes = hass.data["repairs"]["flow_manager"]
-    form = await fixes.async_init(DOMAIN, context={"issue_id": issue().issue_id})
-    assert form["step_id"] == "confirm"
-    assert hass.config_entries.async_get_entry(old.entry_id)
-    done = await fixes.async_configure(form["flow_id"], {})
-    assert done["type"] is FlowResultType.CREATE_ENTRY
-    assert hass.config_entries.async_entries("esphome") == [other]
+    assert "delete {name_in_text} there" in texts["issues"]["left_in_esphome"]["description"]
+    assert "fix_flow" not in texts["issues"]["left_in_esphome"]
+    # Nothing here removes it
+    assert hass.config_entries.async_entries("esphome") == [other, old]
+    await hass.config_entries.async_remove(old.entry_id)
     assert issue() is None
     assert bridge()["online"]
 

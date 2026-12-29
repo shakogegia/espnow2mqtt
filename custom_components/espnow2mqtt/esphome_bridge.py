@@ -27,6 +27,8 @@ from .const import DOMAIN
 from .sealed import seal
 
 ESPHOME = "esphome"
+# Where somebody changes or removes what ESPHome's integration has. Nothing here does that.
+ESPHOME_ENTRIES = "homeassistant://config/integrations/integration/esphome"
 SEAL_KEY = "seal_key"
 # What ESPHome's integration says about a board with the firmware from the browser
 MAKER, MODEL = "shakogegia", "espnow2mqtt"

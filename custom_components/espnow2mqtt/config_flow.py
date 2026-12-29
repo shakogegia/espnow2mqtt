@@ -31,7 +31,6 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 import probatio
 
 from .const import (
-    CONF_REPLACES,
     CONF_REPORT_PROBLEMS,
     CONF_SSID,
     DOCS,
@@ -386,7 +385,7 @@ class UsbBridgeFlow(ConfigSubentryFlow):
     async def async_step_switched(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Add the bridge. Its old entry goes when it is online."""
+        """Add the bridge. A repair asks its owner to remove what ESPHome's integration has of it."""
         return self._async_finish(self._get_entry(), None, self._port, self._task.result())
 
     async def async_step_wifi(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
@@ -505,8 +504,6 @@ class UsbBridgeFlow(ConfigSubentryFlow):
         self, entry: ConfigEntry, moved: ConfigSubentry | None, port: str, mac: str
     ) -> SubentryFlowResult:
         data = {CONF_PORT: port}
-        if self._wifi:
-            data[CONF_REPLACES] = self._wifi.entry_id
         known = next((s for s in entry.subentries.values() if s.unique_id == mac), None)
         if known and known is not moved:
             if moved:

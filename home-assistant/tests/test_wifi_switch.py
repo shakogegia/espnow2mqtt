@@ -192,8 +192,8 @@ async def test_the_way_back_when_it_does_not_get_to_mqtt(
         "password": None,
     }
     assert "mqtt" not in entry.data
-    # ESPHome doesn't look for it any more
-    assert not hass.config_entries.async_entries("esphome")
+    # Only its owner removes what ESPHome's integration has of it
+    assert hass.config_entries.async_entries("esphome") == [esphome.entry]
     restarts[0].unplug()
     board.plug_in()
     await until(lambda: usb(entry)["state"] == "connected")
