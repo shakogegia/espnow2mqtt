@@ -207,6 +207,7 @@ HEALTH_FIELDS = (
     "links_version",
     "connections",
     "moves",
+    "max_channel",
     "temperature",
     "low_power",
     "long_range",
@@ -502,6 +503,7 @@ class Hub:
             # Wi-Fi gives a bridge the channel of the router
             "port": usb.port if usb else None,
             "can_set_channel": self.bridge_actions.has_action(mac, CHANNEL_ACTION),
+            "more_channels": self.bridge_actions.more_channels(bridge),
             # Over Wi-Fi, if it can install the other firmware by itself
             "can_use_cable": name_with_action(self._hass, mac, CABLE_ACTION) is not None,
             "pairing": {

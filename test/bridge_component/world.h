@@ -205,6 +205,7 @@ class World {
     chip.to_client.clear();
     chip.usb_to_bridge.clear();
     chip.channel = 1;
+    chip.channels = 11;
     chip.away = false;
     chip.scan_ends = 0;
     chip.max_tx_power = 80;

@@ -260,6 +260,15 @@
     "bridge_refused": {
       "message": "{reason}"
     },
+    "channel_country": {
+      "message": "Wi-Fi normally doesn't use channel {channel} in your country. Choose one from 1 to 11"
+    },
+    "channel_no_country": {
+      "message": "Channel {channel} isn't allowed everywhere. Set your country first, under Settings > System > General"
+    },
+    "channel_old_bridge": {
+      "message": "This bridge can't use channel {channel} yet. Install its update first"
+    },
     "bridge_unreachable": {
       "message": "Home Assistant can't reach the bridge through ESPHome now. Try again in a minute"
     },

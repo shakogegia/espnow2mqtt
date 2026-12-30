@@ -2,6 +2,7 @@
 
 #if defined(USE_ESP32) && defined(USE_ESPNOW2MQTT_OWN_CHANNEL)
 
+#include <esp_wifi.h>
 #include <nvs.h>
 
 #include <algorithm>
@@ -17,16 +18,17 @@ static const char *const TAG = "espnow2mqtt.channel";
 static constexpr const char *NVS_SETTINGS = "espnow2mqtt";
 static constexpr const char *NVS_CHANNEL = "channel";  // u32, from Home Assistant, or from the time on Wi-Fi
 
-// Every country allows these
-static constexpr uint8_t MAX_CHANNEL = 11;
+// Every country allows these, and the radio uses no others before somebody chooses one
+static constexpr uint8_t EVERYWHERE = 11;
 
 void OwnChannel::start() {
   nvs_handle_t settings;
   uint32_t channel = 0;
   bool is_new = true;
   if (nvs_open(NVS_SETTINGS, NVS_READONLY, &settings) == ESP_OK) {
-    if (nvs_get_u32(settings, NVS_CHANNEL, &channel) == ESP_OK && channel >= 1 && channel <= MAX_CHANNEL) {
-      this->parent_->set_channel_from_action(channel);
+    if (nvs_get_u32(settings, NVS_CHANNEL, &channel) == ESP_OK && channel >= 1 && channel <= e2m::kMaxChannel) {
+      if (!this->tune_(channel))
+        ESP_LOGE(TAG, "The radio can't use channel %u", static_cast<unsigned>(channel));
       is_new = false;
     }
     nvs_close(settings);
@@ -41,8 +43,13 @@ void OwnChannel::start() {
 void OwnChannel::dump_config() { ESP_LOGCONFIG(TAG, "Channel: %u", this->channel_); }
 
 std::string OwnChannel::set(uint8_t channel) {
-  if (channel < 1 || channel > MAX_CHANNEL)
-    return "The channel must be from 1 to 11";
+  if (channel < 1 || channel > e2m::kMaxChannel)
+    return "The channel must be from 1 to 13";
+  this->end_scan_("The bridge has a new channel");
+  if (!this->tune_(channel)) {
+    this->tune_(this->channel_);
+    return "The radio of this bridge can't use this channel";
+  }
   nvs_handle_t settings;
   esp_err_t err = nvs_open(NVS_SETTINGS, NVS_READWRITE, &settings);
   if (err == ESP_OK) {
@@ -53,15 +60,28 @@ std::string OwnChannel::set(uint8_t channel) {
   }
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "Can't save the channel: %s", esp_err_to_name(err));
+    this->tune_(this->channel_);
     return "The bridge can't write to its flash";
   }
-  this->end_scan_("The bridge has a new channel");
-  this->parent_->set_channel_from_action(channel);
   if (std::exchange(this->channel_, channel) != channel)
     this->bridge_->changed_channel();
   if (this->on_change_)
     this->on_change_();
   return "";
+}
+
+bool OwnChannel::tune_(uint8_t channel) {
+  wifi_country_t country;
+  if (channel > EVERYWHERE && esp_wifi_get_country(&country) == ESP_OK && country.nchan < e2m::kMaxChannel) {
+    country.nchan = e2m::kMaxChannel;
+    country.policy = WIFI_COUNTRY_POLICY_MANUAL;
+    const esp_err_t err = esp_wifi_set_country(&country);
+    if (err != ESP_OK)
+      ESP_LOGE(TAG, "Can't allow the channels 12 and 13: %s", esp_err_to_name(err));
+  }
+  // ESPHome doesn't say if the radio refuses the channel
+  this->parent_->set_channel_from_action(channel);
+  return this->parent_->get_wifi_channel() == channel;
 }
 
 bool OwnChannel::scan(ScanDone done) {

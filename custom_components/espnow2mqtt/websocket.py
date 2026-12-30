@@ -10,6 +10,7 @@ import probatio
 
 from .approvals import valid_request
 from .backup import valid_key
+from .channels import HIGHEST
 from .const import DOMAIN, MAX_PAIRING_CODE, SIGNAL_CHANGED, WATCHERS
 from .firmware import FirmwareError
 from .hub import PLACE_SPEEDS, Hub
@@ -517,7 +518,7 @@ async def ws_set_antenna(
     {
         probatio.Required("type"): f"{DOMAIN}/set_channel",
         probatio.Required("bridge"): str,
-        probatio.Required("channel"): probatio.All(int, probatio.Range(1, 11)),
+        probatio.Required("channel"): probatio.All(int, probatio.Range(1, HIGHEST)),
     }
 )
 @websocket_api.async_response

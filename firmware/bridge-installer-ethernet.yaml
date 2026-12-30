@@ -13,7 +13,7 @@ api:
       variables:
         channel:
           type: int
-          description: From 1 to 11.
+          description: From 1 to 13. Not every country allows 12 and 13.
       then:
         - lambda: id(bridge).set_channel(channel);
         - api.respond:

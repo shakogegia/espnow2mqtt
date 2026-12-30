@@ -262,8 +262,20 @@ esp_err_t esp_event_handler_register(const char *, int32_t,
   return ESP_OK;
 }
 
+esp_err_t esp_wifi_get_country(wifi_country_t *country) {
+  *country = {{'0', '1', 0}, 1, chip.channels, WIFI_COUNTRY_POLICY_AUTO};
+  return ESP_OK;
+}
+
+esp_err_t esp_wifi_set_country(const wifi_country_t *country) {
+  if (chip.country_fails)
+    return ESP_FAIL;
+  chip.channels = country->nchan;
+  return ESP_OK;
+}
+
 esp_err_t esp_wifi_set_channel(uint8_t channel, wifi_second_chan_t) {
-  if (chip.scan_ends != 0)
+  if (chip.scan_ends != 0 || channel > chip.channels)
     return ESP_FAIL;
   chip.channel = channel;
   chip.away = false;

@@ -50,6 +50,7 @@ void MqttConnection::describe(e2m::BridgeHealth &health) const {
 #ifdef USE_ESPNOW2MQTT_OWN_CHANNEL
   if (this->channel_ != nullptr) {
     health.channel = this->channel_->get();
+    health.max_channel = e2m::kMaxChannel;
     return;
   }
 #endif

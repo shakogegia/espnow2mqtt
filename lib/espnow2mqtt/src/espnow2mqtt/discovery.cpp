@@ -1636,6 +1636,7 @@ Message health_message(const BridgeId& bridge, const BridgeHealth& health) {
   if (health.temperature) json.raw("temperature", std::to_string(*health.temperature));
   if (health.low_power) json.raw("low_power", "true");
   if (health.long_range) json.raw("long_range", *health.long_range ? "true" : "false");
+  if (health.max_channel) json.raw("max_channel", std::to_string(*health.max_channel));
   return {bridge.topic(kHealthPart), json.str()};
 }
 

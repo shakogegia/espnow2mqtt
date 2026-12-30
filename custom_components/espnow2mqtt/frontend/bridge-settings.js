@@ -3,7 +3,8 @@
 
 import { html, nothing } from "./lit.js";
 import {
-  DOCS, number, hasNoWayBack, count, SETTINGS, USB_STEPS, ANTENNA_BOARDS, CHANNELS, CHANNEL_REASONS,
+  DOCS, number, hasNoWayBack, count, SETTINGS, USB_STEPS, ANTENNA_BOARDS, channelsFor, MORE_CHANNELS,
+  CHANNEL_REASONS,
 } from "./words.js";
 
 export const BridgeSettings = (Base) => class extends Base {
@@ -496,6 +497,7 @@ export const BridgeSettings = (Base) => class extends Base {
   _renderChannel(dialog) {
     const networks = dialog.suggestion?.networks ?? {};
     const advice = this._channelAdvice(dialog);
+    const { more_channels: more, health } = this._bridge(dialog.bridge) ?? {};
     const save = (event) => {
       event.preventDefault();
       const channel = Number(this.renderRoot.querySelector("#channel").value);
@@ -522,7 +524,7 @@ export const BridgeSettings = (Base) => class extends Base {
           @change=${(event) =>
             (this._dialog = { ...this._dialog, chosen: true, channel: Number(event.target.value) })}
         >
-          ${CHANNELS.map(
+          ${channelsFor(more, health?.channel).map(
             (number) => html`<option value=${number} .selected=${number === dialog.channel}>
               ${number}${number in networks ? ` (${count(networks[number], "network")} nearby)` : ""}
             </option>`,
@@ -530,6 +532,10 @@ export const BridgeSettings = (Base) => class extends Base {
         </select>
       </label>
       ${advice ? html`<p class="hint" role="status">${advice}</p>` : nothing}
+      <p class="hint">
+        ${MORE_CHANNELS[more] ?? nothing}
+        <a href="${DOCS}/bridge#channels-12-and-13" target="_blank" rel="noreferrer">More about this</a>
+      </p>
       ${this._renderDialogError(dialog)}
       <div class="buttons">
         <button type="button" class="text" @click=${() => this._close()}>Cancel</button>

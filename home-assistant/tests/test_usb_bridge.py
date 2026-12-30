@@ -298,7 +298,21 @@ async def test_what_the_page_sets(hass, entry, board, bridge, hass_ws_client, mo
     assert bridge()["can_set_channel"]
     assert (await ask("set_channel", channel=11))["success"]
     await until(lambda: bridge()["health"]["channel"] == 11)
-    assert not (await ask("set_channel", channel=12))["success"]
+    assert not (await ask("set_channel", channel=14))["success"]
+    await until(lambda: bridge()["health"].get("max_channel") == 13)
+    for country, more in (("US", "country"), (None, "no_country"), ("DE", "allowed")):
+        hass.config.country = country
+        assert bridge()["more_channels"] == more
+        answer = await ask("set_channel", channel=13)
+        assert answer["success"] == (more == "allowed")
+        if not answer["success"]:
+            assert answer["error"]["translation_key"] == f"channel_{more}"
+    await until(lambda: bridge()["health"]["channel"] == 13)
+    # Somebody who moves can stay on it, and the page never suggests it
+    hass.config.country = "US"
+    assert (await ask("set_channel", channel=13))["success"]
+    assert (await ask("suggest_channel"))["result"]["channel"] in (1, 6, 11)
+    assert (await ask("set_channel", channel=11))["success"]
 
     monkeypatch.setattr("custom_components.espnow2mqtt.bridge_actions.ANTENNA_TEST", 0)
     assert bridge()["antenna"]["can_set"]

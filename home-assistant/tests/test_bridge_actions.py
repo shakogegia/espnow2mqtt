@@ -454,6 +454,12 @@ async def test_choose_the_channel_of_a_bridge_on_a_network_cable(hass, entry, ha
     assert (await ask("set_channel", channel=6))["success"]
     assert bridge.calls[-1] == ("set_channel", {"channel": 6})
 
+    # Its firmware is from before it could use 12 and 13
+    hass.config.country = "DE"
+    refusal = (await ask("set_channel", channel=12))["error"]
+    assert refusal["translation_key"] == "channel_old_bridge"
+    assert bridge.calls[-1] == ("set_channel", {"channel": 6})
+
     for nonsense in ({}, {"channels": 5}, {"channels": [[1, 2], ["a", 1, 1], 7]}):
         bridge.data = nonsense
         assert (await ask("suggest_channel"))["result"]["networks"] == {}

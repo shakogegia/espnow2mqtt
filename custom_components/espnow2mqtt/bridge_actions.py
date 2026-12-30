@@ -19,7 +19,15 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_component import async_update_entity
 
-from .channels import Experience, experience, loads_from, suggest
+from .channels import (
+    EVERYWHERE,
+    Experience,
+    MoreChannels,
+    experience,
+    loads_from,
+    more_channels,
+    suggest,
+)
 from .const import DOMAIN, PERMIT_JOIN_SECONDS
 from .errors import error, need_mqtt
 from .esphome_bridge import HandoverError, async_call_bridge, name_with_action, update_of_bridge
@@ -161,10 +169,19 @@ class BridgeActions:
             raise error("mqtt_login_missing")
         await self._async_ask_bridge(self._bridges[name], LOGIN_ACTION, login)
 
+    def more_channels(self, bridge: Bridge) -> MoreChannels:
+        """Tell if somebody can choose the channels 12 and 13 for a bridge."""
+        highest = integer(bridge.health.get("max_channel"))
+        return more_channels(self._hass.config.country, highest)
+
     async def async_set_channel(self, bridge_name: str, channel: int) -> None:
         """Move a bridge without Wi-Fi to another channel. Its devices look for it and follow."""
         bridge = self._online_bridge(bridge_name)
         mac, old = self._channel_of(bridge)
+        if channel > EVERYWHERE and channel != old:
+            more = self.more_channels(bridge)
+            if more is not MoreChannels.ALLOWED:
+                raise error(f"channel_{more}", channel=str(channel))
         if old and old != channel:
             self._judge_channel(mac, old, bridge)
         await self._async_ask_bridge(bridge, CHANNEL_ACTION, {"channel": channel})
