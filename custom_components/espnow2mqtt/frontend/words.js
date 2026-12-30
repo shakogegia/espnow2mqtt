@@ -265,7 +265,19 @@ export const ANTENNA_BOARDS = [
   { name: "Seeed Studio XIAO ESP32-C6", low: [3], pin: 14 },
   { name: "Waveshare ESP32-C5-Zero", low: [], pin: 26 },
 ];
-export const CHANNELS = Array.from({ length: 11 }, (_, i) => i + 1);
+// Up to 13, where somebody can choose them. In the words of channels.py, more says if and why not.
+export const channelsFor = (more, current) =>
+  Array.from({ length: 13 }, (_, i) => i + 1).filter(
+    (number) => number <= 11 || more === "allowed" || number === current,
+  );
+export const MORE_CHANNELS = {
+  allowed:
+    "Channels 12 and 13 are allowed in your country, but not everywhere, such as in the US. The page never suggests them.",
+  country: "Channels 12 and 13 are not in the list, because Wi-Fi normally doesn't use them in your country.",
+  no_country:
+    "Channels 12 and 13 are not allowed everywhere. To choose them, first set your country under Settings > System > General.",
+  old_bridge: "To choose channel 12 or 13, install the bridge's update first.",
+};
 
 // Why a USB bridge should use a channel, in the words of channels.py. old is the one that it uses now.
 export const CHANNEL_REASONS = {

@@ -405,6 +405,9 @@ TEST(health_has_what_a_support_question_needs) {
   BridgeHealth low;
   low.low_power = true;
   CHECK(health_message(kBridge, low).payload.find(R"("low_power":true})") != std::string::npos);
+  BridgeHealth cable;
+  cable.max_channel = 13;
+  CHECK(health_message(kBridge, cable).payload.find(R"("max_channel":13})") != std::string::npos);
 }
 
 namespace {

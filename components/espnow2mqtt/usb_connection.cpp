@@ -58,7 +58,10 @@ void UsbConnection::start(ConnectionListener *listener) {
 
 void UsbConnection::dump_config() { ESP_LOGCONFIG(TAG, "Connection: USB"); }
 
-void UsbConnection::describe(e2m::BridgeHealth &health) const { health.channel = this->channel_->get(); }
+void UsbConnection::describe(e2m::BridgeHealth &health) const {
+  health.channel = this->channel_->get();
+  health.max_channel = e2m::kMaxChannel;
+}
 
 // The port
 

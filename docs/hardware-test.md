@@ -106,7 +106,7 @@ Each of these is separate, so pick what you need.
 - The range, and the share of lost packets. See **Signal strength** and **Packet loss** on the device's page.
 - How long the device is awake for one report, and the current in deep sleep. This needs a power meter for small currents.
 - The bridge's free memory with many devices.
-- Whether the channels 12 and 13 work, if your router uses one of them.
+- Whether the channels 12 and 13 work, if your router uses one of them, or if you [choose one](bridge.md#channels-12-and-13) for a bridge on a cable.
 
 ## 7. Clean up
 

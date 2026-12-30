@@ -57,10 +57,10 @@ A bridge can [switch between Wi-Fi and USB](switch-connection.md) from Home Assi
 
 ## Its Wi-Fi channel
 
-A Wi-Fi channel is a number from 1 to 13. The bridge and its devices only hear each other on the same one. You choose it only for the bridge, because each device searches for the bridge and then stays on its channel.
+A Wi-Fi channel is a number from 1 to 13. Some countries [stop at 11](#channels-12-and-13). The bridge and its devices only hear each other on the same one. You choose it only for the bridge, because each device searches for the bridge and then stays on its channel.
 
 - **A bridge on Wi-Fi** uses the channel of your router.
-- **A bridge on a USB cable or a [network cable](ethernet.md)** has its own, from 1 to 11. A new one listens for the Wi-Fi networks around it when it starts, and takes the quietest of 1, 6 and 11, which don't overlap. If it was on Wi-Fi before, it stays on your router's channel. Once it has devices, only you change its channel.
+- **A bridge on a USB cable or a [network cable](ethernet.md)** has its own. A new one listens for the Wi-Fi networks around it when it starts, and takes the quietest of 1, 6 and 11, which don't overlap. If it was on Wi-Fi before, it stays on your router's channel. Once it has devices, only you change its channel.
 
 To change it, select **Settings** on the bridge's card, and then **Change** next to **Wi-Fi channel**. The bridge listens for a few seconds, and the page suggests a channel and says why. Your devices keep working meanwhile.
 
@@ -69,6 +69,22 @@ The bridge hears only Wi-Fi. It can't hear Zigbee, a microwave, or a board that 
 After a change, a device that is always on finds the bridge within about two minutes, and one that sleeps when it next wakes. You don't pair them again.
 
 If they don't come back within a few minutes, [try another channel](troubleshooting.md#usb-channel).
+
+### Channels 12 and 13
+
+Most countries allow the channels 12 and 13, for example all of Europe. In the US and Canada, Wi-Fi normally stops at 11, because the frequencies right above 13 are protected and the limits there are very strict.
+
+So a bridge on a cable never takes 12 or 13 by itself, and the page never suggests them. You can choose them yourself if Home Assistant knows that you are in a country that allows them. Your country is under **Settings > System > General**. The list on the page stops at 11 if:
+
+- no country is set there,
+- Wi-Fi normally stops at 11 in your country, or
+- the bridge has firmware from before version 0.49.0. Install its update first.
+
+Which channels are allowed is up to the rules where you are, so set the country where the bridge really is.
+
+Try 1, 6 and 11 first. 12 and 13 help only if those are busy and your devices lose packets. 12 overlaps with networks on 11, and so does 13 a little. A device that searches for the bridge also tries them last. We haven't tested them on real boards yet, so [tell us](https://github.com/shakogegia/espnow2mqtt/issues/new/choose) how it goes.
+
+A bridge on Wi-Fi goes where your router is, also to 12 or 13. If you change it to a cable later, it stays there.
 
 ## Chip temperature
 

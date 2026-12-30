@@ -3,8 +3,10 @@
 from custom_components.espnow2mqtt.channels import (
     Experience,
     Load,
+    MoreChannels,
     Suggestion,
     experience,
+    more_channels,
     parse_loads,
     suggest,
 )
@@ -22,6 +24,16 @@ def test_it_reads_what_the_bridge_says():
     assert parse_loads(bytes([1, 9, 0x90, 1, 6, 2, 100, 0])) == LOADS[:2]
     assert parse_loads(bytes([1, 9, 0x90, 1, 6])) == LOADS[:1]
     assert parse_loads(b"") == []
+
+
+def test_who_can_choose_12_and_13():
+    assert more_channels("DE", 13) is MoreChannels.ALLOWED
+    for country in ("US", "CA", "PR"):
+        assert more_channels(country, 13) is MoreChannels.COUNTRY
+    assert more_channels(None, 13) is MoreChannels.NO_COUNTRY
+    # Before 0.49.0, a bridge doesn't say which one is its highest
+    assert more_channels("DE", None) is MoreChannels.OLD_BRIDGE
+    assert more_channels("US", None) is MoreChannels.COUNTRY
 
 
 def test_the_quietest_channel():

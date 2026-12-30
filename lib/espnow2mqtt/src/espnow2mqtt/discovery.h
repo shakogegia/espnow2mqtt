@@ -216,6 +216,7 @@ struct BridgeHealth {
   std::optional<int> temperature{};  // of the chip in °C, if it has a sensor
   bool low_power = false;            // of the radio, so the range is shorter
   std::optional<bool> long_range{};  // if it hears that mode, none if the radio can't
+  std::optional<int> max_channel{};  // the highest that somebody can choose, none if a router chooses
 };
 
 // What a bridge on a USB cable tells the computer first.

@@ -134,6 +134,8 @@ struct Chip {
   std::deque<uint8_t> usb_to_bridge, usb_to_computer;
   std::function<void()> millisecond;  // everything else, while the bridge waits
   uint8_t channel = 1;
+  uint8_t channels = 11;  // that the country of the driver allows
+  bool country_fails = false;
   int8_t max_tx_power = 80;  // in quarters of a dBm
 
   // The Wi-Fi networks around the bridge
@@ -350,6 +352,16 @@ struct wifi_scan_config_t {
     uint32_t passive;
   } scan_time;
 };
+// The radio takes no channel that its country doesn't have
+enum wifi_country_policy_t { WIFI_COUNTRY_POLICY_AUTO, WIFI_COUNTRY_POLICY_MANUAL };
+struct wifi_country_t {
+  char cc[3];
+  uint8_t schan;
+  uint8_t nchan;
+  wifi_country_policy_t policy;
+};
+esp_err_t esp_wifi_get_country(wifi_country_t *country);
+esp_err_t esp_wifi_set_country(const wifi_country_t *country);
 esp_err_t esp_wifi_set_channel(uint8_t channel, wifi_second_chan_t second);
 esp_err_t esp_wifi_scan_start(const wifi_scan_config_t *config, bool block);
 esp_err_t esp_wifi_scan_stop();
@@ -799,7 +811,8 @@ class ESPNowComponent {
  public:
   using send_callback_t = std::function<void(esp_err_t)>;
 
-  void set_channel_from_action(uint8_t channel) { chip.channel = channel; }
+  // Like the real one, it says nothing if the radio refuses
+  void set_channel_from_action(uint8_t channel) { esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE); }
   uint8_t get_wifi_channel() { return chip.channel; }
 
   void register_unknown_peer_handler(ESPNowUnknownPeerHandler *handler) { this->unknown_peer_ = handler; }

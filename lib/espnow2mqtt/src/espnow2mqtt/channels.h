@@ -13,6 +13,9 @@ namespace e2m {
 // These don't overlap, and every country allows them.
 constexpr uint8_t kSeparateChannels[] = {1, 6, 11};
 
+// Not every country allows 12 and 13, so they are only for somebody who chose them.
+constexpr uint8_t kMaxChannel = 13;
+
 struct ChannelLoad {
   uint8_t channel = 0;
   uint8_t networks = 0;  // that reach into the channel

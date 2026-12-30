@@ -38,7 +38,7 @@ class OwnChannel final : public Component, public Parented<espnow::ESPNowCompone
   float get_setup_priority() const override { return setup_priority::LATE - 2.0f; }
 
   uint8_t get() const { return this->channel_; }
-  /// Returns an error, or nothing
+  /// Returns an error, or nothing. 12 and 13 are only for somebody who chose them, because not every country allows them.
   std::string set(uint8_t channel);
 
   /// Listens on all channels. False if somebody waits for that already.
@@ -49,6 +49,8 @@ class OwnChannel final : public Component, public Parented<espnow::ESPNowCompone
   std::vector<e2m::ChannelLoad> loads() const;
 
  private:
+  /// Moves the radio. False if it refuses the channel.
+  bool tune_(uint8_t channel);
   void step_();
   void end_scan_(const std::string &error);
 

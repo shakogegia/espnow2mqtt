@@ -3087,6 +3087,40 @@ def test_the_channel_of_a_bridge_on_a_usb_cable(page):
     ]
 
 
+def test_channels_12_and_13_only_where_they_are_allowed(page):
+    panel = with_data(
+        page,
+        """(data) => {
+            Object.assign(data.bridges[0], { can_set_channel: true, more_channels: window.more });
+            data.bridges[0].health.channel = window.current;
+            return data;
+        }""",
+    )
+    dialog = page.get_by_role("dialog")
+    options = dialog.get_by_label("Channel").locator("option")
+    for more, current, last, hint in (
+        ("allowed", 1, "13", "are allowed in your country, but not everywhere, such as in the US"),
+        ("country", 1, "11", "normally doesn't use them in your country"),
+        ("no_country", 1, "11", "first set your country under Settings > System > General"),
+        ("old_bridge", 1, "11", "install the bridge's update first"),
+        # It can be there already, from a router
+        ("country", 13, "13", "normally doesn't use them in your country"),
+    ):
+        panel.evaluate(
+            """(panel, [more, current]) => {
+                Object.assign(window, { more, current });
+                panel.again();
+                panel._close();
+                panel._openChannel("bridge", current);
+            }""",
+            [more, current],
+        )
+        expect(dialog).to_contain_text(hint)
+        expect(dialog.get_by_label("Channel")).to_have_value(str(current))
+        expect(options).to_have_count({"allowed": 13}.get(more, 11) + (current > 11))
+        expect(options.last).to_have_text(last)
+
+
 def test_it_suggests_a_channel(page):
     panel = with_data(
         page,

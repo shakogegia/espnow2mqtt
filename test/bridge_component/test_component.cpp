@@ -1747,8 +1747,8 @@ TEST(the_computer_sets_up_a_bridge_without_wifi) {
   CHECK(info_has(world, R"("channel":1)"));
   CHECK(info_has(world, R"("works":true)"));
 
-  CHECK(ask(world, UsbRequest::SetChannel, {0}).find("1 to 11") != std::string::npos);
-  CHECK(ask(world, UsbRequest::SetChannel, {12}).find("1 to 11") != std::string::npos);
+  CHECK(ask(world, UsbRequest::SetChannel, {0}).find("1 to 13") != std::string::npos);
+  CHECK(ask(world, UsbRequest::SetChannel, {14}).find("1 to 13") != std::string::npos);
   chip.write_fails = [](const std::string &key) { return key == "espnow2mqtt/channel"; };
   CHECK(ask(world, UsbRequest::SetChannel, {11}).find("flash") != std::string::npos);
   chip.write_fails = [](const std::string &) { return false; };
@@ -1817,11 +1817,43 @@ TEST(a_bridge_that_leaves_wifi_for_a_cable_keeps_its_channel) {
   world.run(8000);
   CHECK_EQ(channel_on_a_cable(world), 6);
 
-  // Not every country allows these
   with_router_on(13);
   world.start();
   world.run(8000);
-  CHECK_EQ(channel_on_a_cable(world), 1);
+  CHECK_EQ(channel_on_a_cable(world), 13);
+}
+
+TEST(a_bridge_on_a_cable_takes_channel_12_or_13_only_from_somebody) {
+  if (!OVER_USB)
+    return;
+  World world;
+  world.run(100);
+  CHECK_EQ(chip.channels, 11);
+  for (const uint8_t channel : {12, 13}) {
+    CHECK_EQ(ask(world, UsbRequest::SetChannel, {channel}), "");
+    CHECK_EQ(chip.channel, channel);
+    world.start();
+    world.run(8000);
+    CHECK_EQ(chip.channel, channel);
+  }
+  CHECK(info_has(world, R"("channel":13)"));
+  CHECK(chip.retained["espnow2mqtt/bridge/health"].find(R"("max_channel":13)") != std::string::npos);
+
+  // It listens elsewhere, and comes back
+  CHECK_EQ(ask(world, UsbRequest::ScanChannels, {}, 8000), "");
+  CHECK_EQ(chip.channel, 13);
+
+  // A radio that refuses it stays where it was, also after a restart
+  CHECK_EQ(ask(world, UsbRequest::SetChannel, {6}), "");
+  world.start();
+  world.run(8000);
+  chip.country_fails = true;
+  CHECK(ask(world, UsbRequest::SetChannel, {13}).find("can't use this channel") != std::string::npos);
+  CHECK_EQ(chip.channel, 6);
+  world.start();
+  world.run(8000);
+  CHECK_EQ(chip.channel, 6);
+  CHECK(info_has(world, R"("channel":6)"));
 }
 
 namespace {
@@ -2085,9 +2117,9 @@ TEST(a_bridge_on_a_network_cable_has_its_own_channel) {
   CHECK_EQ(loads[0][1], 2);
   CHECK_EQ(loads[1][1], 4);
   CHECK(loads[1][2] > loads[0][2]);
-  for (const int32_t wrong : {-1, 0, 12, 257}) {
+  for (const int32_t wrong : {-1, 0, 14, 257}) {
     CHECK(!bridge.set_channel(wrong));
-    CHECK(bridge.channel_error().find("1 to 11") != std::string::npos);
+    CHECK(bridge.channel_error().find("1 to 13") != std::string::npos);
   }
   CHECK_EQ(chip.channel, 6);
   CHECK(bridge.set_channel(11));

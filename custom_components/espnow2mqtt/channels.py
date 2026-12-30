@@ -12,6 +12,16 @@ from typing import Any, Protocol
 
 SEPARATE = (1, 6, 11)  # they don't overlap, and every country allows them
 
+EVERYWHERE = 11  # the highest channel that every country allows
+HIGHEST = 13
+
+# Where Wi-Fi normally stops at channel 11. These are the countries whose range in Linux's
+# wireless-regdb ends at 2472 MHz, and Canada, which has the same strict limit above channel 13.
+WITHOUT_12_AND_13 = frozenset((
+    "AS", "BM", "CA", "DM", "DO", "FM", "GD", "GU", "HT", "MH", "MP", "NI", "PR", "PW", "UM", "US",
+    "VI",
+))  # fmt: skip
+
 HIGH_LOSS = 20  # percent. Not the one in hub.py, which is when a single device has a problem
 GOOD_SIGNAL = -70  # dBm. With less, the distance can be the cause. Also in the page
 
@@ -35,6 +45,15 @@ class Experience(StrEnum):
     LOSSY = "lossy"
     SILENT = "silent"
     UNKNOWN = "unknown"
+
+
+class MoreChannels(StrEnum):
+    """If somebody can choose the channels 12 and 13, or why not. The page has a sentence for each."""
+
+    ALLOWED = "allowed"
+    COUNTRY = "country"
+    NO_COUNTRY = "no_country"
+    OLD_BRIDGE = "old_bridge"
 
 
 class Contact(Protocol):
@@ -70,6 +89,17 @@ def loads_from(answer: dict[str, Any]) -> list[Load]:
         for row in (rows if isinstance(rows, list) else [])
         if isinstance(row, list) and len(row) == 3 and all(type(n) is int for n in row)
     ]
+
+
+def more_channels(country: str | None, bridge_highest: int | None) -> MoreChannels:
+    """Tell if a bridge can use 12 and 13 in this country. An older bridge doesn't say its highest."""
+    if not country:
+        return MoreChannels.NO_COUNTRY
+    if country in WITHOUT_12_AND_13:
+        return MoreChannels.COUNTRY
+    if (bridge_highest or EVERYWHERE) < HIGHEST:
+        return MoreChannels.OLD_BRIDGE
+    return MoreChannels.ALLOWED
 
 
 def experience(contacts: Iterable[Contact]) -> Experience:
