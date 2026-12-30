@@ -6,6 +6,16 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.49.1] - 2026-12-30
+
+The list of Wi-Fi channels for a bridge on a cable is easier to choose from.
+
+You only need to update the Home Assistant integration. The bridge and your devices do the same as in 0.49.0.
+
+### Changed
+
+- The list of Wi-Fi channels for a bridge on a cable has groups: 1, 6 and 11, which are usually the best, then the others, and 12 and 13 under **Not allowed everywhere** ([#818](https://github.com/shakogegia/espnow2mqtt/pull/818)).
+
 ## [0.49.0] - 2026-12-30
 
 You can choose the Wi-Fi channels 12 and 13 for a bridge on a USB or a network cable, in countries that allow them. [Try 1, 6 and 11 first](https://shakogegia.github.io/espnow2mqtt/bridge#channels-12-and-13): 12 and 13 help only if those are busy and your devices lose packets.
@@ -1306,7 +1316,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.49.0...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.49.1...HEAD
+[0.49.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.49.0...v0.49.1
 [0.49.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.48.1...v0.49.0
 [0.48.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.48.0...v0.48.1
 [0.48.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.47.2...v0.48.0
