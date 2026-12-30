@@ -3098,13 +3098,13 @@ def test_channels_12_and_13_only_where_they_are_allowed(page):
     )
     dialog = page.get_by_role("dialog")
     options = dialog.get_by_label("Channel").locator("option")
-    for more, current, last, hint in (
-        ("allowed", 1, "13", "are allowed in your country, but not everywhere, such as in the US"),
-        ("country", 1, "11", "normally doesn't use them in your country"),
-        ("no_country", 1, "11", "first set your country under Settings > System > General"),
-        ("old_bridge", 1, "11", "install the bridge's update first"),
+    for more, current, extra, hint in (
+        ("allowed", 1, ["12", "13"], "are allowed in your country, but not in the US"),
+        ("country", 1, [], "normally doesn't use them in your country"),
+        ("no_country", 1, [], "first set your country under Settings > System > General"),
+        ("old_bridge", 1, [], "install the bridge's update first"),
         # It can be there already, from a router
-        ("country", 13, "13", "normally doesn't use them in your country"),
+        ("country", 13, ["13"], "normally doesn't use them in your country"),
     ):
         panel.evaluate(
             """(panel, [more, current]) => {
@@ -3117,8 +3117,14 @@ def test_channels_12_and_13_only_where_they_are_allowed(page):
         )
         expect(dialog).to_contain_text(hint)
         expect(dialog.get_by_label("Channel")).to_have_value(str(current))
-        expect(options).to_have_count({"allowed": 13}.get(more, 11) + (current > 11))
-        expect(options.last).to_have_text(last)
+        expect(options).to_have_text(
+            ["1", "6", "11", "2", "3", "4", "5", "7", "8", "9", "10", *extra]
+        )
+        groups = dialog.locator("optgroup")
+        expect(groups).to_have_count(3 if extra else 2)
+        if extra:
+            expect(groups.last).to_have_attribute("label", "Not allowed everywhere")
+            expect(groups.last.locator("option")).to_have_text(extra)
 
 
 def test_it_suggests_a_channel(page):
@@ -3160,7 +3166,7 @@ def test_it_suggests_a_channel(page):
     expect(channel.locator("option")).to_have_text(
         [
             f"{number}{networks}"
-            for number in range(1, 12)
+            for number in (1, 6, 11, 2, 3, 4, 5, 7, 8, 9, 10)
             for networks in [
                 {
                     1: " (9 networks nearby)",
