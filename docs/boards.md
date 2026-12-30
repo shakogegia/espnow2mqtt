@@ -23,6 +23,12 @@ Any ESP32 with Wi-Fi works. What makes the difference is the antenna, because al
 
 An external antenna has to be made for 2.4 GHz and fit the socket. You can [print a case](enclosure.md#external-antenna) that holds it.
 
+::: warning A strong antenna can send too much
+In the EU, and in many other countries, the limit is 20 dBm (100 mW), and the gain of the antenna counts too. The bridge already sends with up to 20 dBm. With an antenna of 5 dBi, that can become 25 dBm, which is over the limit. So take an antenna with a low gain. A better place for the bridge or a [relay](relay.md) also gives you more range.
+
+You can lower the power only for a bridge on Wi-Fi that you [build in ESPHome](bridges.md). Take the gain off the 20 dBm, such as `output_power: 15dB` for 5 dBi, and add that line under `wifi:`. The ready firmware and a bridge on a cable have no setting for it.
+:::
+
 If you have a small board already and all your devices have a good signal on the **ESP-NOW** page, keep it. You can [move to another board](backup.md#replace-a-broken-bridge) later without pairing your devices again.
 
 **For a bridge on a USB cable**, an extension cable helps too. It takes the bridge away from the computer and its USB 3 ports, which disturb the radio.
