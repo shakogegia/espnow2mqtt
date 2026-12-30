@@ -82,7 +82,7 @@ So a bridge on a cable never takes 12 or 13 by itself, and the page never sugges
 
 Which channels are allowed is up to the rules where you are, so set the country where the bridge really is.
 
-Try 1, 6 and 11 first. 12 and 13 help only if those are busy and your devices lose packets. 12 overlaps with networks on 11, and so does 13 a little. A device that searches for the bridge also tries them last. We haven't tested them on real boards yet, so [tell us](https://github.com/shakogegia/espnow2mqtt/issues/new/choose) how it goes.
+Try 1, 6 and 11 first. 12 and 13 help only if those are busy and your devices lose packets. 12 overlaps with networks on 11, and so does 13 a little. A device that searches for the bridge also tries them last.
 
 A bridge on Wi-Fi goes where your router is, also to 12 or 13. If you change it to a cable later, it stays there.
 

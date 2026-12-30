@@ -6,6 +6,20 @@ One version number covers everything in the repo: the bridge, the ESPHome compon
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-30
+
+You can choose the Wi-Fi channels 12 and 13 for a bridge on a USB or a network cable, in countries that allow them. [Try 1, 6 and 11 first](https://shakogegia.github.io/espnow2mqtt/bridge#channels-12-and-13): 12 and 13 help only if those are busy and your devices lose packets.
+
+Update the Home Assistant integration and the bridge. Your devices need no update.
+
+### Added
+
+- For a bridge on a USB or a network cable, you can choose the Wi-Fi channels 12 and 13 yourself, in countries that allow them. It goes by the country that is set in Home Assistant, and the page says why they are missing where they are. A bridge never takes them by itself. [More about them](https://shakogegia.github.io/espnow2mqtt/bridge#channels-12-and-13). Update the integration and the bridge for this ([#814](https://github.com/shakogegia/espnow2mqtt/issues/814)).
+
+### Fixed
+
+- A bridge that changes from Wi-Fi to a cable stays on the channel of your router also if that is 12 or 13. Before, it went to channel 1, and the devices had to search for it ([#814](https://github.com/shakogegia/espnow2mqtt/issues/814)).
+
 ## [0.48.1] - 2026-12-29
 
 **Find a good place** works better behind a relay with an ESP8266, and the list of connections always has every relay that is an ESP8266. The estimate of how long a battery lasts stays steady when a device gets an update.
@@ -1292,7 +1306,8 @@ The first version.
 - A broker can have only one bridge ([#10](https://github.com/shakogegia/espnow2mqtt/issues/10)).
 - If the bridge breaks, every device has to be paired again ([#6](https://github.com/shakogegia/espnow2mqtt/issues/6)).
 
-[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.48.1...HEAD
+[Unreleased]: https://github.com/shakogegia/espnow2mqtt/compare/v0.49.0...HEAD
+[0.49.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.48.1...v0.49.0
 [0.48.1]: https://github.com/shakogegia/espnow2mqtt/compare/v0.48.0...v0.48.1
 [0.48.0]: https://github.com/shakogegia/espnow2mqtt/compare/v0.47.2...v0.48.0
 [0.47.2]: https://github.com/shakogegia/espnow2mqtt/compare/v0.47.1...v0.47.2
