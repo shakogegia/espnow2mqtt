@@ -3,7 +3,7 @@
 
 import { html, nothing } from "./lit.js";
 import {
-  DOCS, number, hasNoWayBack, count, SETTINGS, USB_STEPS, ANTENNA_BOARDS, channelsFor, MORE_CHANNELS,
+  DOCS, number, hasNoWayBack, count, SETTINGS, USB_STEPS, ANTENNA_BOARDS, channelGroups, MORE_CHANNELS,
   CHANNEL_REASONS,
 } from "./words.js";
 
@@ -524,10 +524,14 @@ export const BridgeSettings = (Base) => class extends Base {
           @change=${(event) =>
             (this._dialog = { ...this._dialog, chosen: true, channel: Number(event.target.value) })}
         >
-          ${channelsFor(more, health?.channel).map(
-            (number) => html`<option value=${number} .selected=${number === dialog.channel}>
-              ${number}${number in networks ? ` (${count(networks[number], "network")} nearby)` : ""}
-            </option>`,
+          ${channelGroups(more, health?.channel).map(
+            ([label, channels]) => html`<optgroup label=${label}>
+              ${channels.map(
+                (number) => html`<option value=${number} .selected=${number === dialog.channel}>
+                  ${number}${number in networks ? ` (${count(networks[number], "network")} nearby)` : ""}
+                </option>`,
+              )}
+            </optgroup>`,
           )}
         </select>
       </label>
